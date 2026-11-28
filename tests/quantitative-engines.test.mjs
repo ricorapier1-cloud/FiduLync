@@ -250,9 +250,9 @@ test('Swissquote quote caching is per instrument so satellite selection cannot r
 test('Supabase REST helper uses the canonical server credential and remains strictly read-only', () => {
   const adapter = read('../lib/supabaseAdmin.ts');
   const adminClient = read('../lib/serverSupabase.ts');
-  const serviceKeyPrecedence = /process\\.env\\.SUPABASE_SERVICE_ROLE_KEY \\|\\| process\\.env\\.SUPABASE_SECRET_KEY/;
-  assert.match(adapter, serviceKeyPrecedence);
-  assert.match(adminClient, serviceKeyPrecedence);
+  const serviceKeyPrecedence = 'process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY';
+  assert.ok(adapter.includes(serviceKeyPrecedence));
+  assert.ok(adminClient.includes(serviceKeyPrecedence));
   assert.match(adapter, /method: 'GET'/);
   assert.match(adapter, /export async function supabaseRead/);
   assert.doesNotMatch(adapter, /persistLicense|recordTransaction|upsertHeartbeat|supabaseInsert|method: 'POST'|method: 'PATCH'|method: 'DELETE'/);
