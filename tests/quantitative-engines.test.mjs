@@ -751,9 +751,9 @@ test('desk quote grid always reserves a fourth satellite slot and labels core in
   const desk = read('../app/components/DeskTerminal.tsx');
   assert.match(desk, /const activeSatelliteSymbol = satelliteSymbol \?\? 'GBPUSD'/);
   assert.match(desk, /CORE #1 · EURUSD/);
-  assert.match(desk, /CORE #2 · XAUUSD/);
-  assert.match(desk, /CORE #3 · USDJPY/);
-  assert.match(desk, /SATELLITE #1 · /);
+  assert.match(desk, /CORE #3 · XAUUSD/);
+  assert.match(desk, /CORE #4 · USDJPY/);
+  assert.match(desk, /SATELLITE · /);
   assert.match(desk, /const displaySymbols = \[\.\.\.symbols, activeSatelliteSymbol\]/);
 });
 test('Gold real-yield driver prefers the same canonical Treasury snapshot vintage as cross-asset telemetry', () => {
