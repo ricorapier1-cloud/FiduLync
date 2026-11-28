@@ -138,10 +138,10 @@ export type PairDossier = {
   fundamentalBias: FundamentalBias;
   biasScore: number; // -100 to +100
   confidence: ConfidenceLevel;
-  policyDiffBps: number;
-  realPolicyRateDiffBps: number;
+  policyDiffBps: number | null;
+  realPolicyRateDiffBps: number | null;
   twoYearYieldDiffBps: number | null;
-  cotPercentileDiff: number;
+  cotPercentileDiff: number | null;
   crossAssetConfirmation: string;
   summary: string;
   supportingEvidence: string[];
