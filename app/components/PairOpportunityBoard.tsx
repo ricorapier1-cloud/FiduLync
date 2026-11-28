@@ -16,7 +16,7 @@ type Opportunity = {
   nextCatalyst: { title: string; scheduledAt: string; impact: 'High' | 'Medium' } | null;
   eventRiskLockout: boolean;
   eventRiskVerified: boolean;
-  tradeReadiness: 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
+  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
 };
 
 type OpportunityResponse = {
@@ -26,9 +26,12 @@ type OpportunityResponse = {
   dataSourceState?: string;
   candidates?: Opportunity[];
   methodology?: string;
+  strategyValidationStatus?: 'NOT_VALIDATED' | 'VALIDATED';
+  pointInTimeIntegrityStatus?: 'VERIFIED' | 'NOT_VERIFIED' | 'UNAVAILABLE';
 };
 
 function readinessLabel(item: Opportunity): string {
+  if (item.tradeReadiness === 'RESEARCH_ONLY_NOT_VALIDATED') return 'RESEARCH ONLY · STRATEGY / POINT-IN-TIME VALIDATION NOT APPROVED';
   if (item.tradeReadiness === 'BLOCKED_EVENT_LOCKOUT') return 'BLOCKED · HIGH-IMPACT EVENT WINDOW';
   if (item.tradeReadiness === 'BLOCKED_CALENDAR_UNAVAILABLE') return 'BLOCKED · CALENDAR UNVERIFIED';
   return 'CALENDAR VERIFIED · TECHNICAL CONFIRMATION REQUIRED';
