@@ -77,3 +77,10 @@ test('account deal ingestion rejects missing financial facts instead of coercing
   assert.match(ingest, /const fee = num\(deal\.fee, null\)/);
   assert.match(ingest, /costs_verified: commission !== null && swap !== null && fee !== null/);
 });
+
+
+test('MT5 candle retrieval selects the newest bars and restores chronological order', () => {
+  const marketData = read('../lib/mt5AccountMarketData.ts');
+  assert.match(marketData, /order\('bar_time', \{ ascending: false \}\)\.limit\(timeframe === 'M5' \? 300 : 60\)/);
+  assert.match(marketData, /return \(data \?\? \[\]\)\.reverse\(\)/);
+});
