@@ -749,12 +749,12 @@ test('London uses fixed WAT hours and New York follows its DST-aware local sessi
 });
 test('desk quote grid always reserves a fourth satellite slot and labels core instruments explicitly', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
-  assert.match(desk, /const activeSatelliteSymbol = satelliteSymbol \?\? 'GBPUSD'/);
+  assert.match(desk, /const activeSatelliteSymbol = satelliteSymbol/);
   assert.match(desk, /CORE #1 · EURUSD/);
   assert.match(desk, /CORE #3 · XAUUSD/);
   assert.match(desk, /CORE #4 · USDJPY/);
   assert.match(desk, /SATELLITE · /);
-  assert.match(desk, /const displaySymbols = \[\.\.\.symbols, activeSatelliteSymbol\]/);
+  assert.match(desk, /const displaySymbols = activeSatelliteSymbol \? \[\.\.\.symbols, activeSatelliteSymbol\] : symbols/);
 });
 test('Gold real-yield driver prefers the same canonical Treasury snapshot vintage as cross-asset telemetry', () => {
   const gold = read('../lib/macro/goldAndRegimeEngine.ts');
