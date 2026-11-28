@@ -68,7 +68,8 @@ test('account deal ingestion rejects missing financial facts instead of coercing
   assert.match(ingest, /const volume = num\(deal\.volume, null\)/);
   assert.match(ingest, /const price = num\(deal\.price, null\)/);
   assert.match(ingest, /const profit = num\(deal\.profit, null\)/);
-  assert.match(ingest, /commission: num\(deal\.commission, null\)/);
-  assert.match(ingest, /swap: num\(deal\.swap, null\)/);
-  assert.match(ingest, /fee: num\(deal\.fee, null\)/);
+  assert.match(ingest, /const commission = num\(deal\.commission, null\)/);
+  assert.match(ingest, /const swap = num\(deal\.swap, null\)/);
+  assert.match(ingest, /const fee = num\(deal\.fee, null\)/);
+  assert.match(ingest, /costs_verified: commission !== null && swap !== null && fee !== null/);
 });
