@@ -25,6 +25,10 @@ test('MT5 account storage is private and service-role-only', () => {
   assert.match(migration, /grant all on public\.macrolinc_account_snapshots to service_role/i);
   assert.match(migration, /grant all on public\.macrolinc_account_deals to service_role/i);
   assert.match(migration, /deal_time_server text not null/);
+  const costMigration = read('../supabase/migrations/20261128174529_nullable_mt5_deal_cost_provenance.sql');
+  assert.match(costMigration, /commission drop not null/i);
+  assert.match(costMigration, /costs_verified boolean not null default false/i);
+  assert.match(costMigration, /not costs_verified or \(commission is not null and swap is not null and fee is not null\)/i);
 });
 
 test('MT5 publisher is read-only and account dashboard uses session-scoped read access', () => {
