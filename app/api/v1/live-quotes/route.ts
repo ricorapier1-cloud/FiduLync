@@ -179,10 +179,12 @@ export async function GET(request: Request) {
     getCachedData('macro:swissquote-bbo-v1:' + instrument.symbol, () => fetchQuote(instrument), 5),
   ));
   const quotes = cachedQuotes.map((quote) => {
-    const ageMs = quote.quoteTimeUtc ? Math.max(0, Date.now() - Date.parse(quote.quoteTimeUtc)) : null;
+    const quoteTimestamp = quote.quoteTimeUtc ? Date.parse(quote.quoteTimeUtc) : NaN;
+    const ageMs = Number.isFinite(quoteTimestamp) ? Math.max(0, Date.now() - quoteTimestamp) : null;
     const freshness = ageMs === null ? 'UNAVAILABLE' as const : ageMs > 60_000 ? 'STALE' as const : 'LIVE' as const;
     const digits = quote.symbol === 'XAUUSD' ? 2 : quote.symbol === 'USDJPY' ? 3 : 5;
-    const normalize = (value: number | null) => value === null ? null : Number(value.toFixed(digits));
+    const normalize = (value: number | null | undefined): number | null =>
+      typeof value !== 'number' || !Number.isFinite(value) ? null : Number(value.toFixed(digits));
     return { ...quote, bid: normalize(quote.bid), ask: normalize(quote.ask), mid: normalize(quote.mid), spread: normalize(quote.spread), ageMs, freshness };
   });
   const healthy = quotes.filter((quote) => quote.freshness === 'LIVE').length;
