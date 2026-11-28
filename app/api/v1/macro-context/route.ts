@@ -196,8 +196,16 @@ export async function GET(request: Request) {
         confidence: item.confidence,
       }];
     }));
-    const signalResponse = await fetch(new URL('/api/v1/intraday-signals', request.url), {
+    const signalParams = new URLSearchParams();
+    if (latestHeartbeat?.accountKey) signalParams.set('accountKey', latestHeartbeat.accountKey);
+    const signalUrl = new URL('/api/v1/intraday-signals', request.url);
+    signalUrl.search = signalParams.toString();
+    const marketReadToken = process.env.MT5_ACCOUNT_READ_TOKEN?.trim();
+    const signalHeaders = marketReadToken && latestHeartbeat?.accountKey
+      ? { Authorization: 'Bearer ' + marketReadToken } : {};
+    const signalResponse = await fetch(signalUrl, {
       cache: 'no-store',
+      headers: signalHeaders,
       signal: AbortSignal.timeout(25_000),
     }).catch((error) => {
       console.warn('Intraday signals are unavailable:', error);
