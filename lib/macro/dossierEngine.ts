@@ -93,7 +93,7 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
     ? Math.round((base2Y - quote2Y) * 100)
     : null;
 
-  const cotPercentileDiff = baseCot && quoteCot
+  const cotPercentileDiff = baseCot && quoteCot && baseCot.percentile !== null && quoteCot.percentile !== null
     ? Math.round(baseCot.percentile - quoteCot.percentile) : null;
 
   // Directional scoring uses only sourced policy, inflation, sovereign-yield and COT observations.
@@ -103,7 +103,7 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
     const policyImpact = ((policyDiffBps ?? 0) / 100) * 14;
     const realPolicyRateImpact = ((realPolicyRateDiffBps ?? 0) / 100) * 16;
     const twoYearImpact = twoYearYieldDiffBps === null ? 0 : (twoYearYieldDiffBps / 100) * 10;
-    const cotImpact = (baseCot && quoteCot) ? (cotPercentileDiff / 100) * 12 : 0;
+    const cotImpact = cotPercentileDiff === null ? 0 : (cotPercentileDiff / 100) * 12;
     rawScore = Math.round(policyImpact + realPolicyRateImpact + twoYearImpact + cotImpact);
   }
 
@@ -150,9 +150,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
     }
   }
 
-  if (baseCot && baseCot.percentile > 75) {
+  if (baseCot && baseCot.percentile !== null && baseCot.percentile > 75) {
     contradicting.push(`Speculative positioning on ${base} is crowded (${baseCot.percentile}%ile); vulnerable to unwind.`);
-  } else if (baseCot && baseCot.percentile < 25) {
+  } else if (baseCot && baseCot.percentile !== null && baseCot.percentile < 25) {
     supporting.push(`Speculative short positioning on ${base} is exhausted (${baseCot.percentile}%ile); short-covering potential.`);
   }
 
