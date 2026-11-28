@@ -18,9 +18,10 @@ type BrokerDeal = {
   entry_type: string;
   volume: number;
   profit: number;
-  commission: number;
-  swap: number;
-  fee: number;
+  commission: number | null;
+  swap: number | null;
+  fee: number | null;
+  costs_verified: boolean;
   deal_time_server: string;
 };
 
@@ -45,8 +46,11 @@ const moneyNumber = (value: number | null | undefined) =>
     ? '—'
     : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
 
-const netDeal = (deal: BrokerDeal) =>
-  Number(deal.profit) + Number(deal.commission) + Number(deal.swap) + Number(deal.fee);
+const netDeal = (deal: BrokerDeal): number | null =>
+  deal.costs_verified === true
+    && deal.commission !== null && deal.swap !== null && deal.fee !== null
+    ? deal.profit + deal.commission + deal.swap + deal.fee
+    : null;
 
 const closesPosition = (deal: BrokerDeal) => ['OUT', 'OUT_BY', 'INOUT'].includes(deal.entry_type);
 
@@ -112,8 +116,14 @@ export default function StrategyValidationPage() {
       });
 
       const loaded: TradeInput[] = [];
+      let excludedCostIncompletePositions = 0;
       for (const [positionId, rows] of grouped.entries()) {
         if (openIds.has(positionId)) continue;
+        const netValues = rows.map(netDeal);
+        if (netValues.some((value) => value === null)) {
+          excludedCostIncompletePositions++;
+          continue;
+        }
         const entry = rows.find((deal) => deal.entry_type === 'IN' && ['BUY', 'SELL'].includes(deal.side));
         const exits = rows.filter(closesPosition).sort((a, b) => a.deal_time_server.localeCompare(b.deal_time_server));
         if (!entry || exits.length === 0) continue;
@@ -123,18 +133,22 @@ export default function StrategyValidationPage() {
           symbol: entry.symbol,
           direction: entry.side === 'BUY' ? 'BUY' : 'SELL',
           volume: rows.filter((deal) => deal.entry_type === 'IN').reduce((sum, deal) => sum + Number(deal.volume), 0),
-          profit: rows.reduce((sum, deal) => sum + netDeal(deal), 0),
+          profit: (netValues as number[]).reduce((sum, value) => sum + value, 0),
           closeTime: exit.deal_time_server,
         });
       }
 
       loaded.sort((a, b) => (a.closeTime ?? '').localeCompare(b.closeTime ?? ''));
-      if (!loaded.length) throw new Error('No reconciled closed positions were found in the linked account deal sample.');
+      if (!loaded.length) {
+        throw new Error(excludedCostIncompletePositions > 0
+          ? 'Closed positions were found, but commission, swap and fee provenance is incomplete. These deals are excluded from net-performance validation.'
+          : 'No reconciled closed positions were found in the linked account deal sample.');
+      }
       setTrades(loaded);
       setCurrency(account.currency);
       setSourceType('MT5_LINKED_HISTORY');
       setDataSourceName(`MT5 linked account · ${account.broker ?? 'Broker'} · ${account.account_login} · ${loaded.length} reconciled closed positions`);
-      setStatusMessage('Loaded a recent broker-sourced deal sample. The API retains up to 500 recent deal records; this is descriptive account history, not a full historical backtest. Entry cash-risk amount is not included in deal history, so net R-multiple and 1:2 risk/reward validation remain unavailable until a tester report supplies an explicit R-multiple or initial cash-risk amount.');
+      setStatusMessage('Loaded ' + loaded.length + ' cost-complete broker-sourced closed positions. ' + excludedCostIncompletePositions + ' positions with missing commission/swap/fee evidence were excluded. The API retains up to 500 recent deal records; this is descriptive account history, not a full historical backtest. Entry cash-risk amount is not included in deal history, so net R-multiple and 1:2 risk/reward validation remain unavailable until a tester report supplies an explicit R-multiple or initial cash-risk amount.');
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load linked MT5 account history.');
     } finally {
