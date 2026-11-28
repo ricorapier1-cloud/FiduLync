@@ -88,16 +88,28 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
   const quoteFor = useCallback((symbol: string) => quotes.find((q) => q.symbol === symbol) ?? null, [quotes]);
   const refreshIntradaySignals = useCallback(async () => {
     try {
-      const response = await fetch('/api/v1/intraday-signals', { cache: 'no-store' });
+      const params = new URLSearchParams();
+      if (accountKey) params.set('accountKey', accountKey);
+      const query = params.size ? '?' + params.toString() : '';
+      const response = await fetch('/api/v1/intraday-signals' + query, {
+        cache: 'no-store',
+        headers: accountReadToken && accountKey ? { Authorization: 'Bearer ' + accountReadToken } : {},
+      });
       if (!response.ok) throw new Error('Intraday signal feed unavailable');
-      const payload = await response.json() as { signals?: IntradaySignal[]; generatedAtUtc?: string };
+      const payload = await response.json() as {
+        signals?: IntradaySignal[];
+        generatedAtUtc?: string;
+        marketDataQuality?: { brokerMarketData?: { status?: string } };
+      };
       setIntradaySignals(Array.isArray(payload.signals) ? payload.signals : []);
+      setSignalMarketDataQuality(payload.marketDataQuality?.brokerMarketData?.status ?? 'NOT_CONNECTED');
       setSignalSyncUtc(payload.generatedAtUtc ?? new Date().toISOString());
     } catch {
       setIntradaySignals([]);
+      setSignalMarketDataQuality('UNAVAILABLE');
       setSignalSyncUtc(null);
     }
-  }, []);
+  }, [accountKey, accountReadToken]);
   useEffect(() => {
     let active = true;
     const load = async () => {
