@@ -823,7 +823,7 @@ test('repository-wide static audit rejects default non-zero balances, seeded tra
   assert.match(desk, /accountReadToken/);
   assert.match(desk, /accountKey/);
   assert.doesNotMatch(desk, /ticketBalance|manualClosedTradesPnl|currentManualEquity|ManualTrade/);
-});;
+});
 
 test('research objectives have no daily trade-count quota and PIT provenance gates EA approval', () => {
   const objectives = read('../lib/quant/researchObjectives.ts');
