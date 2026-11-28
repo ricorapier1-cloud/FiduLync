@@ -25,7 +25,10 @@ test('pair dossier requires provider-sourced policy and inflation observations',
   assert.match(dossier, /inflationObservationDate/);
   assert.match(dossier, /isFreshObservation/);
   assert.match(dossier, /policyDiffBps = essentialEvidenceVerified/);
+  assert.match(dossier, /baseCotRaw\.sampleSize >= 52/);
+  assert.match(dossier, /quoteCotRaw\.sampleSize >= 52/);
   assert.match(dossier, /cotPercentileDiff = baseCot && quoteCot/);
+  assert.match(dossier, /: null;/);
   assert.match(dossier, /INSUFFICIENT EVIDENCE — NO RELIABLE CONCLUSION/);
   assert.doesNotMatch(dossier, /gdpGrowthYoY \?\? 1\.0|unemploymentRate \?\? 4\.0/);
 });
@@ -82,7 +85,7 @@ test('dossier distinguishes real policy-rate proxies from market real yields', (
   const types = read('../types/macro.ts');
   const dossier = read('../lib/macro/dossierEngine.ts');
   const contextRoute = read('../app/api/v1/macro-context/route.ts');
-  assert.match(types, /realPolicyRateDiffBps: number/);
+  assert.match(types, /realPolicyRateDiffBps: number \\| null/);
   assert.match(dossier, /realPolicyRateDiffBps/);
   assert.match(contextRoute, /real_policy_rate_diff_bps/);
   assert.match(contextRoute, /real_yield_diff_bps: null/);
@@ -925,4 +928,16 @@ test('validation workspace uses linked real MT5 history or imported reports, nev
   assert.match(page, /Entry cash-risk amount is not included in deal history/);
   assert.match(page, /ROBUST CANDIDATE · NOT APPROVED/);
   assert.doesNotMatch(page, /fidulync-manual-trades-history-v1|Load From Verified Manual Ledger|manualLedger|profitSweeps/);
+});
+
+
+test('missing macro differentials and positioning are null, never zero-valued substitutes', () => {
+  const dossier = read('../lib/macro/dossierEngine.ts');
+  const types = read('../types/macro.ts');
+  assert.match(dossier, /policyDiffBps = essentialEvidenceVerified[\\s\\S]*: null/);
+  assert.match(dossier, /realPolicyRateDiffBps = essentialEvidenceVerified[\\s\\S]*: null/);
+  assert.match(dossier, /cotPercentileDiff = baseCot && quoteCot[\\s\\S]*: null/);
+  assert.match(types, /policyDiffBps: number \\| null/);
+  assert.match(types, /realPolicyRateDiffBps: number \\| null/);
+  assert.match(types, /cotPercentileDiff: number \\| null/);
 });
