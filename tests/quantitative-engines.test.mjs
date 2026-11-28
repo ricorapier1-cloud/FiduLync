@@ -646,7 +646,7 @@ test('authenticated EA macro context includes intraday signals and MQL5 read-onl
 test('desk exposes macro-aligned intraday signals as research context without calculator or order execution', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
   const signals = read('../app/api/v1/intraday-signals/route.ts');
-  assert.match(desk, /REFERENCE-ONLY INTRADAY RESEARCH/);
+  assert.match(desk, /INTRADAY RESEARCH · NO EXECUTION AUTHORITY/);
   assert.match(desk, /intradaySignals\.map/);
   assert.match(desk, /Research context only/);
   assert.match(desk, /REFRESH SIGNALS/);
@@ -745,7 +745,8 @@ test('London uses fixed WAT hours and New York follows its DST-aware local sessi
   assert.equal(sessions.isForexMarketWeekendClosed(new Date('2026-07-12T21:30:00Z')), false);
   assert.match(sessions.getNextMarketSessionOpenUtc.toString(), /America\/New_York/);
   assert.match(desk, /EXECUTIVE DESK COMMAND/);
-  assert.match(desk, /BROKER ACCOUNT GOVERNANCE NOT CONNECTED/);
+  assert.match(desk, /BROKER GOVERNANCE \/ MARKET DATA NOT VERIFIED/);
+  assert.match(desk, /NOT CONNECTED \/ NOT VERIFIED/);
 });
 test('desk quote grid always reserves a fourth satellite slot and labels core instruments explicitly', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
@@ -777,28 +778,28 @@ test('XAUUSD Fundamental Pair Dossier routes to the dedicated Gold liquidity and
   const goldDossierBranch = dashboard.slice(dashboard.indexOf("pair === 'XAUUSD'"), dashboard.indexOf(') : (', dashboard.indexOf("pair === 'XAUUSD'")));
   assert.doesNotMatch(goldDossierBranch, /POLICY DIFF|REAL YIELD DIFF|2Y YIELD SPREAD/);
 });
-test('production UI fails closed on unconfigured account balance and never seeds mock execution prices', () => {
+test('production desk uses authenticated broker account data and contains no manual risk calculator', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
   const accounts = read('../app/accounts/page.tsx');
-  assert.match(desk, /useState<number \| null>\(null\)/);
-  assert.match(desk, /BAL:|NOT SET \(ENTER REAL BALANCE\)/);
-  assert.match(desk, /ENTER REAL ACCOUNT BALANCE TO COMPUTE LOTS/);
-  assert.match(desk, /SAVE USER-ATTESTED BALANCE/);
-  assert.match(desk, /MARKET CLOSED \(WEEKEND\)/);
-  assert.match(desk, /globalDeskLockout \? 'STAND DOWN'/);
-  assert.doesNotMatch(desk, /useState<number>\(10000\)|154\.50|2650|1\.085|6\.50/);
-  assert.doesNotMatch(desk, /stopDistancePips = (?:30|35)|stopDistDollars[^;]*: 25/);
-  assert.match(accounts, /selected\.equity/);
+  assert.match(desk, /accountReadToken/);
+  assert.match(desk, /accountKey/);
+  assert.match(desk, /accountMode/);
+  assert.match(desk, /PUBLIC REFERENCE BBO · NOT BROKER/);
+  assert.match(desk, /BROKER-VERIFIED MT5 QUOTES/);
+  assert.match(desk, /No manual journal, risk calculator, lot-size estimate or daily trade quota/);
+  assert.doesNotMatch(desk, /ticketBalance|manualClosedTradesPnl|currentManualEquity|LIVE RISK CALCULATOR|desk-position-sizing/);
+  assert.match(accounts, /selected\\.equity/);
   assert.match(accounts, /account_mode/);
-  assert.doesNotMatch(accounts, /currentEquityNumber|NOT CONFIGURED · CONNECT A VERIFIED MT5 ACCOUNT|selected \? Number\(selected\.equity\) : 10000/);
+  assert.match(accounts, /Closed broker trade history/);
+  assert.doesNotMatch(accounts, /ManualTrade|profitSweeps|manualTrades/);
   const validationEngine = read('../lib/quant/monteCarloEngine.ts');
   const validationPage = read('../app/validation/page.tsx');
-  assert.doesNotMatch(validationEngine, /initialBalance = 10_000|volume: 0\.1|profit \/ 50|net \/ 100|99\.9/);
+  assert.doesNotMatch(validationEngine, /initialBalance = 10_000|volume: 0\\.1|profit \\/ 50|net \\/ 100|99\\.9/);
   assert.match(validationPage, /No qualifying chronological sample/);
   assert.match(validationPage, /Load linked REAL MT5 history/);
   assert.match(validationPage, /startingBalance === null/);
-  assert.doesNotMatch(accounts, /ManualTrade|profitSweeps|manualTrades/);
 });
+
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function collectProductionSourceFiles(directory) {
   if (!existsSync(directory)) return [];
