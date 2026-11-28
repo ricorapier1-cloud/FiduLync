@@ -46,8 +46,10 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const quoteCcy = snapshot.currencies.find((c) => c.code === quote);
   const baseCotRaw = snapshot.cot.find((c) => c.market === (isGold ? 'GOLD' : base));
   const quoteCotRaw = snapshot.cot.find((c) => c.market === quote);
-  const baseCot = baseCotRaw && isFreshObservation(baseCotRaw.reportDate, 14) ? baseCotRaw : undefined;
-  const quoteCot = quoteCotRaw && isFreshObservation(quoteCotRaw.reportDate, 14) ? quoteCotRaw : undefined;
+  const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
+    && baseCotRaw.percentile !== null && isFreshObservation(baseCotRaw.reportDate, 14) ? baseCotRaw : undefined;
+  const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
+    && quoteCotRaw.percentile !== null && isFreshObservation(quoteCotRaw.reportDate, 14) ? quoteCotRaw : undefined;
 
   // Missing data detection and penalty
   let missingComponents = 0;
@@ -71,15 +73,17 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   else if (essentialEvidenceVerified) confidence = 'LOW';
 
   // Rate differentials
-  const basePolicy = isGold ? 0.0 : (baseCcy?.policyRate ?? 0);
-  const quotePolicy = quoteCcy?.policyRate ?? 0;
-  const policyDiffBps = essentialEvidenceVerified ? Math.round((basePolicy - quotePolicy) * 100) : 0;
+  const basePolicy = isGold ? null : baseCcy?.policyRate ?? null;
+  const quotePolicy = quoteVerified ? quoteCcy?.policyRate ?? null : null;
+  const policyDiffBps = essentialEvidenceVerified && basePolicy !== null && quotePolicy !== null
+    ? Math.round((basePolicy - quotePolicy) * 100) : null;
 
-  const baseInflation = isGold ? 0.0 : (baseCcy?.inflation ?? 0);
-  const quoteInflation = quoteCcy?.inflation ?? 0;
-  const baseRealPolicyRate = isGold ? -crossAsset.usTenYearRealYield : (basePolicy - baseInflation);
-  const quoteRealPolicyRate = quotePolicy - quoteInflation;
-  const realPolicyRateDiffBps = essentialEvidenceVerified ? Math.round((baseRealPolicyRate - quoteRealPolicyRate) * 100) : 0;
+  const baseInflation = isGold ? null : baseCcy?.inflation ?? null;
+  const quoteInflation = quoteVerified ? quoteCcy?.inflation ?? null : null;
+  const baseRealPolicyRate = basePolicy !== null && baseInflation !== null ? basePolicy - baseInflation : null;
+  const quoteRealPolicyRate = quotePolicy !== null && quoteInflation !== null ? quotePolicy - quoteInflation : null;
+  const realPolicyRateDiffBps = essentialEvidenceVerified && baseRealPolicyRate !== null && quoteRealPolicyRate !== null
+    ? Math.round((baseRealPolicyRate - quoteRealPolicyRate) * 100) : null;
 
   const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshObservation(baseCcy.twoYearYieldObservationDate, 14)
     ? baseCcy.twoYearYield ?? null : null;
@@ -89,15 +93,15 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
     ? Math.round((base2Y - quote2Y) * 100)
     : null;
 
-  const cotPercentileDiff = baseCot && quoteCot && baseCot.percentile !== null && quoteCot.percentile !== null
-    ? Math.round(baseCot.percentile - quoteCot.percentile) : 0;
+  const cotPercentileDiff = baseCot && quoteCot
+    ? Math.round(baseCot.percentile - quoteCot.percentile) : null;
 
   // Directional scoring uses only sourced policy, inflation, sovereign-yield and COT observations.
   // Country-profile baseline assumptions and hardcoded cross-asset constants are excluded.
   let rawScore = 0;
   if (essentialEvidenceVerified) {
-    const policyImpact = (policyDiffBps / 100) * 14;
-    const realPolicyRateImpact = (realPolicyRateDiffBps / 100) * 16;
+    const policyImpact = ((policyDiffBps ?? 0) / 100) * 14;
+    const realPolicyRateImpact = ((realPolicyRateDiffBps ?? 0) / 100) * 16;
     const twoYearImpact = twoYearYieldDiffBps === null ? 0 : (twoYearYieldDiffBps / 100) * 10;
     const cotImpact = (baseCot && quoteCot) ? (cotPercentileDiff / 100) * 12 : 0;
     rawScore = Math.round(policyImpact + realPolicyRateImpact + twoYearImpact + cotImpact);
@@ -126,15 +130,15 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const supporting: string[] = [];
   const contradicting: string[] = [];
 
-  if (policyDiffBps > 0) {
+  if (policyDiffBps !== null && policyDiffBps > 0) {
     supporting.push(`Base currency holds a ${policyDiffBps} bps nominal policy rate premium.`);
-  } else if (policyDiffBps < 0) {
+  } else if (policyDiffBps !== null && policyDiffBps < 0) {
     contradicting.push(`Base currency suffers a ${Math.abs(policyDiffBps)} bps nominal policy rate discount.`);
   }
 
-  if (realPolicyRateDiffBps > 0) {
+  if (realPolicyRateDiffBps !== null && realPolicyRateDiffBps > 0) {
     supporting.push(`Real interest rate differential favors base currency by ${realPolicyRateDiffBps} bps.`);
-  } else if (realPolicyRateDiffBps < 0) {
+  } else if (realPolicyRateDiffBps !== null && realPolicyRateDiffBps < 0) {
     contradicting.push(`Real interest rate differential favors quote currency by ${Math.abs(realPolicyRateDiffBps)} bps.`);
   }
 
@@ -192,7 +196,8 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
     ...(!calendarVerified ? ['Economic calendar is unavailable, stale, or lacks verified forward coverage.'] : []),
     `Unexpected central bank policy rate change or forward guidance shift by ${baseProfile?.centralBank ?? base}.`,
     `Tier-1 inflation print diverging more than 40 bps from consensus for ${quoteProfile?.country ?? quote}.`,
-    `Rapid expansion of sovereign yield curve spread violating the ${policyDiffBps} bps nominal threshold.`,
+    policyDiffBps === null ? 'Policy differential is unavailable; no numerical invalidation threshold is inferred.'
+      : `Rapid expansion of sovereign yield curve spread violating the ${policyDiffBps} bps nominal threshold.`,
     riskRegimeInvalidation,
   ];
 
