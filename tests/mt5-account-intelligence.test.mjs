@@ -50,3 +50,25 @@ test('MT5 account currency is normalized and validated before Intl currency form
   assert.match(dashboard, /const normalized = currency\.trim\(\)\.toUpperCase\(\)/);
   assert.match(dashboard, /if \(\/\^\[A-Z\]\{3\}\$\/\.test\(normalized\)\)/);
 });
+
+
+test('MT5 timestamp validators accept ISO-8601 UTC offsets and reject over-escaped digit patterns', () => {
+  const ingest = read('../app/api/v1/account-sync/route.ts');
+  const heartbeat = read('../lib/quant/mt5Heartbeat.ts');
+  const feeds = read('../lib/marketFeeds.ts');
+  const expected = String.raw`[+-]\d{2}:?\d{2}`;
+  for (const source of [ingest, heartbeat, feeds]) {
+    assert.ok(source.includes(expected), 'timestamp regex must match numeric timezone offsets');
+    assert.ok(!source.includes(String.raw`[+-]\\d{2}`), 'regex must not match a literal backslash-d sequence');
+  }
+});
+
+test('account deal ingestion rejects missing financial facts instead of coercing them to zero', () => {
+  const ingest = read('../app/api/v1/account-sync/route.ts');
+  assert.match(ingest, /const volume = num\(deal\.volume, null\)/);
+  assert.match(ingest, /const price = num\(deal\.price, null\)/);
+  assert.match(ingest, /const profit = num\(deal\.profit, null\)/);
+  assert.match(ingest, /commission: num\(deal\.commission, null\)/);
+  assert.match(ingest, /swap: num\(deal\.swap, null\)/);
+  assert.match(ingest, /fee: num\(deal\.fee, null\)/);
+});
