@@ -19,7 +19,7 @@ type QuoteResponse = {
   source?: string; executionGrade?: boolean; broker?: string | null; server?: string | null; accountMode?: string | null;
 };
 type FxRow = { date: string; rates: Record<string, number> };
-const symbols: string[] = ['EURUSD', 'XAUUSD', 'USDJPY'];
+const symbols: string[] = ['EURUSD', 'GBPUSD', 'XAUUSD', 'USDJPY'];
 const currencies = ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CHF', 'CAD'] as const;
 const FX_KEY = 'fidulync-desk-fx-v1';
 function durationLabel(ms: number): string {
@@ -61,7 +61,7 @@ function explainBlocker(code: string): string {
 
 export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSnapshotChange, onGoldContextChange }: { initialSnapshot: MacroSnapshot; initialGoldContext: GoldMacroContext | null; onSnapshotChange: (snapshot: MacroSnapshot) => void; onGoldContextChange: (context: GoldMacroContext | null) => void }) {
   const snapshot = initialSnapshot;
-  const [goldContext, setGoldContext] = useState<GoldMacroContext | null>(initialGoldContext);
+  const [, setGoldContext] = useState<GoldMacroContext | null>(initialGoldContext);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [satelliteSymbol, setSatelliteSymbol] = useState<string | null>(null);
   const [quoteStatus, setQuoteStatus] = useState('CONNECTING');
@@ -360,7 +360,7 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
     </section>
     <div className="desk-quote-grid">{displaySymbols.map((symbol) => {
       const item = quoteFor(symbol); const digits = symbol.slice(3) === 'JPY' ? 3 : symbol === 'XAUUSD' ? 2 : 5;
-      return <article className="desk-quote-card" key={symbol}><span>{symbol === activeSatelliteSymbol ? 'SATELLITE #1 · ' + symbol : symbol === 'EURUSD' ? 'CORE #1 · EURUSD' : symbol === 'XAUUSD' ? 'CORE #2 · XAUUSD' : 'CORE #3 · USDJPY'}</span><strong>{display(item?.mid, digits)}</strong><small>{item?.freshness ?? 'PENDING'} · {item?.latencyMs ?? '—'} ms · {activeSession}</small><div><span>BID {display(item?.bid, digits)}</span><span>ASK {display(item?.ask, digits)}</span></div><small>SPREAD {display(item?.spread, symbol === 'XAUUSD' ? 2 : 6)} · {item?.quoteTimeUtc ?? 'NO QUOTE'}</small></article>;
+      return <article className="desk-quote-card" key={symbol}><span>{symbol === activeSatelliteSymbol ? 'SATELLITE · ' + symbol : symbol === 'EURUSD' ? 'CORE #1 · EURUSD' : symbol === 'GBPUSD' ? 'CORE #2 · GBPUSD' : symbol === 'XAUUSD' ? 'CORE #3 · XAUUSD' : 'CORE #4 · USDJPY'}</span><strong>{display(item?.mid, digits)}</strong><small>{item?.freshness ?? 'PENDING'} · {item?.latencyMs ?? '—'} ms · {activeSession}</small><div><span>BID {display(item?.bid, digits)}</span><span>ASK {display(item?.ask, digits)}</span></div><small>SPREAD {display(item?.spread, symbol === 'XAUUSD' ? 2 : 6)} · {item?.quoteTimeUtc ?? 'NO QUOTE'}</small></article>;
     })}</div>
     <div className="desk-syncline"><span>{quoteSource} · {latency ?? '—'} ms</span><span>Retrieved {quoteSync ?? '—'}</span><span>Frankfurter DAILY REFERENCE · NOT LIVE · {fxStatus} · {fxSync ?? '—'}</span></div>
     <article className="desk-panel mt-3" aria-label="Live execution signals">
