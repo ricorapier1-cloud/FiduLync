@@ -462,11 +462,11 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             <div className="macro-bias-drivers">
               <div>
                 <span>POLICY DIFF</span>
-                <strong className="mono">{dossier.confidence === 'INSUFFICIENT_EVIDENCE' ? '—' : formatBasisPoints(dossier.policyDiffBps)}</strong>
+                <strong className="mono">{dossier.policyDiffBps === null ? '—' : formatBasisPoints(dossier.policyDiffBps)}</strong>
               </div>
               <div>
                 <span>REAL YIELD DIFF</span>
-                <strong className="mono">{dossier.confidence === 'INSUFFICIENT_EVIDENCE' ? '—' : formatBasisPoints(dossier.realPolicyRateDiffBps)}</strong>
+                <strong className="mono">{dossier.realPolicyRateDiffBps === null ? '—' : formatBasisPoints(dossier.realPolicyRateDiffBps)}</strong>
               </div>
               <div>
                 <span>2Y YIELD SPREAD</span>
