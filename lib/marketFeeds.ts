@@ -22,7 +22,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function hasTimezone(value: string): boolean {
-  return /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(value);
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
 }
 
 async function getFinnhubQuotes(apiKey: string): Promise<MarketQuote[]> {
