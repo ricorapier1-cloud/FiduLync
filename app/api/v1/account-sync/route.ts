@@ -50,7 +50,7 @@ function safeJson(value: unknown): unknown[] {
     if (!symbol || !['BUY','SELL'].includes(side) || !ticket || !openedAtServer || volume === null || volume < 0 || openPrice === null || openPrice <= 0 || currentPrice === null || currentPrice <= 0 || profit === null) return [];
     return [{
       ticket, positionId: str(String(p.positionId ?? ''), 64), symbol, side: side === 'BUY' ? 'BUY' : 'SELL', volume, openPrice, currentPrice, profit,
-      swap: num(p.swap), stopLoss: num(p.stopLoss, null), takeProfit: num(p.takeProfit, null),
+      swap: num(p.swap, null), stopLoss: num(p.stopLoss, null), takeProfit: num(p.takeProfit, null),
       openedAtServer, magic: str(String(p.magic ?? ''), 64), comment: str(p.comment ?? '', 120),
     }];
   }) : [];
@@ -205,12 +205,15 @@ export async function POST(request: Request) {
       const ticket = str(String(deal.ticket ?? ''), 64);
       const symbol = str(deal.symbol, 32);
       const dealTimeServer = str(deal.timeServer, 40);
-      const volume = num(deal.volume);
-      const price = num(deal.price);
-      const profit = num(deal.profit);
+      const volume = num(deal.volume, null);
+      const price = num(deal.price, null);
+      const profit = num(deal.profit, null);
+      const commission = num(deal.commission, null);
+      const swap = num(deal.swap, null);
+      const fee = num(deal.fee, null);
       const sideRaw = str(deal.side, 16) ?? 'OTHER';
       const entryRaw = str(deal.entry, 16) ?? 'OTHER';
-      if (!ticket || !symbol || !dealTimeServer || volume === null || price === null || profit === null) return [];
+      if (!ticket || !symbol || !dealTimeServer || volume === null || volume < 0 || price === null || price <= 0 || profit === null) return [];
       return [{
         account_key: accountKey,
         deal_ticket: ticket,
@@ -220,9 +223,8 @@ export async function POST(request: Request) {
         side: sides.has(sideRaw) ? sideRaw : 'OTHER',
         entry_type: entries.has(entryRaw) ? entryRaw : 'OTHER',
         volume, price, profit,
-        commission: num(deal.commission),
-        swap: num(deal.swap),
-        fee: num(deal.fee),
+        commission, swap, fee,
+        costs_verified: commission !== null && swap !== null && fee !== null,
         deal_time_server: dealTimeServer,
         magic: str(String(deal.magic ?? ''), 64),
         comment: str(deal.comment ?? '', 120),
