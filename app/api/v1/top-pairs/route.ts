@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { G8_PAIRS, generatePairDossier } from '@/lib/macro/dossierEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
+import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
+import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +21,7 @@ type Candidate = {
   nextCatalyst: { title: string; scheduledAt: string; impact: 'High' | 'Medium' } | null;
   eventRiskLockout: boolean;
   eventRiskVerified: boolean;
-  tradeReadiness: 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
+  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
   uncrowded: boolean;
   baseCrowdingPercentile: number | null;
   quoteCrowdingPercentile: number | null;
@@ -32,7 +34,13 @@ function isFresh(date: string | undefined, maxAgeDays: number): boolean {
   return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
 }
 
-function readiness(calendarVerified: boolean, eventLockout: boolean): Candidate['tradeReadiness'] {
+function readiness(
+  calendarVerified: boolean,
+  eventLockout: boolean,
+  strategyValidated: boolean,
+  pointInTimeVerified: boolean,
+): Candidate['tradeReadiness'] {
+  if (!strategyValidated || !pointInTimeVerified) return 'RESEARCH_ONLY_NOT_VALIDATED';
   if (!calendarVerified) return 'BLOCKED_CALENDAR_UNAVAILABLE';
   if (eventLockout) return 'BLOCKED_EVENT_LOCKOUT';
   return 'AWAIT_TECHNICAL_CONFIRMATION';
@@ -40,7 +48,11 @@ function readiness(calendarVerified: boolean, eventLockout: boolean): Candidate[
 
 export async function GET() {
   try {
-    const snapshot = await getMacroSnapshot();
+    const [snapshot, validationGate, pointInTimeIntegrity] = await Promise.all([
+      getMacroSnapshot(),
+      getStrategyValidationGate(),
+      getPointInTimeIntegrity(),
+    ]);
     const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
     const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
     const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
@@ -99,7 +111,7 @@ export async function GET() {
           nextCatalyst: dossier.nextCatalyst,
           eventRiskLockout: dossier.eventRiskLockout,
           eventRiskVerified: calendarVerified,
-          tradeReadiness: readiness(calendarVerified, dossier.eventRiskLockout),
+          tradeReadiness: readiness(calendarVerified, dossier.eventRiskLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
         };
       });
 
@@ -126,7 +138,7 @@ export async function GET() {
         nextCatalyst: nextGoldEvent ? { title: nextGoldEvent.title, scheduledAt: nextGoldEvent.scheduledAt, impact: nextGoldEvent.impact } : null,
         eventRiskLockout: goldEventLockout,
         eventRiskVerified: calendarVerified,
-        tradeReadiness: readiness(calendarVerified, goldEventLockout),
+        tradeReadiness: readiness(calendarVerified, goldEventLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
       } : null;
 
     // Reserve one slot for independently evidenced XAU/USD whenever its
@@ -147,6 +159,10 @@ export async function GET() {
       snapshotAsOfUtc: snapshot.asOf,
       dataSourceState: snapshot.source,
       confidenceBasis: 'EVIDENCE_COMPLETENESS_NOT_WIN_PROBABILITY',
+      strategyValidationStatus: validationGate.status,
+      strategyValidationBlockers: validationGate.blockers,
+      pointInTimeIntegrityStatus: pointInTimeIntegrity.status,
+      pointInTimeIntegrityBlockers: pointInTimeIntegrity.blockers,
       status: candidates.length ? 'CANDIDATES_AVAILABLE' : 'NO_QUALIFIED_CANDIDATES',
       candidates,
       methodology: 'Screens the supported G8 FX cross universe and independent XAU/USD macro engine. FX candidates require fresh provider policy and inflation evidence; COT and yield inputs increase evidence coverage. Gold uses official Treasury history, CBOE VIX, CFTC positioning and optional approved FRED credit-spread evidence. Scores rank relative macro evidence; they are not a calibrated win probability.',
