@@ -64,7 +64,7 @@ type HeartbeatRow = {
 };
 
 function hasTimezone(value: string): boolean {
-  return /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(value);
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
 }
 
 export function deriveMT5AccountKey(login: string, server: string): string {
