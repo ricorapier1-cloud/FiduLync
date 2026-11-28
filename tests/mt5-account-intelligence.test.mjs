@@ -84,3 +84,13 @@ test('MT5 candle retrieval selects the newest bars and restores chronological or
   assert.match(marketData, /order\('bar_time', \{ ascending: false \}\)\.limit\(timeframe === 'M5' \? 300 : 60\)/);
   assert.match(marketData, /return \(data \?\? \[\]\)\.reverse\(\)/);
 });
+
+
+test('macro-context forwards only the selected fresh MT5 account identity and read credential to signal research', () => {
+  const context = read('../app/api/v1/macro-context/route.ts');
+  assert.match(context, /latestHeartbeat\?\.accountKey/);
+  assert.match(context, /signalParams\.set\('accountKey', latestHeartbeat\.accountKey\)/);
+  assert.match(context, /MT5_ACCOUNT_READ_TOKEN/);
+  assert.match(context, /Authorization: 'Bearer ' \+ marketReadToken/);
+  assert.match(context, /cache: 'no-store'/);
+});
