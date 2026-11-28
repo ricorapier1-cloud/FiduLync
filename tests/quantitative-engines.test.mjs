@@ -247,8 +247,12 @@ test('Swissquote quote caching is per instrument so satellite selection cannot r
   assert.match(route, /macro:swissquote-bbo-v1:' \+ instrument\.symbol/);
   assert.doesNotMatch(route, /macro:swissquote-bbo-v1' \+ ':' \+ \(satelliteInstrument/);
 });
-test('Supabase REST helper is strictly read-only and contains no legacy commerce writes', () => {
+test('Supabase REST helper uses the canonical server credential and remains strictly read-only', () => {
   const adapter = read('../lib/supabaseAdmin.ts');
+  const adminClient = read('../lib/serverSupabase.ts');
+  const serviceKeyPrecedence = /process\\.env\\.SUPABASE_SERVICE_ROLE_KEY \\|\\| process\\.env\\.SUPABASE_SECRET_KEY/;
+  assert.match(adapter, serviceKeyPrecedence);
+  assert.match(adminClient, serviceKeyPrecedence);
   assert.match(adapter, /method: 'GET'/);
   assert.match(adapter, /export async function supabaseRead/);
   assert.doesNotMatch(adapter, /persistLicense|recordTransaction|upsertHeartbeat|supabaseInsert|method: 'POST'|method: 'PATCH'|method: 'DELETE'/);
