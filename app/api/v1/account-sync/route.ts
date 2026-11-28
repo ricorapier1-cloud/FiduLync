@@ -31,7 +31,7 @@ function num(value: unknown, fallback: number | null = 0): number | null {
   return Math.abs(value) <= 1e15 ? value : null;
 }
 function iso(value: unknown): string | null {
-  if (typeof value !== 'string' || !/(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(value)) return null;
+  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
   const time = Date.parse(value);
   return Number.isFinite(time) ? new Date(time).toISOString() : null;
 }
