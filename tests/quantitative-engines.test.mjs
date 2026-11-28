@@ -85,7 +85,7 @@ test('dossier distinguishes real policy-rate proxies from market real yields', (
   const types = read('../types/macro.ts');
   const dossier = read('../lib/macro/dossierEngine.ts');
   const contextRoute = read('../app/api/v1/macro-context/route.ts');
-  assert.match(types, /realPolicyRateDiffBps: number \\| null/);
+  assert.match(types, /realPolicyRateDiffBps: number \| null/);
   assert.match(dossier, /realPolicyRateDiffBps/);
   assert.match(contextRoute, /real_policy_rate_diff_bps/);
   assert.match(contextRoute, /real_yield_diff_bps: null/);
@@ -788,13 +788,13 @@ test('production desk uses authenticated broker account data and contains no man
   assert.match(desk, /BROKER-VERIFIED MT5 QUOTES/);
   assert.match(desk, /No manual journal, risk calculator, lot-size estimate or daily trade quota/);
   assert.doesNotMatch(desk, /ticketBalance|manualClosedTradesPnl|currentManualEquity|LIVE RISK CALCULATOR|desk-position-sizing/);
-  assert.match(accounts, /selected\\.equity/);
+  assert.match(accounts, /selected\.equity/);
   assert.match(accounts, /account_mode/);
   assert.match(accounts, /Closed broker trade history/);
   assert.doesNotMatch(accounts, /ManualTrade|profitSweeps|manualTrades/);
   const validationEngine = read('../lib/quant/monteCarloEngine.ts');
   const validationPage = read('../app/validation/page.tsx');
-  assert.doesNotMatch(validationEngine, /initialBalance = 10_000|volume: 0\\.1|profit \\/ 50|net \\/ 100|99\\.9/);
+  assert.doesNotMatch(validationEngine, /initialBalance = 10_000|volume: 0\.1|profit \/ 50|net \/ 100|99\.9/);
   assert.match(validationPage, /No qualifying chronological sample/);
   assert.match(validationPage, /Load linked REAL MT5 history/);
   assert.match(validationPage, /startingBalance === null/);
@@ -935,10 +935,10 @@ test('validation workspace uses linked real MT5 history or imported reports, nev
 test('missing macro differentials and positioning are null, never zero-valued substitutes', () => {
   const dossier = read('../lib/macro/dossierEngine.ts');
   const types = read('../types/macro.ts');
-  assert.match(dossier, /policyDiffBps = essentialEvidenceVerified[\\s\\S]*: null/);
-  assert.match(dossier, /realPolicyRateDiffBps = essentialEvidenceVerified[\\s\\S]*: null/);
-  assert.match(dossier, /cotPercentileDiff = baseCot && quoteCot[\\s\\S]*: null/);
-  assert.match(types, /policyDiffBps: number \\| null/);
-  assert.match(types, /realPolicyRateDiffBps: number \\| null/);
-  assert.match(types, /cotPercentileDiff: number \\| null/);
+  assert.match(dossier, /policyDiffBps = essentialEvidenceVerified[\s\S]*: null/);
+  assert.match(dossier, /realPolicyRateDiffBps = essentialEvidenceVerified[\s\S]*: null/);
+  assert.match(dossier, /cotPercentileDiff = baseCot && quoteCot[\s\S]*: null/);
+  assert.match(types, /policyDiffBps: number \| null/);
+  assert.match(types, /realPolicyRateDiffBps: number \| null/);
+  assert.match(types, /cotPercentileDiff: number \| null/);
 });
