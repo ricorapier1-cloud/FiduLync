@@ -16,3 +16,13 @@ test('primary user watchlist has EURUSD, GBPUSD, XAUUSD and USDJPY across quotes
   assert.match(desk, /const activeSatelliteSymbol = satelliteSymbol;/);
   assert.match(signals, /const symbols = \['EURUSD', 'GBPUSD', 'XAUUSD', 'USDJPY'/);
 });
+
+
+test('primary opportunity shortlist is restricted to the configured core FX watchlist plus dedicated gold', () => {
+  const route = readFileSync(new URL('../app/api/v1/top-pairs/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /PRIMARY_FX_WATCHLIST = \['EURUSD', 'GBPUSD', 'USDJPY'\]/);
+  assert.match(route, /PRIMARY_FX_WATCHLIST\.filter/);
+  assert.match(route, /symbol: 'XAUUSD'/);
+  assert.match(route, /confidenceBasis: 'EVIDENCE_COMPLETENESS_NOT_WIN_PROBABILITY'/);
+  assert.doesNotMatch(route, /G8_PAIRS\.filter\(\(symbol\) => symbol !== 'XAUUSD'\)/);
+});
