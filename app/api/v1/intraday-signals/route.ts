@@ -43,7 +43,6 @@ export async function GET(request: Request) {
     const now = new Date();
     const session = classifyWATSession(now);
     // MacroLync does not own execution-time event risk. MT5 EAs must use the native terminal calendar.
-    const calendarVerified = false;
     const eventMinutesAway: number | null = null;
     const rateDecision = false;
     const satellite = G8_PAIRS.filter((symbol) => symbol !== 'EURUSD' && symbol !== 'USDJPY' && symbol !== 'GBPUSD' && symbol !== 'XAUUSD')
@@ -110,7 +109,6 @@ export async function GET(request: Request) {
         quoteMid: quote?.freshness === 'LIVE' ? quote.mid : null,
         quoteTimestampUtc: quote?.freshness === 'LIVE' ? quote.quoteTimeUtc : null,
         vix,
-        calendarVerified,
         eventMinutesAway,
         rateDecision,
         spreadMultipleOfBaseline: baseline.multiple,
