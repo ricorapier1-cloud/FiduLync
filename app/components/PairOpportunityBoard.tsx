@@ -16,7 +16,8 @@ type Opportunity = {
   nextCatalyst: { title: string; scheduledAt: string; impact: 'High' | 'Medium' } | null;
   eventRiskLockout: boolean;
   eventRiskVerified: boolean;
-  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
+  eventRiskStatus: 'DELEGATED_TO_MT5_EA';
+  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'MT5_EA_EVENT_CHECK_REQUIRED';
 };
 
 type OpportunityResponse = {
@@ -32,9 +33,7 @@ type OpportunityResponse = {
 
 function readinessLabel(item: Opportunity): string {
   if (item.tradeReadiness === 'RESEARCH_ONLY_NOT_VALIDATED') return 'RESEARCH ONLY · STRATEGY / POINT-IN-TIME VALIDATION NOT APPROVED';
-  if (item.tradeReadiness === 'BLOCKED_EVENT_LOCKOUT') return 'BLOCKED · HIGH-IMPACT EVENT WINDOW';
-  if (item.tradeReadiness === 'BLOCKED_CALENDAR_UNAVAILABLE') return 'BLOCKED · CALENDAR UNVERIFIED';
-  return 'CALENDAR VERIFIED · TECHNICAL CONFIRMATION REQUIRED';
+  return 'MT5 EA MUST VERIFY NATIVE EVENT CALENDAR BEFORE EXECUTION';
 }
 
 export default function PairOpportunityBoard({ onSelectPair }: { onSelectPair: (symbol: string) => void }) {
@@ -64,7 +63,7 @@ export default function PairOpportunityBoard({ onSelectPair }: { onSelectPair: (
     <section id="opportunities" className="macro-section scroll-mt-24" aria-labelledby="opportunities-title">
       <div className="macro-section-heading">
         <div><span className="eyebrow">01 / RELATIVE VALUE SCREEN</span><h2 id="opportunities-title">Highest-Conviction Macro Opportunities</h2></div>
-        <span className="macro-section-note mono">TOP 5 FX + GOLD · EVIDENCE-GATED</span>
+        <span className="macro-section-note mono">TOP 5 FX + GOLD · RESEARCH ONLY</span>
       </div>
       <div className="macro-panel p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -82,7 +81,7 @@ export default function PairOpportunityBoard({ onSelectPair }: { onSelectPair: (
                   </div>
                   <div className="text-right"><strong className="block text-lg font-mono text-white">{item.macroScore > 0 ? '+' : ''}{item.macroScore}</strong><span className="text-[10px] font-mono text-slate-400">{item.confidence} · EVIDENCE GRADE</span><span className="block text-[10px] font-mono text-slate-500">{item.evidenceCoveragePct}% INPUT COVERAGE</span></div>
                 </div>
-                <div className={`mt-3 rounded-md border px-3 py-2 text-[10px] font-mono ${item.tradeReadiness === 'AWAIT_TECHNICAL_CONFIRMATION' ? 'border-emerald-500/20 text-emerald-300 bg-emerald-950/20' : 'border-amber-500/20 text-amber-300 bg-amber-950/20'}`}>{readinessLabel(item)}</div>
+                <div className={`mt-3 rounded-md border px-3 py-2 text-[10px] font-mono ${item.tradeReadiness === 'MT5_EA_EVENT_CHECK_REQUIRED' ? 'border-emerald-500/20 text-emerald-300 bg-emerald-950/20' : 'border-amber-500/20 text-amber-300 bg-amber-950/20'}`}>{readinessLabel(item)}</div>
                 {item.nextCatalyst && <p className="mt-2 text-[10px] text-slate-400">NEXT CATALYST · {item.nextCatalyst.title} · {new Date(item.nextCatalyst.scheduledAt).toISOString().replace('T', ' ').slice(0, 16)} UTC</p>}
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div><span className="block text-[10px] font-mono text-emerald-400 mb-1">SUPPORTING EVIDENCE</span>{item.supportingEvidence.length ? <ul className="space-y-1 text-slate-300">{item.supportingEvidence.map((e) => <li key={e}>• {e}</li>)}</ul> : <span className="text-slate-500">No additional verified support.</span>}</div>
@@ -93,7 +92,7 @@ export default function PairOpportunityBoard({ onSelectPair }: { onSelectPair: (
             ))}
           </div>
         ) : <div className="rounded-lg border border-dashed border-white/15 p-5 text-center"><strong className="block text-sm font-mono text-slate-200">{loading ? 'ASSEMBLING QUALIFIED PAIRS' : data?.status === 'UNAVAILABLE' ? 'RANKING DATA UNAVAILABLE' : 'NO QUALIFIED MACRO OPPORTUNITIES'}</strong><p className="text-xs text-slate-400 mt-2">{loading ? 'Waiting for the evidence screen.' : 'Current observations do not meet freshness, evidence and directional-score thresholds. No synthetic candidate is inserted.'}</p></div>}
-        <p className="mt-4 text-[10px] leading-relaxed text-slate-500">{data?.methodology ?? 'Provider-backed relative macro research only.'} No historical win probability is claimed. Technical confirmation, broker spreads, session conditions and account risk remain with the MT5 EA.</p>
+        <p className="mt-4 text-[10px] leading-relaxed text-slate-500">{data?.methodology ?? 'Provider-backed relative macro research only.'} No historical win probability is claimed. MacroLync does not verify event risk; native MT5 calendar checks, technical confirmation, broker spreads, session conditions and account risk remain with the EA.</p>
         <p className="mt-1 text-[10px] font-mono text-slate-600">SNAPSHOT {data?.snapshotAsOfUtc ?? '—'} · GENERATED {data?.generatedAtUtc ?? '—'} · SOURCE {data?.dataSourceState ?? '—'}</p>
       </div>
     </section>
