@@ -58,8 +58,6 @@ export async function GET() {
     ]);
     // Event-risk authority is delegated to the connected MT5 EA's native economic calendar.
     // MacroLync deliberately does not infer a clear event window from an optional web feed.
-    const calendarVerified = false;
-    const highImpactEvents: typeof snapshot.catalysts = [];
     const gold = await buildGoldMacroContext(snapshot).catch((error) => {
       console.warn('Gold opportunity input unavailable; continuing with FX candidates:', error);
       return null;
@@ -116,8 +114,6 @@ export async function GET() {
         };
       });
 
-    const nextGoldEvent = highImpactEvents.filter((event) => Date.parse(event.scheduledAt) >= Date.now())
-      .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt))[0];
     const goldCandidate: Omit<Candidate, 'rank'> | null = gold && gold.overallState === 'AVAILABLE'
       && gold.goldBiasScore !== null && Math.abs(gold.goldBiasScore) >= 20
       && (gold.directionalVerdict === 'BULLISH' || gold.directionalVerdict === 'BEARISH')
@@ -134,7 +130,7 @@ export async function GET() {
         regime: gold.liquidityRegime,
         supportingEvidence: gold.supportingEvidence.slice(0, 3),
         contradictingEvidence: gold.contradictingEvidence.slice(0, 2),
-        nextCatalyst: nextGoldEvent ? { title: nextGoldEvent.title, scheduledAt: nextGoldEvent.scheduledAt, impact: nextGoldEvent.impact } : null,
+        nextCatalyst: null,
         eventRiskLockout: false,
         eventRiskVerified: false,
         eventRiskStatus: 'DELEGATED_TO_MT5_EA',
