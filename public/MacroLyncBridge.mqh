@@ -270,7 +270,7 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
       || (active_session != "LONDON" && active_session != "NY" && active_session != "CLOSED")
       || (directional != "BULLISH" && directional != "BEARISH" && directional != "NEUTRAL" && directional != "INSUFFICIENT_EVIDENCE")
       || macro_risk_regime == ""
-      || (event_status != "PROVIDER_CALENDAR" && event_status != "UNVERIFIED_CALENDAR")
+      || (event_status != "PROVIDER_CALENDAR" && event_status != "UNVERIFIED_CALENDAR" && event_status != "DELEGATED_TO_MT5_EA")
       || (source_mode != "fallback" && source_mode != "provider" && source_mode != "partial")
       || (calendar_source != "unavailable" && calendar_source != "reference" && calendar_source != "provider")
       || (cot_source != "unavailable" && cot_source != "provider") || as_of == "")
@@ -293,7 +293,7 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.macro_risk_regime = macro_risk_regime;
    context.calendar_verified = calendar == "true";
    context.event_risk_status = event_status;
-   context.news_lockout = context.news_lockout_active || news == "true" || !context.calendar_verified || decision == "INSUFFICIENT_EVIDENCE";
+   context.news_lockout = context.news_lockout_active || news == "true" || decision == "INSUFFICIENT_EVIDENCE";
    context.desk_status = ML_JsonString(response, "deskStatus");
    context.max_risk_pct = StringToDouble(ML_JsonScalar(response, "maxRiskPct"));
    context.active_session_wat = ML_JsonString(response, "activeSessionWat");
