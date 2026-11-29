@@ -98,12 +98,18 @@ test('architecture: manual journal is retired and legacy route redirects to acco
 
 test('public MT5 bridge is read-only macro context with no licensing, heartbeat or synthetic tester path', () => {
   const bridge = read('../public/mql5/MacroLyncBridge.mqh');
+  const eventCalendar = read('../public/mql5/QuantCoreEconomicCalendar.mqh');
   assert.match(bridge, /api\/v1\/macro-context/);
   assert.match(bridge, /x-macro-key/);
   assert.match(bridge, /safe_to_trade = false/);
   assert.match(bridge, /allowedToTrade/);
   assert.match(bridge, /newsLockoutActive/);
   assert.match(bridge, /DELEGATED_TO_MT5_EA/);
+  assert.match(eventCalendar, /CalendarValueHistory/);
+  assert.match(eventCalendar, /CalendarEventById/);
+  assert.match(eventCalendar, /QCIsEconomicEventLocked/);
+  assert.match(eventCalendar, /NATIVE_CALENDAR_UNSUPPORTED_IN_STRATEGY_TESTER/);
+  assert.match(eventCalendar, /QCSetCalendarFailure/);
   assert.match(bridge, /activeSession/);
   assert.match(bridge, /macroRiskRegime/);
   assert.match(bridge, /directionalVerdict/);
