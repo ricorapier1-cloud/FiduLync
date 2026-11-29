@@ -27,6 +27,7 @@ struct QCEventRiskState
 
 MqlCalendarValue g_qc_calendar_values[];
 QCEventRiskState g_qc_event_state;
+string g_qc_calendar_symbol = "";
 
 string QCNormalizeCalendarSymbol(const string input_symbol)
 {
@@ -71,6 +72,8 @@ void QCSetCalendarFailure(const int error_code, const string reason)
 {
    g_qc_event_state.verified = false;
    g_qc_event_state.locked = true;
+   g_qc_event_state.event_count = 0;
+   g_qc_calendar_symbol = "";
    g_qc_event_state.last_error = error_code;
    g_qc_event_state.status = reason;
 }
@@ -79,6 +82,7 @@ bool QCEconomicCalendarRefresh(const string symbol)
 {
    g_qc_event_state.verified = false;
    g_qc_event_state.locked = true;
+   g_qc_event_state.event_count = 0;
    g_qc_event_state.status = "CALENDAR_NOT_VERIFIED";
    g_qc_event_state.last_error = 0;
    if(!InpQCEnableEconomicCalendar)
@@ -155,6 +159,7 @@ bool QCEconomicCalendarRefresh(const string symbol)
    }
 
    g_qc_event_state.verified = true;
+   g_qc_calendar_symbol = QCNormalizeCalendarSymbol(symbol);
    g_qc_event_state.last_error = 0;
    g_qc_event_state.event_count = ArraySize(g_qc_calendar_values);
    g_qc_event_state.last_refresh_server = server_now;
@@ -187,6 +192,8 @@ bool QCEconomicCalendarVerified()
 bool QCIsEconomicEventLocked(const string symbol)
 {
    if(!InpQCEnableEconomicCalendar) return true;
+   if(g_qc_calendar_symbol != QCNormalizeCalendarSymbol(symbol))
+      QCEconomicCalendarRefresh(symbol);
    if(!QCEconomicCalendarVerified())
    {
       if(g_qc_event_state.last_refresh_server == 0
