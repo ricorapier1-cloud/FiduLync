@@ -158,6 +158,8 @@ export async function GET(request: Request) {
       },
       satelliteSymbol: satellite,
       signals: results,
+      newsLockoutActive: true,
+      news_lockout: true,
       eventRiskStatus: 'DELEGATED_TO_MT5_EA',
       eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
       executionAuthority: 'RESEARCH_ONLY_NO_EXECUTION_APPROVAL',
