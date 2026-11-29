@@ -49,7 +49,7 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 2. Set InpMacroEndpoint to https://fidulync.vercel.app/api/v1/macro-context.
 3. Set InpMacroApiToken to the dedicated MACRO_API_TOKEN value. Never use CRON_SECRET.
 4. In MT5, open Tools → Options → Expert Advisors and allow WebRequest to https://fidulync.vercel.app.
-5. Include `public/mql5/QuantCoreEconomicCalendar.mqh`; call `QCEconomicCalendarRefresh(symbol)` from `OnInit` and periodically from `OnTimer`, then call `QCIsEconomicEventLocked(symbol)` from the EA's execution gate. A false return from `QCEconomicCalendarVerified()` is a hard lockout. The module uses broker-server calendar time, not Lagos wall-clock time.
+5. Include `public/mql5/QuantCoreEconomicCalendar.mqh` in each EA. Integrate `QCEconomicCalendarRefresh(_Symbol)` into the existing `OnInit` and `OnTimer` handlers; do not create duplicate event handlers. Call `QCIsEconomicEventLocked(_Symbol)` immediately before every entry decision. If it returns true, do not open a new position. A false return from `QCEconomicCalendarVerified()` is a hard lockout. The module uses broker-server calendar time, not Lagos wall-clock time. Configure pre/post windows deliberately for the EA strategy; the supplied defaults are 30 minutes each.
 6. Treat MacroLync as read-only research context. Keep technical analysis, entries/exits, broker orders, stops, sizing, native-calendar blackout enforcement and risk controls inside the EA. The compatibility MacroLyncGetSignal wrapper always sets safe_to_trade=false; it never authorizes a trade.
 7. Compile in MetaEditor, resolve every compiler warning/error and validate the authenticated HTTP 200 response on a demo account before connecting a live EA.
 
