@@ -133,7 +133,8 @@ export async function GET(request: Request) {
     // MacroLync is not an execution-time calendar authority. The native MT5 calendar
     // is checked independently by each EA; no external feed can clear or block that gate.
     const calendarVerified = false;
-    const newsLockoutActive = false;
+    // Legacy clients fail closed until they explicitly understand delegated native-MT5 event risk.
+    const newsLockoutActive = true;
     const shieldEventMinutesAway: number | null = null;
     const isRateDecision = false;
     const crowdedPositions = snapshot.cot
@@ -212,7 +213,7 @@ export async function GET(request: Request) {
       && selectedBias?.biasScore !== null
       && selectedBias?.directionalVerdict !== 'INSUFFICIENT_EVIDENCE'
       && Math.abs(selectedBias?.biasScore ?? 0) >= 20
-      && activeSession !== 'CLOSED' && !newsLockoutActive);
+      && activeSession !== 'CLOSED');
     const setupReady = selectedSignal?.signalState === 'ACTIVE_SETUP'
       && selectedSignal.direction !== 'NONE' && selectedSignal.executionDataVerified === true;
     const effectiveAllowed = allowedToTrade && setupReady;
@@ -322,7 +323,7 @@ export async function GET(request: Request) {
       },
       calendar_verified: false,
       event_risk_status: 'DELEGATED_TO_MT5_EA',
-      news_lockout: false,
+      news_lockout: true,
       next_catalyst: calendarVerified && dossier.nextCatalyst ? {
         title: dossier.nextCatalyst.title,
         scheduled_at_utc: dossier.nextCatalyst.scheduledAt,
