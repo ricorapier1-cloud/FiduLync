@@ -135,6 +135,7 @@ export async function GET(request: Request) {
     const calendarVerified = false;
     const newsLockoutActive = false;
     const shieldEventMinutesAway: number | null = null;
+    const isRateDecision = false;
     const crowdedPositions = snapshot.cot
       .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
         && position.percentile !== null && isFreshCotReport(position.reportDate))
