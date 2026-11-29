@@ -222,8 +222,7 @@ export async function GET(request: Request) {
         : !validationGate.verified ? validationGate.blockers[0] ?? 'STRATEGY_VALIDATION_NOT_APPROVED'
           : !sovereignShield.governanceVerified ? 'MT5 account governance ledger is not connected and verified'
           : activeSession === 'CLOSED' ? 'Outside London/New York execution session'
-            : newsLockoutActive ? 'Economic calendar is unavailable, stale, or inside the event-risk lockout window'
-              : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
+            : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
     const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
