@@ -288,12 +288,14 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.bias_score = context.has_bias_score ? (int)StringToInteger(score) : 0;
    if(context.has_bias_score && (context.bias_score < -100 || context.bias_score > 100)) return false;
    context.directional_verdict = directional;
-   context.news_lockout_active = news_active == "true";
+   bool delegated_event_risk = event_status == "DELEGATED_TO_MT5_EA";
+   context.news_lockout_active = delegated_event_risk ? false : news_active == "true";
    context.active_session = active_session;
    context.macro_risk_regime = macro_risk_regime;
    context.calendar_verified = calendar == "true";
    context.event_risk_status = event_status;
-   context.news_lockout = context.news_lockout_active || news == "true" || decision == "INSUFFICIENT_EVIDENCE";
+   context.news_lockout = delegated_event_risk ? decision == "INSUFFICIENT_EVIDENCE"
+      : context.news_lockout_active || news == "true" || !context.calendar_verified || decision == "INSUFFICIENT_EVIDENCE";
    context.desk_status = ML_JsonString(response, "deskStatus");
    context.max_risk_pct = StringToDouble(ML_JsonScalar(response, "maxRiskPct"));
    context.active_session_wat = ML_JsonString(response, "activeSessionWat");
