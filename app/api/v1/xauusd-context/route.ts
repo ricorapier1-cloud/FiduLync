@@ -71,7 +71,7 @@ export async function GET(request: Request): Promise<NextResponse> {
         .map((position) => ({ symbol: position.market, percentile: position.percentile as number })),
       governance: { tradesToday: null, lossesToday: null, rollingSevenDayDrawdownPct: null, ledgerVerified: false },
     });
-    const newsLockoutActive = false;
+    const newsLockoutActive = true;
     const status = context.overallState === 'AVAILABLE' ? 200 : 503;
     return NextResponse.json({
       ...context,
