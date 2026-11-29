@@ -4,6 +4,7 @@
 //+------------------------------------------------------------------+
 #ifndef MACRO_LYNC_BRIDGE_MQH
 #define MACRO_LYNC_BRIDGE_MQH
+#include "QuantCoreEconomicCalendar.mqh"
 #property strict
 #property version "2.00"
 
@@ -46,6 +47,9 @@ struct MacroLyncMacroContext
    double sovereign_max_risk_pct;
    bool   sovereign_shield_blocked;
    bool   calendar_verified;
+   bool   native_calendar_verified;
+   bool   native_event_lockout;
+   string native_calendar_status;
    string event_risk_status;
    bool   news_lockout;
    string next_catalyst_title;
@@ -357,6 +361,19 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    }
    if(context.intraday_signal_state == "") context.intraday_signal_state = "WAIT_NO_SETUP";
    if(context.intraday_signal_direction == "") context.intraday_signal_direction = "NONE";
+
+   // Enforce the terminal-native calendar on every bridge read, before an EA can use this context.
+   // The helper caches successful responses and throttles failed retries; an unverified feed locks.
+   context.native_event_lockout = QCIsEconomicEventLocked(normalized_symbol);
+   context.native_calendar_verified = QCEconomicCalendarVerified();
+   context.native_calendar_status = QCEventCalendarStatus();
+   context.news_lockout_active = !context.native_calendar_verified || context.native_event_lockout;
+   context.news_lockout = context.news_lockout_active;
+   if(context.news_lockout)
+   {
+      context.allowed_to_trade = false;
+      context.desk_lockout_reason = "MT5 native economic calendar: " + context.native_calendar_status;
+   }
    return true;
 }
 
