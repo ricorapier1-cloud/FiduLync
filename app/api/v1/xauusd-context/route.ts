@@ -58,21 +58,10 @@ export async function GET(request: Request): Promise<NextResponse> {
   try {
     const [snapshot, validationGate] = await Promise.all([getMacroSnapshot(), getStrategyValidationGate()]);
     const context = await buildGoldMacroContext(snapshot);
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-    const highImpactEvents = (calendarVerified ? snapshot.catalysts : []).filter((event) => event.impact === 'High')
-      .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
-      .filter((item) => Number.isFinite(item.minutes));
-    const nearestEvent = [...highImpactEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-    const nearestRateDecision = highImpactEvents
-      .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate/i.test(item.event.title))
-      .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-    const rateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
-    const eventMinutesAway = rateDecision ? nearestRateDecision!.minutes : nearestEvent?.minutes ?? null;
+    // Calendar data is optional research context only; the MT5 EA owns event lockouts.
+    const calendarVerified = false;
+    const eventMinutesAway: number | null = null;
+    const rateDecision = false;
     const shield = evaluateSovereignShield({
       vix: context.drivers.VIXCLS.state === 'HEALTHY' ? context.drivers.VIXCLS.value : null,
       eventMinutesAway,
@@ -83,13 +72,15 @@ export async function GET(request: Request): Promise<NextResponse> {
         .map((position) => ({ symbol: position.market, percentile: position.percentile as number })),
       governance: { tradesToday: null, lossesToday: null, rollingSevenDayDrawdownPct: null, ledgerVerified: false },
     });
-    const newsLockoutActive = !calendarVerified || Boolean(eventMinutesAway !== null && Math.abs(eventMinutesAway) <= 30);
+    const newsLockoutActive = false;
     const status = context.overallState === 'AVAILABLE' ? 200 : 503;
     return NextResponse.json({
       ...context,
-      calendarVerified,
-      calendarRetrievedAtUtc: calendarVerified ? snapshot.calendarRetrievedAtUtc : null,
-      calendarCoverageEndUtc: calendarVerified ? snapshot.calendarCoverageEndUtc : null,
+      calendarVerified: false,
+      eventRiskStatus: 'DELEGATED_TO_MT5_EA',
+      eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
+      calendarRetrievedAtUtc: null,
+      calendarCoverageEndUtc: null,
       newsLockoutActive,
       strategyValidationStatus: validationGate.status,
       strategyValidationBlockers: validationGate.blockers,
