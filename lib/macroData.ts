@@ -931,7 +931,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
 
   const providerCalendar = selectedCalendar
     ? filterCurrentCatalysts(selectedCalendar.events)
-      .filter((event) => event.impact === 'High' && ['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA'].includes(event.region))
+      .filter((event) => event.impact === 'High' && ['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'].includes(event.region))
     : [];
 
   if (selectedCalendar) {

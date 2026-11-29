@@ -240,6 +240,7 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   assert.match(macroData, /candidate\.events\.length > 0/);
   assert.doesNotMatch(macroData, /if \(!response\.ok\) return \[\]/);
   assert.match(macroData, /item\.impact === 'High'/);
+  assert.match(macroData, /\['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'\]\.includes\(event\.region\)/);
   assert.match(macroData, /snapshot\.calendarProvider = selectedCalendar\.provider/);
   assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
   assert.match(macroData, /snapshot\.calendarCoverageEndUtc = selectedCalendar\.coverageEndUtc/);
