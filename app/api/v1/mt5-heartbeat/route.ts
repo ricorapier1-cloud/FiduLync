@@ -134,7 +134,6 @@ export async function POST(request: Request) {
   const goldContext = await buildGoldMacroContext(snapshot);
   const vix = goldContext.drivers.VIXCLS.state === 'HEALTHY' ? goldContext.drivers.VIXCLS.value : null;
   // Heartbeat governance is account telemetry, not an economic-calendar authority.
-  const newsLockoutActive = false;
   const sovereignShield = evaluateSovereignShield({
     vix,
     governance: {
