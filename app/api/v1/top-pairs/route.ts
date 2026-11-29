@@ -25,7 +25,8 @@ type Candidate = {
   nextCatalyst: { title: string; scheduledAt: string; impact: 'High' | 'Medium' } | null;
   eventRiskLockout: boolean;
   eventRiskVerified: boolean;
-  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
+  eventRiskStatus: 'DELEGATED_TO_MT5_EA';
+  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'MT5_EA_EVENT_CHECK_REQUIRED';
   uncrowded: boolean;
   baseCrowdingPercentile: number | null;
   quoteCrowdingPercentile: number | null;
@@ -45,9 +46,7 @@ function readiness(
   pointInTimeVerified: boolean,
 ): Candidate['tradeReadiness'] {
   if (!strategyValidated || !pointInTimeVerified) return 'RESEARCH_ONLY_NOT_VALIDATED';
-  if (!calendarVerified) return 'BLOCKED_CALENDAR_UNAVAILABLE';
-  if (eventLockout) return 'BLOCKED_EVENT_LOCKOUT';
-  return 'AWAIT_TECHNICAL_CONFIRMATION';
+  return 'MT5_EA_EVENT_CHECK_REQUIRED';
 }
 
 export async function GET() {
@@ -57,13 +56,10 @@ export async function GET() {
       getStrategyValidationGate(),
       getPointInTimeIntegrity(),
     ]);
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-    const highImpactEvents = calendarVerified ? snapshot.catalysts.filter((event) => event.impact === 'High') : [];
+    // Event-risk authority is delegated to the connected MT5 EA's native economic calendar.
+    // MacroLync deliberately does not infer a clear event window from an optional web feed.
+    const calendarVerified = false;
+    const highImpactEvents: typeof snapshot.catalysts = [];
     const gold = await buildGoldMacroContext(snapshot).catch((error) => {
       console.warn('Gold opportunity input unavailable; continuing with FX candidates:', error);
       return null;
@@ -113,14 +109,13 @@ export async function GET() {
           supportingEvidence: dossier.supportingEvidence.filter((item) => !item.startsWith('No verified')).slice(0, 3),
           contradictingEvidence: dossier.contradictingEvidence.filter((item) => !item.startsWith('No verified')).slice(0, 2),
           nextCatalyst: dossier.nextCatalyst,
-          eventRiskLockout: dossier.eventRiskLockout,
-          eventRiskVerified: calendarVerified,
-          tradeReadiness: readiness(calendarVerified, dossier.eventRiskLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
+          eventRiskLockout: false,
+          eventRiskVerified: false,
+          eventRiskStatus: 'DELEGATED_TO_MT5_EA',
+          tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
         };
       });
 
-    const goldEventLockout = !calendarVerified || highImpactEvents.some((event) =>
-      Math.abs(Date.parse(event.scheduledAt) - Date.now()) <= 30 * 60 * 1000);
     const nextGoldEvent = highImpactEvents.filter((event) => Date.parse(event.scheduledAt) >= Date.now())
       .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt))[0];
     const goldCandidate: Omit<Candidate, 'rank'> | null = gold && gold.overallState === 'AVAILABLE'
@@ -140,9 +135,10 @@ export async function GET() {
         supportingEvidence: gold.supportingEvidence.slice(0, 3),
         contradictingEvidence: gold.contradictingEvidence.slice(0, 2),
         nextCatalyst: nextGoldEvent ? { title: nextGoldEvent.title, scheduledAt: nextGoldEvent.scheduledAt, impact: nextGoldEvent.impact } : null,
-        eventRiskLockout: goldEventLockout,
-        eventRiskVerified: calendarVerified,
-        tradeReadiness: readiness(calendarVerified, goldEventLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
+        eventRiskLockout: false,
+        eventRiskVerified: false,
+        eventRiskStatus: 'DELEGATED_TO_MT5_EA',
+        tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
       } : null;
 
     // Reserve one slot for independently evidenced XAU/USD whenever its
@@ -170,7 +166,8 @@ export async function GET() {
       status: candidates.length ? 'CANDIDATES_AVAILABLE' : 'NO_QUALIFIED_CANDIDATES',
       candidates,
       methodology: 'Screens the configured primary FX watchlist (EUR/USD, GBP/USD and USD/JPY) and the independent XAU/USD macro engine. Satellite FX crosses are excluded from the primary desk shortlist. FX candidates require fresh provider policy and inflation evidence; COT and yield inputs increase evidence coverage. Gold uses official Treasury history, CBOE VIX, CFTC positioning and optional approved FRED credit-spread evidence. Scores rank relative macro evidence; they are not a calibrated win probability.',
-      disclaimer: 'Research shortlist only. A candidate is not an entry signal. Verify event risk, broker quotes, technical structure, spread, session and EA-enforced account risk before any trade.',
+      eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
+      disclaimer: 'Research shortlist only. Event risk is not verified by MacroLync; the connected MT5 EA must independently verify its native economic calendar and enforce blackout windows before any trade. Broker quotes, technical structure, spread, session and account risk also remain EA responsibilities.',
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   } catch (error) {
     console.error('Macro opportunity ranking failed:', error);
