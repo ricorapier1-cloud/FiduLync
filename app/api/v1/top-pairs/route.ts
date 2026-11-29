@@ -40,8 +40,6 @@ function isFresh(date: string | undefined, maxAgeDays: number): boolean {
 }
 
 function readiness(
-  calendarVerified: boolean,
-  eventLockout: boolean,
   strategyValidated: boolean,
   pointInTimeVerified: boolean,
 ): Candidate['tradeReadiness'] {
