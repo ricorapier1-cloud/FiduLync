@@ -174,7 +174,7 @@ export async function POST(request: Request) {
     allowedDirection: 'NONE',
     maxRiskPct: killSwitchActive ? 0 : sovereignShield.maxAllowedRiskPct,
     stopLossDistance: null,
-    newsLockoutActive: false,
+    newsLockoutActive: true,
     eventRiskStatus: 'DELEGATED_TO_MT5_EA',
     eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
     killSwitchActive,
