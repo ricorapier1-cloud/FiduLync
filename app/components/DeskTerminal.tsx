@@ -346,7 +346,8 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
           <div>
             <span className="desk-kicker">EXECUTIVE DESK COMMAND · AFRICA/LAGOS</span>
             <h3 className={`mt-1 text-sm font-semibold tracking-wide ${globalDeskLockout ? 'text-red-300' : 'text-amber-300'}`}>
-              {activeSession === 'OFF-SESSION' ? 'STAND DOWN · OFF-SESSION LOCKOUT'
+              {isForexWeekendClosed ? 'STAND DOWN · WEEKEND MARKET CLOSE · FRIDAY SETTLED BENCHMARKS'
+                : activeSession === 'OFF-SESSION' ? 'STAND DOWN · OFF-SESSION LOCKOUT'
                 : !brokerExecutionDataReady ? 'STAND DOWN · REAL MT5 MARKET DATA NOT VERIFIED'
                   : 'BROKER MARKET DATA VERIFIED · RESEARCH ONLY · NO EXECUTION AUTHORITY'}
             </h3>
@@ -372,7 +373,7 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
     </section>
     <div className="desk-quote-grid">{displaySymbols.map((symbol) => {
       const item = quoteFor(symbol); const digits = symbol.slice(3) === 'JPY' ? 3 : symbol === 'XAUUSD' ? 2 : 5;
-      return <article className="desk-quote-card" key={symbol}><span>{symbol === activeSatelliteSymbol ? 'SATELLITE · ' + symbol : symbol === 'EURUSD' ? 'CORE #1 · EURUSD' : symbol === 'GBPUSD' ? 'CORE #2 · GBPUSD' : symbol === 'XAUUSD' ? 'CORE #3 · XAUUSD' : 'CORE #4 · USDJPY'}</span><strong>{display(item?.mid, digits)}</strong><small>{item?.freshness ?? 'PENDING'} · {item?.latencyMs ?? '—'} ms · {activeSession}</small><div><span>BID {display(item?.bid, digits)}</span><span>ASK {display(item?.ask, digits)}</span></div><small>SPREAD {display(item?.spread, symbol === 'XAUUSD' ? 2 : 6)} · {item?.quoteTimeUtc ?? 'NO QUOTE'}</small></article>;
+      return <article className="desk-quote-card" key={symbol}><span>{symbol === activeSatelliteSymbol ? 'SATELLITE · ' + symbol : symbol === 'EURUSD' ? 'CORE #1 · EURUSD' : symbol === 'GBPUSD' ? 'CORE #2 · GBPUSD' : symbol === 'XAUUSD' ? 'CORE #3 · XAUUSD' : 'CORE #4 · USDJPY'}</span><strong>{display(item?.mid, digits)}</strong><small>{isForexWeekendClosed ? 'FRIDAY CLOSE · SETTLED' : (item?.freshness ?? 'PENDING')} · {item?.latencyMs ?? '—'} ms · {activeSession}</small><div><span>BID {display(item?.bid, digits)}</span><span>ASK {display(item?.ask, digits)}</span></div><small>SPREAD {display(item?.spread, symbol === 'XAUUSD' ? 2 : 6)} · {item?.quoteTimeUtc ? (isForexWeekendClosed ? 'FRIDAY CLOSE ' + item.quoteTimeUtc.slice(0, 10) : item.quoteTimeUtc) : 'NO QUOTE'}</small></article>;
     })}</div>
     <div className="desk-syncline"><span>{quoteSource} · {latency ?? '—'} ms</span><span>Retrieved {quoteSync ?? '—'}</span><span>Frankfurter DAILY REFERENCE · NOT LIVE · {fxStatus} · {fxSync ?? '—'}</span></div>
     <article className="desk-panel mt-3" aria-label="Live execution signals">

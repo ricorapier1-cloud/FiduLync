@@ -484,15 +484,19 @@ function nextWeekCoverageEndUtc(): string {
 }
 
 async function fetchFairEconomyWeek(fileName: 'ff_calendar_thisweek.json' | 'ff_calendar_nextweek.json'): Promise<unknown[]> {
-  const response = await fetch(`https://nfs.faireconomy.media/${fileName}`, {
-    cache: 'no-store',
-    headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; MacroLync/1.0)' },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) throw new Error(`FairEconomy ${fileName} returned ${response.status}.`);
-  const payload: unknown = await response.json();
-  if (!Array.isArray(payload)) throw new Error(`FairEconomy ${fileName} payload is invalid.`);
-  return payload;
+  try {
+    const response = await fetch(`https://nfs.faireconomy.media/${fileName}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; MacroLync/1.0)' },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) return [];
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) return [];
+    return payload;
+  } catch {
+    return [];
+  }
 }
 
 async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
