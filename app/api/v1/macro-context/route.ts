@@ -134,10 +134,6 @@ export async function GET(request: Request) {
     // is checked independently by each EA; no external feed can clear or block that gate.
     const calendarVerified = false;
     const newsLockoutActive = false;
-    const highImpactEvents: Array<{ event: (typeof snapshot.catalysts)[number]; minutes: number }> = [];
-    const nearestHighImpact = undefined;
-    const nearestRateDecision = undefined;
-    const isRateDecision = false;
     const shieldEventMinutesAway: number | null = null;
     const crowdedPositions = snapshot.cot
       .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
