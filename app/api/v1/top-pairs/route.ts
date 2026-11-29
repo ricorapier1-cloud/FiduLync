@@ -7,6 +7,10 @@ import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 
 export const dynamic = 'force-dynamic';
 
+// The personal desk ranks only the explicitly configured primary FX watchlist.
+// XAU/USD is evaluated separately by its dedicated gold model below.
+const PRIMARY_FX_WATCHLIST = ['EURUSD', 'GBPUSD', 'USDJPY'] as const;
+
 type Candidate = {
   rank: number;
   symbol: string;
@@ -64,7 +68,7 @@ export async function GET() {
       console.warn('Gold opportunity input unavailable; continuing with FX candidates:', error);
       return null;
     });
-    const fx = G8_PAIRS.filter((symbol) => symbol !== 'XAUUSD')
+    const fx = PRIMARY_FX_WATCHLIST.filter((symbol) => G8_PAIRS.includes(symbol as typeof G8_PAIRS[number]))
       .map((symbol) => generatePairDossier(snapshot, symbol))
       .filter((dossier) => (dossier.confidence === 'HIGH' || dossier.confidence === 'MODERATE')
         && Math.abs(dossier.biasScore) >= 20
@@ -165,7 +169,7 @@ export async function GET() {
       pointInTimeIntegrityBlockers: pointInTimeIntegrity.blockers,
       status: candidates.length ? 'CANDIDATES_AVAILABLE' : 'NO_QUALIFIED_CANDIDATES',
       candidates,
-      methodology: 'Screens the supported G8 FX cross universe and independent XAU/USD macro engine. FX candidates require fresh provider policy and inflation evidence; COT and yield inputs increase evidence coverage. Gold uses official Treasury history, CBOE VIX, CFTC positioning and optional approved FRED credit-spread evidence. Scores rank relative macro evidence; they are not a calibrated win probability.',
+      methodology: 'Screens the configured primary FX watchlist (EUR/USD, GBP/USD and USD/JPY) and the independent XAU/USD macro engine. Satellite FX crosses are excluded from the primary desk shortlist. FX candidates require fresh provider policy and inflation evidence; COT and yield inputs increase evidence coverage. Gold uses official Treasury history, CBOE VIX, CFTC positioning and optional approved FRED credit-spread evidence. Scores rank relative macro evidence; they are not a calibrated win probability.',
       disclaimer: 'Research shortlist only. A candidate is not an entry signal. Verify event risk, broker quotes, technical structure, spread, session and EA-enforced account risk before any trade.',
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   } catch (error) {
