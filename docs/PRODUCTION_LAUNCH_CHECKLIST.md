@@ -71,7 +71,7 @@ The publisher is read-only and has no order execution functions. It sends broker
 - /api/v1/live-quotes returns valid, timestamped bid/ask/spread observations for EURUSD, GBPUSD, XAUUSD and USDJPY.
 - /api/v1/top-pairs ranks only fresh, provider-backed macro candidates and does not claim calibrated win probabilities.
 - /api/v1/macro-context?symbol=EURUSD returns HTTP 200 only with the configured read-only service credential.
-- MacroLync event-risk status is `DELEGATED_TO_MT5_EA`; it must never claim event risk is verified or clear. Each EA must fail closed if its native calendar query is unavailable, stale or invalid. MT5 Strategy Tester does not support native calendar calls; historical validation requires a separately sourced, timestamped event-history replay dataset.
+- MacroLync event-risk status is `DELEGATED_TO_MT5_EA`; it must never claim event risk is verified or clear. Each EA must fail closed if its native calendar query is unavailable, stale or invalid. Until the EA is rebuilt with this contract and the native module, the legacy API lockout intentionally remains active. MT5 Strategy Tester does not support native calendar calls; historical validation requires a separately sourced, timestamped event-history replay dataset.
 - The exact production deployment SHA matches the validated main commit. A successful build alone does not prove external providers are reachable.
 
 ## Security and data integrity
