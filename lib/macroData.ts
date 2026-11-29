@@ -484,19 +484,19 @@ function nextWeekCoverageEndUtc(): string {
 }
 
 async function fetchFairEconomyWeek(fileName: 'ff_calendar_thisweek.json' | 'ff_calendar_nextweek.json'): Promise<unknown[]> {
-  try {
-    const response = await fetch(`https://nfs.faireconomy.media/${fileName}`, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; MacroLync/1.0)' },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) return [];
-    const payload: unknown = await response.json();
-    if (!Array.isArray(payload)) return [];
-    return payload;
-  } catch {
-    return [];
+  const response = await fetch(`https://nfs.faireconomy.media/${fileName}`, {
+    cache: 'no-store',
+    headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; MacroLync/1.0)' },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) {
+    throw new Error(`FairEconomy ${fileName} returned HTTP ${response.status}.`);
   }
+  const payload: unknown = await response.json();
+  if (!Array.isArray(payload)) {
+    throw new Error(`FairEconomy ${fileName} returned a malformed calendar payload.`);
+  }
+  return payload;
 }
 
 async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
@@ -507,6 +507,11 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
     fetchFairEconomyWeek('ff_calendar_nextweek.json'),
   ]);
   const payload = [...thisWeek, ...nextWeek];
+  // A successful HTTP response containing two empty arrays is not sufficient
+  // evidence that the provider calendar was populated or refreshed.
+  if (payload.length === 0) {
+    throw new Error('FairEconomy returned no events across the current and following week feeds.');
+  }
   const regionMap: Record<string, string> = {
     USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'JP', CHF: 'CH',
     CAD: 'CA', AUD: 'AU', NZD: 'NZ', SEK: 'SE', NOK: 'NO',
@@ -918,7 +923,8 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   const selectedCalendar = calendarCandidates.find((candidate) => {
     const retrievedAt = Date.parse(candidate.retrievedAtUtc);
     const coverageEnd = Date.parse(candidate.coverageEndUtc);
-    return Number.isFinite(retrievedAt) && Date.now() - retrievedAt <= 60 * 60_000
+    return candidate.events.length > 0
+      && Number.isFinite(retrievedAt) && Date.now() - retrievedAt <= 60 * 60_000
       && Date.now() - retrievedAt >= -30_000
       && Number.isFinite(coverageEnd) && coverageEnd >= Date.now() + 24 * 60 * 60_000;
   });
