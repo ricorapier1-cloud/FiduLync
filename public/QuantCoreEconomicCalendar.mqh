@@ -12,6 +12,8 @@ input bool InpQCEnableEconomicCalendar = true;
 input int  InpQCEventRefreshSeconds = 60;
 input int  InpQCEventPreMinutes = 30;
 input int  InpQCEventPostMinutes = 30;
+input int  InpQCRateDecisionPreMinutes = 60;
+input int  InpQCRateDecisionPostMinutes = 60;
 input int  InpQCEventHistoryHours = 2;
 input int  InpQCEventForwardHours = 48;
 
@@ -27,6 +29,7 @@ struct QCEventRiskState
 };
 
 MqlCalendarValue g_qc_calendar_values[];
+bool g_qc_calendar_rate_decisions[];
 QCEventRiskState g_qc_event_state;
 string g_qc_calendar_symbol = "";
 
@@ -114,6 +117,7 @@ bool QCEconomicCalendarRefresh(const string symbol)
    }
 
    ArrayResize(g_qc_calendar_values, 0);
+   ArrayResize(g_qc_calendar_rate_decisions, 0);
    datetime from_time = server_now - (datetime)(MathMax(0, InpQCEventHistoryHours) * 3600);
    datetime to_time = server_now + (datetime)(MathMax(1, InpQCEventForwardHours) * 3600);
 
@@ -151,12 +155,19 @@ bool QCEconomicCalendarRefresh(const string symbol)
          if(event_info.importance != CALENDAR_IMPORTANCE_HIGH) continue;
          if(QCHasCalendarValue(values[i].event_id, values[i].time)) continue;
          int size = ArraySize(g_qc_calendar_values);
-         if(ArrayResize(g_qc_calendar_values, size + 1) != size + 1)
+         if(ArrayResize(g_qc_calendar_values, size + 1) != size + 1
+            || ArrayResize(g_qc_calendar_rate_decisions, size + 1) != size + 1)
          {
             QCSetCalendarFailure(0, "NATIVE_CALENDAR_MEMORY_ALLOCATION_FAILED");
             return false;
          }
          g_qc_calendar_values[size] = values[i];
+         string event_name = event_info.name;
+         StringToLower(event_name);
+         g_qc_calendar_rate_decisions[size] = StringFind(event_name, "rate decision") >= 0
+            || StringFind(event_name, "interest rate") >= 0
+            || StringFind(event_name, "monetary policy") >= 0
+            || StringFind(event_name, "policy rate") >= 0;
       }
    }
 
@@ -170,12 +181,14 @@ bool QCEconomicCalendarRefresh(const string symbol)
    for(int i = 0; i < ArraySize(g_qc_calendar_values); i++)
    {
       datetime event_time = g_qc_calendar_values[i].time;
-      datetime lock_start = event_time - (datetime)(MathMax(0, InpQCEventPreMinutes) * 60);
-      datetime lock_end = event_time + (datetime)(MathMax(0, InpQCEventPostMinutes) * 60);
+      int pre_minutes = g_qc_calendar_rate_decisions[i] ? InpQCRateDecisionPreMinutes : InpQCEventPreMinutes;
+      int post_minutes = g_qc_calendar_rate_decisions[i] ? InpQCRateDecisionPostMinutes : InpQCEventPostMinutes;
+      datetime lock_start = event_time - (datetime)(MathMax(0, pre_minutes) * 60);
+      datetime lock_end = event_time + (datetime)(MathMax(0, post_minutes) * 60);
       if(server_now >= lock_start && server_now <= lock_end)
       {
          g_qc_event_state.locked = true;
-         g_qc_event_state.status = "HIGH_IMPACT_EVENT_BLACKOUT";
+         g_qc_event_state.status = g_qc_calendar_rate_decisions[i] ? "RATE_DECISION_BLACKOUT" : "HIGH_IMPACT_EVENT_BLACKOUT";
          break;
       }
    }
@@ -207,12 +220,14 @@ bool QCIsEconomicEventLocked(const string symbol)
    for(int i = 0; i < ArraySize(g_qc_calendar_values); i++)
    {
       datetime event_time = g_qc_calendar_values[i].time;
-      datetime lock_start = event_time - (datetime)(MathMax(0, InpQCEventPreMinutes) * 60);
-      datetime lock_end = event_time + (datetime)(MathMax(0, InpQCEventPostMinutes) * 60);
+      int pre_minutes = g_qc_calendar_rate_decisions[i] ? InpQCRateDecisionPreMinutes : InpQCEventPreMinutes;
+      int post_minutes = g_qc_calendar_rate_decisions[i] ? InpQCRateDecisionPostMinutes : InpQCEventPostMinutes;
+      datetime lock_start = event_time - (datetime)(MathMax(0, pre_minutes) * 60);
+      datetime lock_end = event_time + (datetime)(MathMax(0, post_minutes) * 60);
       if(server_now >= lock_start && server_now <= lock_end)
       {
          g_qc_event_state.locked = true;
-         g_qc_event_state.status = "HIGH_IMPACT_EVENT_BLACKOUT";
+         g_qc_event_state.status = g_qc_calendar_rate_decisions[i] ? "RATE_DECISION_BLACKOUT" : "HIGH_IMPACT_EVENT_BLACKOUT";
          return true;
       }
    }
