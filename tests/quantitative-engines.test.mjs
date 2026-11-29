@@ -592,8 +592,8 @@ test('intraday signal engine enforces macro threshold, trend quality, live sessi
   assert.match(engine, /sessionTimeZone = session === 'LONDON'/);
   assert.match(engine, /SPREAD_BLOWOUT_BLOCK/);
   assert.match(engine, /SPREAD_BASELINE_UNAVAILABLE/);
-  assert.match(engine, /TIER_ONE_EVENT_LOCKOUT/);
-  assert.match(engine, /RATE_DECISION_LOCKOUT/);
+  assert.doesNotMatch(engine, /TIER_ONE_EVENT_LOCKOUT|RATE_DECISION_LOCKOUT|CALENDAR_UNVERIFIED/);
+  assert.match(route, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
   assert.match(engine, /America\/New_York/);
   assert.match(route, /classifyWATSession/);
   assert.match(engine, /INTRADAY_CANDLES_STALE/);
