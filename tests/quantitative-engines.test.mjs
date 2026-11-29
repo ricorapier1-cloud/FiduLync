@@ -227,27 +227,27 @@ test('gold refresh route reuses the synchronized macro snapshot and CBOE observa
   assert.match(route, /getMacroSnapshot\(\)/);
   assert.match(route, /buildGoldMacroContext\(snapshot\)/);
 });
-test('public FairEconomy calendar is no-key, Tier-1-only, and records verified source provenance', () => {
+test('external calendar is informational only and execution event risk is delegated to native MT5', () => {
   const macroData = read('../lib/macroData.ts');
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const signals = read('../app/api/v1/intraday-signals/route.ts');
+  const topPairs = read('../app/api/v1/top-pairs/route.ts');
+  const heartbeat = read('../app/api/v1/mt5-heartbeat/route.ts');
+  const calendarModule = read('../public/mql5/QuantCoreEconomicCalendar.mqh');
   assert.match(macroData, /getFairEconomyCatalysts\(\),/);
-  assert.match(macroData, /if \(!response\.ok\) \{/);
-  assert.match(macroData, /FairEconomy .* returned HTTP/);
-  assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
-  assert.match(macroData, /payload\.length === 0/);
-  assert.match(macroData, /candidate\.events\.length > 0/);
-  assert.doesNotMatch(macroData, /if \(!response\.ok\) return \[\]/);
-  assert.match(macroData, /item\.impact === 'High'/);
-  assert.match(macroData, /\['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'\]\.includes\(event\.region\)/);
-  assert.match(macroData, /snapshot\.calendarProvider = selectedCalendar\.provider/);
-  assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
-  assert.match(macroData, /snapshot\.calendarCoverageEndUtc = selectedCalendar\.coverageEndUtc/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
-  assert.match(macroContext, /calendar_verified: calendarVerified/);
-  assert.match(macroContext, /const newsLockoutActive = !calendarVerified/);
-  assert.match(signals, /calendarVerified = snapshot\.calendarSource === 'provider'/);
+  assert.match(macroContext, /event_risk_status: 'DELEGATED_TO_MT5_EA'/);
+  assert.match(macroContext, /news_lockout: false/);
+  assert.match(signals, /eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR'/);
+  assert.doesNotMatch(signals, /CALENDAR_UNVERIFIED/);
+  assert.match(topPairs, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
+  assert.match(heartbeat, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
+  assert.match(calendarModule, /CalendarValueHistory/);
+  assert.match(calendarModule, /CalendarEventById/);
+  assert.match(calendarModule, /MQL_TESTER/);
+  assert.match(calendarModule, /QCIsEconomicEventLocked/);
+  assert.match(calendarModule, /NATIVE_CALENDAR_VERIFIED_CLEAR/);
 });
 test('Swissquote quote caching is per instrument so satellite selection cannot refetch every core pair', () => {
   const route = read('../app/api/v1/live-quotes/route.ts');
@@ -324,7 +324,7 @@ test('intraday signal engine blocks stale quotes, weak macro bias and missing sh
   assert.match(engine, /LIVE_BBO_UNAVAILABLE_OR_STALE/);
   assert.match(engine, /INTRADAY_CANDLES_STALE/);
   assert.match(engine, /VIX_UNAVAILABLE/);
-  assert.match(engine, /CALENDAR_UNVERIFIED/);
+  assert.doesNotMatch(engine, /CALENDAR_UNVERIFIED|TIER_ONE_EVENT_LOCKOUT|RATE_DECISION_LOCKOUT/);
   assert.match(engine, /SHIELD_BLOCKED/);
   assert.doesNotMatch(desk, /lots >= 0\.01|setSl\(|setTp\(/);
 });
