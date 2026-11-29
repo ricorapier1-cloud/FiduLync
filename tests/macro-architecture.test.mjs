@@ -112,6 +112,11 @@ test('public MT5 bridge is read-only macro context with no licensing, heartbeat 
   assert.match(eventCalendar, /QCIsEconomicEventLocked/);
   assert.match(eventCalendar, /NATIVE_CALENDAR_UNSUPPORTED_IN_STRATEGY_TESTER/);
   assert.match(eventCalendar, /QCSetCalendarFailure/);
+  assert.match(bridge, /#include \"QuantCoreEconomicCalendar\.mqh\"/);
+  assert.match(bridge, /QCIsEconomicEventLocked\(normalized_symbol\)/);
+  assert.match(bridge, /context\.native_calendar_verified = QCEconomicCalendarVerified\(\)/);
+  assert.equal(read('../public/QuantCoreEconomicCalendar.mqh'), eventCalendar);
+  assert.equal(read('../mql5/QuantCoreEconomicCalendar.mqh'), eventCalendar);
   assert.match(bridge, /activeSession/);
   assert.match(bridge, /macroRiskRegime/);
   assert.match(bridge, /directionalVerdict/);
