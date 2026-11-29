@@ -87,8 +87,6 @@ bool QCEconomicCalendarRefresh(const string symbol)
    g_qc_event_state.last_attempt_server = TimeTradeServer();
    g_qc_event_state.status = "CALENDAR_NOT_VERIFIED";
    g_qc_event_state.last_error = 0;
-   g_qc_event_state.event_count = 0;
-   g_qc_event_state.last_attempt_server = TimeTradeServer();
    if(!InpQCEnableEconomicCalendar)
    {
       QCSetCalendarFailure(0, "CALENDAR_DISABLED");
