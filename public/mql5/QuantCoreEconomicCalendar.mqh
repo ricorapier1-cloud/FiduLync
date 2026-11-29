@@ -22,6 +22,7 @@ struct QCEventRiskState
    int last_error;
    int event_count;
    datetime last_refresh_server;
+   datetime last_attempt_server;
    string status;
 };
 
@@ -83,8 +84,11 @@ bool QCEconomicCalendarRefresh(const string symbol)
    g_qc_event_state.verified = false;
    g_qc_event_state.locked = true;
    g_qc_event_state.event_count = 0;
+   g_qc_event_state.last_attempt_server = TimeTradeServer();
    g_qc_event_state.status = "CALENDAR_NOT_VERIFIED";
    g_qc_event_state.last_error = 0;
+   g_qc_event_state.event_count = 0;
+   g_qc_event_state.last_attempt_server = TimeTradeServer();
    if(!InpQCEnableEconomicCalendar)
    {
       QCSetCalendarFailure(0, "CALENDAR_DISABLED");
@@ -196,8 +200,8 @@ bool QCIsEconomicEventLocked(const string symbol)
       QCEconomicCalendarRefresh(symbol);
    if(!QCEconomicCalendarVerified())
    {
-      if(g_qc_event_state.last_refresh_server == 0
-         || TimeTradeServer() - g_qc_event_state.last_refresh_server >= MathMax(15, InpQCEventRefreshSeconds))
+      if(g_qc_event_state.last_attempt_server == 0
+         || TimeTradeServer() - g_qc_event_state.last_attempt_server >= MathMax(15, InpQCEventRefreshSeconds))
          QCEconomicCalendarRefresh(symbol);
    }
    if(!QCEconomicCalendarVerified()) return true;
