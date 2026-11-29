@@ -55,7 +55,6 @@ export type IntradaySignalInput = {
   quoteMid: number | null;
   quoteTimestampUtc: string | null;
   vix: number | null;
-  calendarVerified: boolean;
   eventMinutesAway: number | null;
   rateDecision: boolean;
   spreadMultipleOfBaseline: number | null;
