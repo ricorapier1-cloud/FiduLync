@@ -59,7 +59,6 @@ export async function GET(request: Request): Promise<NextResponse> {
     const [snapshot, validationGate] = await Promise.all([getMacroSnapshot(), getStrategyValidationGate()]);
     const context = await buildGoldMacroContext(snapshot);
     // Calendar data is optional research context only; the MT5 EA owns event lockouts.
-    const calendarVerified = false;
     const eventMinutesAway: number | null = null;
     const rateDecision = false;
     const shield = evaluateSovereignShield({
