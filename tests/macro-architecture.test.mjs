@@ -78,8 +78,8 @@ test('architecture: macro context API is read-only and contains no order executi
   assert.match(macroContextRoute, /consume_api_rate_limit/);
   assert.match(macroContextRoute, /decision_status/);
   assert.match(macroContextRoute, /DELEGATED_TO_MT5_EA/);
-  assert.match(macroContextRoute, /news_lockout: false/);
-  assert.match(macroContextRoute, /const newsLockoutActive = false/);
+  assert.match(macroContextRoute, /news_lockout: true/);
+  assert.match(macroContextRoute, /const newsLockoutActive = true/);
   assert.match(macroContextRoute, /event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR'/);
   assert.match(macroContextRoute, /pointInTimeIntegrity\.status === 'VERIFIED'/);
   assert.match(macroContextRoute, /Retry-After/);
@@ -105,6 +105,8 @@ test('public MT5 bridge is read-only macro context with no licensing, heartbeat 
   assert.match(bridge, /allowedToTrade/);
   assert.match(bridge, /newsLockoutActive/);
   assert.match(bridge, /DELEGATED_TO_MT5_EA/);
+  assert.match(bridge, /delegated_event_risk \? false : news_active == \"true\"/);
+  assert.match(bridge, /delegated_event_risk \? decision == \"INSUFFICIENT_EVIDENCE\"/);
   assert.match(eventCalendar, /CalendarValueHistory/);
   assert.match(eventCalendar, /CalendarEventById/);
   assert.match(eventCalendar, /QCIsEconomicEventLocked/);
