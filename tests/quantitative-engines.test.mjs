@@ -233,6 +233,12 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const signals = read('../app/api/v1/intraday-signals/route.ts');
   assert.match(macroData, /getFairEconomyCatalysts\(\),/);
+  assert.match(macroData, /if \(!response\.ok\) \{/);
+  assert.match(macroData, /FairEconomy .* returned HTTP/);
+  assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
+  assert.match(macroData, /payload\.length === 0/);
+  assert.match(macroData, /candidate\.events\.length > 0/);
+  assert.doesNotMatch(macroData, /if \(!response\.ok\) return \[\]/);
   assert.match(macroData, /item\.impact === 'High'/);
   assert.match(macroData, /snapshot\.calendarProvider = selectedCalendar\.provider/);
   assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
