@@ -112,7 +112,8 @@ export type MacroContextPayload = {
     authority: 'MT5_ACCOUNT_SIDE_ENFORCEMENT_REQUIRED';
   };
   calendar_verified: boolean;
-  event_risk_status: 'PROVIDER_CALENDAR' | 'UNVERIFIED_CALENDAR';
+  event_risk_status: 'PROVIDER_CALENDAR' | 'UNVERIFIED_CALENDAR' | 'DELEGATED_TO_MT5_EA';
+  event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR';
   news_lockout: boolean;
   next_catalyst: {
     title: string;
