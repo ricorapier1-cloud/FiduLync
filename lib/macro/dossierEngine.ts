@@ -177,23 +177,23 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
     && calendarCoverageEndMs >= now + 24 * 60 * 60_000;
   const relevantEvents = calendarVerified
     ? snapshot.catalysts.filter((event) => relevantRegions.has(event.region)) : [];
-  const activeHighImpactLockout = !calendarVerified || relevantEvents.some((event) => event.impact === 'High'
-    && Math.abs(Date.parse(event.scheduledAt) - now) <= 30 * 60 * 1000);
+  // Calendar events may be shown as informational catalysts, but event-risk authority belongs to MT5.
+  const activeHighImpactLockout = false;
   const upcoming = relevantEvents.filter((event) => Date.parse(event.scheduledAt) >= now)
     .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt));
   const nextCatalyst = calendarVerified && upcoming[0] ? {
     title: upcoming[0].title, scheduledAt: upcoming[0].scheduledAt, region: upcoming[0].region,
     impact: upcoming[0].impact, lockoutActive: activeHighImpactLockout,
   } : null;
-  // Calendar uncertainty itself is a lockout; absence of events is not proof of no event risk.
-  const eventRiskLockout = activeHighImpactLockout;
+  // Preserve the legacy field for consumers; false means MacroLync does not assert an event lockout.
+  // It is not evidence that the event window is clear. EAs must query native MT5 calendar data.
+  const eventRiskLockout = false;
 
   // Invalidation triggers
   const riskRegimeInvalidation = crossAsset.globalRiskAppetite === 'UNAVAILABLE'
     ? 'Cross-asset risk-regime invalidation cannot be assessed until a verified risk feed is connected.'
     : `Global risk sentiment regime flipping to ${crossAsset.globalRiskAppetite === 'RISK_ON' ? 'STRESS / RISK-OFF' : 'RISK-ON'}.`;
   const invalidationTriggers: string[] = [
-    ...(!calendarVerified ? ['Economic calendar is unavailable, stale, or lacks verified forward coverage.'] : []),
     `Unexpected central bank policy rate change or forward guidance shift by ${baseProfile?.centralBank ?? base}.`,
     `Tier-1 inflation print diverging more than 40 bps from consensus for ${quoteProfile?.country ?? quote}.`,
     policyDiffBps === null ? 'Policy differential is unavailable; no numerical invalidation threshold is inferred.'
