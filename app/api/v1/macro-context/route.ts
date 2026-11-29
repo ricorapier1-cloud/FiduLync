@@ -130,26 +130,15 @@ export async function GET(request: Request) {
     const goldBias = goldContext.goldBiasScore;
     const goldVerdict = goldContext.directionalVerdict;
     const activeSession = activeMarketSession();
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs)
-      && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs)
-      && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-    const highImpactWindow = calendarVerified && snapshot.catalysts.some((event) => event.impact === 'High'
-      && Math.abs(Date.parse(event.scheduledAt) - Date.now()) <= 30 * 60_000);
-    const newsLockoutActive = !calendarVerified || highImpactWindow || dossier.eventRiskLockout;
-    const highImpactEvents = (calendarVerified ? snapshot.catalysts : []).filter((event) => event.impact === 'High')
-      .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
-      .filter((item) => Number.isFinite(item.minutes));
-    const nearestHighImpact = [...highImpactEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-    const nearestRateDecision = highImpactEvents
-      .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate/i.test(item.event.title))
-      .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-    const isRateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
-    const shieldEventMinutesAway = isRateDecision ? nearestRateDecision!.minutes : nearestHighImpact?.minutes ?? null;
+    // MacroLync is not an execution-time calendar authority. The native MT5 calendar
+    // is checked independently by each EA; no external feed can clear or block that gate.
+    const calendarVerified = false;
+    const newsLockoutActive = false;
+    const highImpactEvents: Array<{ event: (typeof snapshot.catalysts)[number]; minutes: number }> = [];
+    const nearestHighImpact = undefined;
+    const nearestRateDecision = undefined;
+    const isRateDecision = false;
+    const shieldEventMinutesAway: number | null = null;
     const crowdedPositions = snapshot.cot
       .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
         && position.percentile !== null && isFreshCotReport(position.reportDate))
@@ -335,9 +324,9 @@ export async function GET(request: Request) {
           || (latestHeartbeat?.dailyLosses ?? 0) >= 2,
         authority: 'MT5_ACCOUNT_SIDE_ENFORCEMENT_REQUIRED',
       },
-      calendar_verified: calendarVerified,
-      event_risk_status: calendarVerified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
-      news_lockout: newsLockoutActive,
+      calendar_verified: false,
+      event_risk_status: 'DELEGATED_TO_MT5_EA',
+      news_lockout: false,
       next_catalyst: calendarVerified && dossier.nextCatalyst ? {
         title: dossier.nextCatalyst.title,
         scheduled_at_utc: dossier.nextCatalyst.scheduledAt,
@@ -346,6 +335,7 @@ export async function GET(request: Request) {
         lockout_active: dossier.nextCatalyst.lockoutActive,
       } : null,
       invalidation_triggers: symbol === 'XAUUSD' ? (goldContext?.invalidationTriggers ?? []) : dossier.invalidationTriggers,
+      event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
       provenance: {
         as_of_utc: snapshot.asOf,
         source_mode: snapshot.source,
