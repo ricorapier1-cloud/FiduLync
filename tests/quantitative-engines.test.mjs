@@ -238,11 +238,13 @@ test('external calendar is informational only and execution event risk is delega
   assert.match(macroData, /getFairEconomyCatalysts\(\),/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
   assert.match(macroContext, /event_risk_status: 'DELEGATED_TO_MT5_EA'/);
-  assert.match(macroContext, /news_lockout: false/);
+  assert.match(macroContext, /news_lockout: true/);
   assert.match(signals, /eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR'/);
   assert.doesNotMatch(signals, /CALENDAR_UNVERIFIED/);
   assert.match(topPairs, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
+  assert.match(topPairs, /eventRiskLockout: true/);
   assert.match(heartbeat, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
+  assert.match(heartbeat, /newsLockoutActive: true/);
   assert.match(calendarModule, /CalendarValueHistory/);
   assert.match(calendarModule, /CalendarEventById/);
   assert.match(calendarModule, /MQL_TESTER/);
