@@ -445,7 +445,9 @@ test('pair ranking only publishes provider-evidenced candidates and never labels
   const board = read('../app/components/PairOpportunityBoard.tsx');
   assert.match(route, /confidence === 'HIGH' \|\| dossier\.confidence === 'MODERATE'/);
   assert.match(route, /Math\.abs\(dossier\.biasScore\) >= 20/);
-  assert.match(route, /BLOCKED_EVENT_LOCKOUT/);
+  assert.match(route, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
+  assert.match(route, /MT5_EA_EVENT_CHECK_REQUIRED/);
+  assert.match(route, /eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR'/);
   assert.match(route, /G8_PAIRS/);
   assert.match(route, /buildGoldMacroContext/);
   assert.match(route, /not a calibrated win probability/);
