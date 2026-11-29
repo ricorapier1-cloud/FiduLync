@@ -4,8 +4,8 @@ This runbook describes the private MacroLync research terminal. It is not a stor
 
 ## Product boundary
 
-- MacroLync researches macroeconomic releases, policy rates, inflation, growth, labour, yields, CFTC positioning, approved economic events and cross-asset regimes.
-- Connected MT5 EAs own technical analysis, entry/exit logic, broker orders, position sizing, stops, targets and account-level risk enforcement.
+- MacroLync researches official macroeconomic releases, policy rates, inflation, growth, labour, yields, CFTC positioning and cross-asset regimes. Any calendar feed shown by the web terminal is informational only and is not an execution authority.
+- Connected MT5 EAs own technical analysis, entry/exit logic, broker orders, position sizing, stops, targets, native MT5 economic-calendar checks and event blackout enforcement, plus account-level risk enforcement.
 - The web application does not execute orders, issue licenses, provision customer accounts, collect payments or send EA heartbeats. Its optional private Portfolio & Accounts module ingests read-only account snapshots and deal history only.
 - No owner console, login portal, customer store, subscription or billing flow is part of the product.
 - No data may be labelled live unless provider observation and freshness checks pass. Official macro releases are published at their own cadence; they are not intraday streams.
@@ -40,7 +40,7 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 - U.S. Treasury daily nominal/TIPS yields, Cboe daily VIX closes, CFTC weekly COT, BLS, BIS, ECB, BoE, BoC, Riksbank, Norges Bank and World Bank public data provide the no-paid-key research baseline.
 - EIA requires the configured EIA API key for daily energy observations.
 - FRED remains permission-gated. When disabled, the active macro snapshot strips cached FRED-derived values and the gold model uses validated Treasury history plus Cboe VIX, CFTC positioning and the available Swissquote quote. Treasury's 3-month constant-maturity yield is labelled as a proxy for the DTB3 input (not an exact series match); the optional ICE BofA high-yield credit-spread component remains unavailable.
-- The no-key FairEconomy weekly calendar is the default personal-research fallback for High-impact USD/EUR/GBP/JPY/AUD/CHF/CAD events. It is tagged `FAIRECONOMY_PUBLIC`, stored in UTC and displayed in Lagos WAT. If the public feed fails validation or is unreachable, the calendar remains UNAVAILABLE and the event gate fails closed.
+- Economic-event execution risk is delegated to the MT5 terminal's native economic calendar. Each EA must query the currencies relevant to its symbol, refresh on a timer (not on every tick), use broker-server calendar timestamps, apply configurable pre/post-event blackout windows, and fail closed when the native calendar cannot be verified. MacroLync's external calendar feed is non-authoritative and must never clear an EA event gate.
 - Do not set a provider approval flag merely because an API key exists. Confirm applicable personal-plan, caching, display and storage rights first.
 
 ## MT5 bridge setup (when a laptop is available)
@@ -49,8 +49,8 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 2. Set InpMacroEndpoint to https://fidulync.vercel.app/api/v1/macro-context.
 3. Set InpMacroApiToken to the dedicated MACRO_API_TOKEN value. Never use CRON_SECRET.
 4. In MT5, open Tools → Options → Expert Advisors and allow WebRequest to https://fidulync.vercel.app.
-5. Call MacroLyncGetMacroContext(symbol, context) and treat INSUFFICIENT_EVIDENCE, unverified calendar and news_lockout=true as abstain conditions.
-6. Keep technical analysis, entries/exits, broker orders, stops, sizing and risk controls inside the EA. The compatibility MacroLyncGetSignal wrapper always sets safe_to_trade=false; it never authorizes a trade.
+5. Include `public/mql5/QuantCoreEconomicCalendar.mqh`; call `QCEconomicCalendarRefresh(symbol)` from `OnInit` and periodically from `OnTimer`, then call `QCIsEconomicEventLocked(symbol)` from the EA's execution gate. A false return from `QCEconomicCalendarVerified()` is a hard lockout. The module uses broker-server calendar time, not Lagos wall-clock time.
+6. Treat MacroLync as read-only research context. Keep technical analysis, entries/exits, broker orders, stops, sizing, native-calendar blackout enforcement and risk controls inside the EA. The compatibility MacroLyncGetSignal wrapper always sets safe_to_trade=false; it never authorizes a trade.
 7. Compile in MetaEditor, resolve every compiler warning/error and validate the authenticated HTTP 200 response on a demo account before connecting a live EA.
 
 ## Private MT5 account connector
@@ -71,7 +71,7 @@ The publisher is read-only and has no order execution functions. It sends broker
 - /api/v1/live-quotes returns valid, timestamped bid/ask/spread observations for EURUSD, GBPUSD, XAUUSD and USDJPY.
 - /api/v1/top-pairs ranks only fresh, provider-backed macro candidates and does not claim calibrated win probabilities.
 - /api/v1/macro-context?symbol=EURUSD returns HTTP 200 only with the configured read-only service credential.
-- Calendar-unavailable and insufficient-evidence states remain fail-closed.
+- MacroLync event-risk status is `DELEGATED_TO_MT5_EA`; it must never claim event risk is verified or clear. Each EA must fail closed if its native calendar query is unavailable, stale or invalid. MT5 Strategy Tester does not support native calendar calls; historical validation requires a separately sourced, timestamped event-history replay dataset.
 - The exact production deployment SHA matches the validated main commit. A successful build alone does not prove external providers are reachable.
 
 ## Security and data integrity
