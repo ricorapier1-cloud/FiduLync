@@ -133,18 +133,8 @@ export async function POST(request: Request) {
   ]);
   const goldContext = await buildGoldMacroContext(snapshot);
   const vix = goldContext.drivers.VIXCLS.state === 'HEALTHY' ? goldContext.drivers.VIXCLS.value : null;
-  const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-  const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-  const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-    && Number.isFinite(calendarRetrievedAtMs)
-    && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-    && Date.now() - calendarRetrievedAtMs >= -30_000
-    && Number.isFinite(calendarCoverageEndMs)
-    && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-  const highImpactWindow = calendarVerified && snapshot.catalysts.some((event) => event.impact === 'High'
-    && Math.abs(Date.parse(event.scheduledAt) - Date.now()) <= 30 * 60_000);
-  const newsLockoutActive = !calendarVerified || highImpactWindow;
-
+  // Heartbeat governance is account telemetry, not an economic-calendar authority.
+  const newsLockoutActive = false;
   const sovereignShield = evaluateSovereignShield({
     vix,
     governance: {
@@ -164,7 +154,6 @@ export async function POST(request: Request) {
     || dailyLossLimitReached
     || drawdownLimitReached
     || (vix !== null && vix >= 32.0)
-    || newsLockoutActive
     || sovereignShield.status === 'BLACK_SWAN_LOCKOUT';
 
   const killSwitchReason = !stored.governanceVerified
@@ -173,8 +162,7 @@ export async function POST(request: Request) {
       : pointInTimeIntegrity.status !== 'VERIFIED' ? (pointInTimeIntegrity.blockers[0] ?? 'Point-in-time provenance is not verified')
         : stored.dailyLosses >= 2 ? 'Daily loss limit reached (broker server day)'
       : drawdownLimitReached ? 'Verified seven-day peak-to-trough equity drawdown limit breached'
-        : newsLockoutActive ? 'Economic calendar is unavailable or a high-impact event is inside the lockout window'
-          : vix !== null && vix >= 32.0 ? 'VIX Black Swan Lockout (VIX >= 32.0)'
+        : vix !== null && vix >= 32.0 ? 'VIX Black Swan Lockout (VIX >= 32.0)'
             : sovereignShield.blockReasons[0] ?? null;
 
   const deskStatus = killSwitchActive || !sovereignShield.allowedToTrade ? 'LOCKOUT'
@@ -187,7 +175,9 @@ export async function POST(request: Request) {
     allowedDirection: 'NONE',
     maxRiskPct: killSwitchActive ? 0 : sovereignShield.maxAllowedRiskPct,
     stopLossDistance: null,
-    newsLockoutActive,
+    newsLockoutActive: false,
+    eventRiskStatus: 'DELEGATED_TO_MT5_EA',
+    eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
     killSwitchActive,
     killSwitchReason,
     openLegsCount: stored.openCurrencyLegs?.length ?? null,
