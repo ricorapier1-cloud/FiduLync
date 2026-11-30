@@ -72,7 +72,7 @@ export async function GET(request: Request) {
       spreadSymbol: heartbeat?.spread_symbol ?? null,
       dailyTradeCount: Number.isSafeInteger(heartbeat?.daily_closed_trades) ? heartbeat.daily_closed_trades : null,
       dailyLossCount: Number.isSafeInteger(heartbeat?.daily_losses) ? heartbeat.daily_losses : null,
-      dailyTradeLimit: 2,
+      dailyLossLimit: 2,
       dailyStatsTimeBasis: heartbeat ? 'BROKER_SERVER_DAY' : null,
       accountReceivedAtUtc: account?.received_at ?? null,
       generatedAtUtc: new Date(nowMs).toISOString(),
