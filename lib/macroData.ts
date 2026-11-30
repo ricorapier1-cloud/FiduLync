@@ -108,6 +108,8 @@ function isCurrency(value: unknown): value is MacroCurrency {
     && (value.forwardPolicyRate === undefined || isFiniteNumber(value.forwardPolicyRate))
     && (value.forwardPolicyRateSource === undefined || value.forwardPolicyRateSource === 'provider' || value.forwardPolicyRateSource === 'reference')
     && (value.twoYearYieldProvider === undefined || typeof value.twoYearYieldProvider === 'string')
+    && (value.tenYearYieldProvider === undefined || typeof value.tenYearYieldProvider === 'string')
+    && (value.forwardPolicyRateProvider === undefined || typeof value.forwardPolicyRateProvider === 'string')
     && (value.policyRateSource === undefined || value.policyRateSource === 'provider' || value.policyRateSource === 'reference')
     && (value.inflationSource === undefined || value.inflationSource === 'provider' || value.inflationSource === 'reference')
     && (value.policyRateObservationDate === undefined || typeof value.policyRateObservationDate === 'string')
