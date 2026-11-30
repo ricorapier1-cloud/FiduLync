@@ -1209,7 +1209,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
       return currency?.policyRateSource === 'provider'
         && currency.inflationSource === 'provider'
         && isFreshProviderObservation(currency.policyRateObservationDate, 180)
-        && isFreshProviderObservation(currency.inflationObservationDate, currency.code === 'AUD' ? 180 : 120);
+        && isFreshProviderObservation(currency.inflationObservationDate, 45);
     });
     // A live calendar, COT report or reference FX rate cannot make a partial
     // macro snapshot look fully provider-verified.
@@ -1238,9 +1238,9 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
     const calendarRetrievedAtMs = parsed.calendarRetrievedAtUtc ? Date.parse(parsed.calendarRetrievedAtUtc) : NaN;
     const calendarCoverageEndMs = parsed.calendarCoverageEndUtc ? Date.parse(parsed.calendarCoverageEndUtc) : NaN;
     const calendarVerified = data.payload.calendarSource === 'provider'
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
+      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 6 * 24 * 60 * 60_000
       && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
+      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 72 * 60 * 60_000;
     const persistedCatalysts = calendarVerified ? filterCurrentCatalysts(parsed.catalysts) : [];
     const ecbRates = isRecord(data.payload.ecbRates)
       ? Object.fromEntries(Object.entries(data.payload.ecbRates)
