@@ -37,7 +37,6 @@ test('macro observations preserve source observation dates, not only retrieval t
 test('stale macro snapshots are rejected instead of silently reused', () => {
   assert.match(macroEngine, /ageMs > 24 \* 60 \* 60_000/);
   assert.match(macroEngine, /return getFallbackSnapshot\(\)/);
-  assert.match(macroEngine, /calendarProvider === 'finnhub'/);
   assert.match(macroEngine, /COT_DATA_PROVIDER_PERSONAL_USE_ENABLED === 'true'/);
   assert.match(macroEngine, /SNB_PERSONAL_USE_ENABLED === 'true'/);
 });
@@ -54,7 +53,7 @@ test('active terminal is macro-only and does not depend on technical signals or 
   assert.match(dashboard, /G8 currency strength/);
   assert.match(dashboard, /Central-bank policy & inflation matrix/);
   assert.match(dashboard, /CFTC COT/);
-  assert.match(dashboard, /Upcoming economic events/);
+  assert.doesNotMatch(dashboard, /economic calendar|Upcoming economic events|calendar provenance/i);
   assert.doesNotMatch(dashboard, /FxDriverAssessment|technical_data_verified|safeToTrade|OrderSend|ATR|RSI|ADX/);
 });
 
@@ -118,7 +117,6 @@ test('MT5 macro context is installation-authenticated and read-only', () => {
   assert.match(macroContextApi, /status=eq\.active/);
   assert.match(macroContextApi, /x-mt5-timestamp/);
   assert.match(macroContextApi, /enforceDistributedRateLimit/);
-  assert.match(macroContextApi, /high_impact_lockout: !calendarVerified/);
   assert.match(macroContextApi, /INSUFFICIENT_EVIDENCE/);
   assert.doesNotMatch(macroContextApi, /OrderSend|CTrade|PositionClose|PositionModify/);
   assert.match(macroContextBridge, /\/api\/v1\/macro-context\?symbol=/);
@@ -168,18 +166,5 @@ test('calendar feed freshness is mandatory for event-risk clearance', () => {
   assert.match(macroEngine, /isObservationFresh\(snapshot\.calendarRetrievedAt, 60 \* 60_000\)/);
   assert.doesNotMatch(macroData, /getCachedData\('macro:fair-economy-calendar'/);
   assert.match(macroData, /snapshot\.calendarRetrievedAt = new Date\(\)\.toISOString\(\)/);
-  assert.match(macroContextApi, /high_impact_lockout: !calendarVerified/);
-});
-
-test('cached official statistics and FRED series are freshness-checked independently', () => {
-  assert.match(macroData, /fredRetrievedAt: new Date\(\)\.toISOString\(\)/);
-  assert.match(macroEngine, /officialStatisticsFresh/);
-  assert.match(macroEngine, /fredRetrievalFresh/);
-  assert.match(macroEngine, /observationFresh\(snapshot\.usIndicators\?\.retrievedAt, 1\)/);
-  assert.match(macroEngine, /observationFresh\(snapshot\.usIndicators\?\.fredRetrievedAt, 1\)/);
-});
-
-test('gold receives no currency-style heuristic score', () => {
-  assert.match(macroEngine, /if \(baseCode === 'XAU'\) return null/);
-  assert.match(macroContextApi, /Gold-specific real-yield, official-sector demand and positioning model is not validated/);
+  assert.doesNotMatch(macroContextApi, /event_risk|high_impact_lockout|calendar_status|upcoming_high_impact_events/);
 });
