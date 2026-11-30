@@ -1,5 +1,6 @@
 import type { MacroSnapshot, ProviderStatus } from '@/types/macro';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarRisk';
+import { isObservationFresh } from '@/lib/macro/freshness';
 
 function isFresh(date: string | undefined, maxAgeDays: number): boolean {
   if (!date) return false;
@@ -35,10 +36,15 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   const fredStorageAllowed = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false';
   // The public FairEconomy adapter requires no API key; health depends on
   // observed retrieval freshness and verified forward coverage below.
-  const calendarConfigured = true;
   const bls = feedStatus(usd?.unemploymentProvider === 'BLS' && usd.wageGrowthProvider === 'BLS',
     isFresh(usd?.unemploymentObservationDate, 45) && isFresh(usd?.wageGrowthObservationDate, 45), true);
-  const bea = feedStatus(usd?.gdpProvider === 'BEA' && Boolean(usd.gdpObservationDate), isFresh(usd?.gdpObservationDate, 105), Boolean(process.env.BEA_API_KEY?.trim()));
+  const gdpPeriodFresh = (period?: string) => {
+    if (!period || !/^\\d{4}Q[1-4]$/.test(period)) return false;
+    const periodEnd = Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5)) * 3, 0);
+    const age = Date.now() - periodEnd;
+    return age >= -5 * 60_000 && age <= 105 * 86_400_000;
+  };
+  const bea = feedStatus(usd?.gdpProvider === 'BEA' && Boolean(usd.gdpObservationDate), gdpPeriodFresh(usd?.gdpObservationDate), Boolean(process.env.BEA_API_KEY?.trim()));
 
   const fred = !fredStorageAllowed && fredKeyPresent
     ? { status: 'PERMISSION_REQUIRED' as const, freshness: 'UNAVAILABLE' as const }
@@ -91,9 +97,9 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
       worldBankCurrencies.some((item) => isFresh(item.inflationObservationDate, 365)), true);
   const eiaConfigured = Boolean(process.env.EIA_API_KEY?.trim());
   const treasury = feedStatus(Boolean(snapshot.usTreasury),
-    isFresh(snapshot.usTreasury?.observationDate, 3), true);
+    isObservationFresh(snapshot.usTreasury?.observationDate, 'DAILY'), true);
   const cboeVix = feedStatus(Boolean(snapshot.vix),
-    isFresh(snapshot.vix?.observationDate, 3), true);
+    isObservationFresh(snapshot.vix?.observationDate, 'DAILY'), true);
   const eia = feedStatus(Boolean(snapshot.energyMarkets),
     Boolean(snapshot.energyMarkets && isFresh(snapshot.energyMarkets.wti.observationDate, 10) && isFresh(snapshot.energyMarkets.brent.observationDate, 10)), eiaConfigured);
 
