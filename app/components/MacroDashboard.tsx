@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import BrandGlyph from '@/components/BrandGlyph';
 import { generatePairDossier, G8_PAIRS } from '@/lib/macro/dossierEngine';
 import type { MacroSnapshot, PairDossier } from '@/types/macro';
+import { isObservationFresh } from '@/lib/macro/freshness';
 import type { GoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import DeskTerminal from '@/app/components/DeskTerminal';
 import PairOpportunityBoard from '@/app/components/PairOpportunityBoard';
@@ -293,7 +294,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                       <small>{verifiedInflation ? `PROVIDER ${currency.inflationProvider ?? 'UNSPECIFIED'} · OBS ${currency.inflationObservationDate}` : currency.inflationSource === 'provider' ? `STALE / DATE ${currency.inflationObservationDate ?? 'UNKNOWN'}` : 'REFERENCE / NOT SCORED'}</small>
                     </td>
                     <td className="mono">
-                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isFreshObservation(currency.twoYearYieldObservationDate, 3) ? '—' : (
+                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isObservationFresh(currency.twoYearYieldObservationDate, 'DAILY') ? '—' : (
                         <>
                           {formatRate(currency.twoYearYield)}
                           <small>PROVIDER {currency.twoYearYieldProvider ?? 'UNSPECIFIED'} · OBS {currency.twoYearYieldObservationDate}</small>
