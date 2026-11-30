@@ -105,7 +105,8 @@ export default async function CrossAssetMacroPage() {
           </div>
           <p className="mt-2 text-[10px] text-slate-500">COT is weekly positioning data, not live order flow or dealer positioning.</p>
         </section>
-\n
+
+
         <p className="rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-4 text-xs leading-5 text-amber-100/80">Correlation matrices, lead/lag estimates and structural-break tests are intentionally not displayed until synchronized historical observations with consistent timestamps and source coverage are available. This page does not invent those statistics.</p>
       </div>
     </div>
