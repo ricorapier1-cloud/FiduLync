@@ -8,6 +8,7 @@ import type {
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const G8_PAIRS = [
   'EURUSD', 'USDJPY', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDCAD', 'USDCHF',
@@ -24,10 +25,6 @@ function isFreshObservation(date: string | undefined, maxAgeDays: number): boole
   const timestamp = Date.parse(date);
   const age = Date.now() - timestamp;
   return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
-
-function inflationFreshnessDays(currencyCode: string): number {
-  return currencyCode === 'AUD' ? 180 : 120;
 }
 
 export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): PairDossier {
@@ -48,9 +45,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const baseCotRaw = snapshot.cot.find((c) => c.market === (isGold ? 'GOLD' : base));
   const quoteCotRaw = snapshot.cot.find((c) => c.market === quote);
   const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
-    && baseCotRaw.percentile !== null && isFreshObservation(baseCotRaw.reportDate, 14) ? baseCotRaw : undefined;
+    && baseCotRaw.percentile !== null && isFreshByCadence(baseCotRaw.reportDate, 'WEEKLY') ? baseCotRaw : undefined;
   const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
-    && quoteCotRaw.percentile !== null && isFreshObservation(quoteCotRaw.reportDate, 14) ? quoteCotRaw : undefined;
+    && quoteCotRaw.percentile !== null && isFreshByCadence(quoteCotRaw.reportDate, 'WEEKLY') ? quoteCotRaw : undefined;
 
   // Missing data detection and penalty
   let missingComponents = 0;
@@ -60,13 +57,13 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   if (!quoteCot) missingComponents += 1;
 
   const quoteVerified = quoteCcy?.policyRateSource === 'provider' && quoteCcy.inflationSource === 'provider'
-    && isFreshObservation(quoteCcy.policyRateObservationDate, 180)
-    && isFreshObservation(quoteCcy.inflationObservationDate, inflationFreshnessDays(quoteCcy.code));
+    && isFreshByCadence(quoteCcy.policyRateObservationDate, 'POLICY')
+    && isFreshByCadence(quoteCcy.inflationObservationDate, 'MONTHLY');
   const baseVerified = isGold
     ? false
     : baseCcy?.policyRateSource === 'provider' && baseCcy.inflationSource === 'provider'
-      && isFreshObservation(baseCcy.policyRateObservationDate, 180)
-      && isFreshObservation(baseCcy.inflationObservationDate, inflationFreshnessDays(baseCcy.code));
+      && isFreshByCadence(baseCcy.policyRateObservationDate, 'POLICY')
+      && isFreshByCadence(baseCcy.inflationObservationDate, 'MONTHLY');
   const essentialEvidenceVerified = quoteVerified && baseVerified;
   let confidence: ConfidenceLevel = 'INSUFFICIENT_EVIDENCE';
   if (essentialEvidenceVerified && missingComponents === 0) confidence = 'HIGH';
@@ -86,9 +83,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const realPolicyRateDiffBps = essentialEvidenceVerified && baseRealPolicyRate !== null && quoteRealPolicyRate !== null
     ? Math.round((baseRealPolicyRate - quoteRealPolicyRate) * 100) : null;
 
-  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshObservation(baseCcy.twoYearYieldObservationDate, 14)
+  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshByCadence(baseCcy.twoYearYieldObservationDate, 'DAILY')
     ? baseCcy.twoYearYield ?? null : null;
-  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isFreshObservation(quoteCcy.twoYearYieldObservationDate, 14)
+  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isFreshByCadence(quoteCcy.twoYearYieldObservationDate, 'DAILY')
     ? quoteCcy.twoYearYield ?? null : null;
   const twoYearYieldDiffBps = base2Y !== null && quote2Y !== null
     ? Math.round((base2Y - quote2Y) * 100)
