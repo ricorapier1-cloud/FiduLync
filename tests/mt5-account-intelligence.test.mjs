@@ -94,3 +94,28 @@ test('macro-context forwards only the selected fresh MT5 account identity and re
   assert.match(context, /Authorization: 'Bearer ' \+ marketReadToken/);
   assert.match(context, /cache: 'no-store'/);
 });
+
+test('MT5 macro bridge heartbeat sends a complete authenticated broker-server-day UTC payload', () => {
+  const bridgePaths = [
+    '../mql5/MacroLyncBridge.mqh',
+    '../public/MacroLyncBridge.mqh',
+    '../public/mql5/MacroLyncBridge.mqh',
+  ];
+  const bridges = bridgePaths.map(read);
+  for (const bridge of bridges) {
+    assert.match(bridge, /MacroLyncApiRoot/);
+    assert.match(bridge, /\/api\/v1\/mt5-heartbeat/);
+    assert.match(bridge, /Authorization: Bearer/);
+    assert.match(bridge, /TimeToStruct\(TimeGMT\(\), utc\)/);
+    assert.match(bridge, /dailyStatsTimeBasis/);
+    assert.match(bridge, /BROKER_SERVER_DAY/);
+    assert.match(bridge, /accountEquity/);
+    assert.match(bridge, /accountBalance/);
+    assert.match(bridge, /dailyClosedTrades/);
+    assert.match(bridge, /dailyLosses/);
+    assert.match(bridge, /spreadSymbol/);
+    assert.doesNotMatch(bridge, /TimeToString\(TimeGMT\(\)/);
+  }
+  assert.equal(bridges[0], bridges[1]);
+  assert.equal(bridges[0], bridges[2]);
+});
