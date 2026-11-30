@@ -1,20 +1,19 @@
 import type { MacroSnapshot } from '@/types/macro';
-import { getEightCurrencyConviction } from '@/lib/macro/convictionEngine';
+import { getEightCurrencyRelativeValue, getQuantLiquidityWindow } from '@/lib/macro/macroConviction';
 
-export const MAJOR_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK'] as const;
+export const MAJOR_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'] as const;
 export type MajorCurrency = (typeof MAJOR_CURRENCIES)[number];
 export type CurrencyStrength = { currency: MajorCurrency; score: number };
 
 /**
- * UI-compatible projection of the institutional conviction engine.
- * Incomplete currencies are omitted here rather than assigned neutral or fabricated scores.
- * The API's detailed currencyConviction array retains all eight currencies and their blockers.
+ * UI projection of the evidence-gated G8 relative-value engine.
+ * Incomplete profiles are withheld rather than assigned neutral or fabricated scores.
  */
 export function getCurrencyStrengthIndex(snapshot: MacroSnapshot): CurrencyStrength[] {
-  return getEightCurrencyConviction(snapshot)
+  return getEightCurrencyRelativeValue(snapshot)
     .flatMap((item) => item.normalizedScore === null
       ? []
-      : [{ currency: item.currency, score: item.normalizedScore }])
+      : [{ currency: item.currency as MajorCurrency, score: item.normalizedScore }])
     .sort((left, right) => right.score - left.score || left.currency.localeCompare(right.currency));
 }
 
@@ -25,7 +24,7 @@ function hourInZone(date: Date, timeZone: string): number {
   return part ? Number(part) : NaN;
 }
 
-/** Liquidity labels are descriptive; execution eligibility is evaluated in UTC by convictionEngine. */
+/** Descriptive local-session label; the governance engine uses UTC liquidity windows. */
 export function getLiquiditySession(date = new Date()): 'ASIAN_RANGE' | 'LONDON_KILLZONE' | 'NY_OVERLAP' | 'OFF_HOURS' {
   const watHour = hourInZone(date, 'Africa/Lagos');
   const newYorkHour = hourInZone(date, 'America/New_York');
@@ -41,4 +40,8 @@ export function getKillzoneActive(date = new Date()): 'LONDON_OPEN' | 'NY_OVERLA
   if (session === 'LONDON_KILLZONE') return 'LONDON_OPEN';
   if (session === 'OFF_HOURS') return 'OFF_SESSION';
   return session;
+}
+
+export function getGovernanceLiquidityWindow(date = new Date()): 'LONDON' | 'NEW_YORK' | 'OFF_SESSION' {
+  return getQuantLiquidityWindow(date);
 }
