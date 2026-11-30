@@ -3,6 +3,10 @@ name: Production DevSecOps CI/CD Pipeline
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/**'
+  pull_request:
+    branches: [main]
 
 jobs:
   validate-and-deploy:
@@ -20,13 +24,22 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Verify TypeScript, Lint, Tests and Production Build
+      - name: Verify TypeScript
+        run: npx tsc --noEmit
+
+      - name: Verify ESLint
+        run: npm run lint
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Verify production build
         run: npm run build
 
       - name: Deploy Production Build to Vercel
-        if: ${{ vars.DEPLOY_VERCEL == 'true' }}
+        if: ${{ github.event_name == 'push' && vars.DEPLOY_VERCEL == 'true' }}
         run: npx vercel --prod --token=${{ secrets.VERCEL_TOKEN }} --confirm
 
       - name: Report skipped Vercel deployment
-        if: ${{ vars.DEPLOY_VERCEL != 'true' }}
+        if: ${{ github.event_name == 'push' && vars.DEPLOY_VERCEL != 'true' }}
         run: echo "::notice::Vercel deployment skipped; set the DEPLOY_VERCEL repository variable and VERCEL_TOKEN secret to enable it."
