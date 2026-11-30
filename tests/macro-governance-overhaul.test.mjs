@@ -56,7 +56,7 @@ test('macro conviction never fabricates missing sovereign yield or forward polic
   assert.match(engine, /FRESH_PROVIDER_10Y_SOVEREIGN_YIELD_MISSING/);
   assert.match(engine, /FRESH_PROVIDER_12M_FORWARD_POLICY_PATH_MISSING/);
   assert.match(engine, /normalizedScore: null/);
-  assert.match(engine, /macroConvictionScore: null/);
+  assert.match(engine, /let macroConvictionScore: number \\| null = null/);
   assert.doesNotMatch(engine, /twoYearYield\s*\?\?\s*0|tenYearYield\s*\?\?\s*0|forwardPolicyRate12m\s*\?\?\s*0/);
 });
 
