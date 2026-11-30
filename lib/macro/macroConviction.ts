@@ -127,7 +127,8 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
 
   const raw = source.map((item) => ({
     currency: item.currency,
-    score: 0.25 * item.two! + 0.25 * item.ten! + 0.2 * item.policy! + 0.2 * item.forward! + 0.1 * ((item.cot! - 50) / 10),
+    score: (0.25 * item.two! + 0.25 * item.ten! + 0.2 * item.policy! + 0.2 * item.forward! + 0.1 * ((item.cot! - 50) / 10))
+      * (item.cot! >= 90 || item.cot! <= 10 ? 0.5 : 1),
     crowding: crowdingState(item.cot),
   }));
   const mean = raw.reduce((sum, item) => sum + item.score, 0) / raw.length;
