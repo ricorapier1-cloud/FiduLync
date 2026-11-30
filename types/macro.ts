@@ -220,6 +220,9 @@ export type MacroSnapshot = {
   calendarProvider?: 'FAIRECONOMY_PUBLIC' | 'FINNHUB' | 'FMP' | 'CUSTOM_MACRO_PROVIDER';
   calendarRetrievedAtUtc?: string;
   calendarCoverageEndUtc?: string;
+  calendarCoverageCurrencies?: string[];
+  calendarLatencyMs?: number;
+  providerLatencyMs?: Record<string, number>;
   ecbRates?: Record<string, number>;
   currencies: MacroCurrency[];
   cot: CotPosition[];
