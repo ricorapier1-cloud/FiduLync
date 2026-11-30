@@ -40,7 +40,7 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 - U.S. Treasury daily nominal/TIPS yields, Cboe daily VIX closes, CFTC weekly COT, BLS, BIS, ECB, BoE, BoC, Riksbank, Norges Bank and World Bank public data provide the no-paid-key research baseline.
 - EIA requires the configured EIA API key for daily energy observations.
 - FRED remains permission-gated. When disabled, the active macro snapshot strips cached FRED-derived values and the gold model uses validated Treasury history plus Cboe VIX, CFTC positioning and the available Swissquote quote. Treasury's 3-month constant-maturity yield is labelled as a proxy for the DTB3 input (not an exact series match); the optional ICE BofA high-yield credit-spread component remains unavailable.
-- The no-key FairEconomy weekly calendar is the default personal-research fallback for High-impact USD/EUR/GBP/JPY/AUD/CHF/CAD events. It is tagged `FAIRECONOMY_PUBLIC`, stored in UTC and displayed in Lagos WAT. If the public feed fails validation or is unreachable, the calendar remains UNAVAILABLE and the event gate fails closed.
+- Calendar ingestion tries permission-approved FMP and Finnhub adapters before the public FairEconomy weekly feeds. A schedule is verified only when the provider response is schema-valid, its forward window covers at least 72 hours, and the coverage scope includes USD/EUR/JPY/GBP/CHF. A valid empty event array is treated as a verified zero-event schedule; malformed or failed responses are not. The last verified schedule is retained in the private Supabase macro snapshot until its forward coverage falls below 72 hours. Only simultaneous adapter failure plus expired cached coverage, or a verified high-impact event for the pair currencies inside its blackout, sets the calendar lockout. FOMC/NFP/CPI use ±45 minutes; other Tier-1 events use ±30 minutes.
 - Do not set a provider approval flag merely because an API key exists. Confirm applicable personal-plan, caching, display and storage rights first.
 
 ## MT5 bridge setup (when a laptop is available)
@@ -49,7 +49,7 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 2. Set InpMacroEndpoint to https://fidulync.vercel.app/api/v1/macro-context.
 3. Set InpMacroApiToken to the dedicated MACRO_API_TOKEN value. Never use CRON_SECRET.
 4. In MT5, open Tools → Options → Expert Advisors and allow WebRequest to https://fidulync.vercel.app.
-5. Call MacroLyncGetMacroContext(symbol, context) and treat INSUFFICIENT_EVIDENCE, unverified calendar and news_lockout=true as abstain conditions.
+5. Call MacroLyncGetMacroContext(symbol, context). Require macroConvictionScore >= 65, liquidityWindowActive=true (07:00–11:30 UTC London or 12:00–16:30 UTC New York), regimeAlignment=ALIGNED, fresh pair-specific calendar verification, and the existing point-in-time / strategy-validation gates. Treat a null conviction score, missing required factor, VIX multiplier 0, unverified calendar, or news_lockout=true as ABSTAIN. Macro conviction is a deterministic factor score, not a win probability.
 6. Keep technical analysis, entries/exits, broker orders, stops, sizing and risk controls inside the EA. The compatibility MacroLyncGetSignal wrapper always sets safe_to_trade=false; it never authorizes a trade.
 7. Compile in MetaEditor, resolve every compiler warning/error and validate the authenticated HTTP 200 response on a demo account before connecting a live EA.
 
@@ -81,3 +81,11 @@ The publisher is read-only and has no order execution functions. It sends broker
 - Never label reference rates, delayed quotes, daily closes, weekly positioning or monthly/quarterly releases as tick-level live data.
 - Missing, stale, revised, contradictory or malformed observations must be excluded from live research decisions.
 - Historical validation remains unvalidated until reproducible point-in-time data vintages and out-of-sample calculations exist.
+
+## Relative-value and cadence controls
+
+- BEA quarterly GDP uses quarter-end period parsing and a 105-calendar-day freshness ceiling. BLS CPI/NFP and monthly PCE use 45 days. CFTC weekly COT uses 10 days. Daily Treasury nominal/TIPS yields and Cboe VIX require observations within three business days; policy-rate observations use a ten-business-day bound.
+- Provider telemetry records adapter-response latency in milliseconds. An unconfigured provider is shown as not configured; a failed request still records its measured response time.
+- The G8 relative-value matrix is evidence-gated. A currency score is withheld unless provider-sourced 2Y and 10Y yields, policy rate, 12-month forward policy path and a current CFTC percentile (at least 52 observations) are all present. No policy-path or sovereign-yield proxy is silently substituted. Until these feeds are connected, macroConvictionScore remains null and the EA must abstain.
+- VIX risk multiplier: below 20 = 1.0x; 20–27.99 = 0.5x; 28 or higher = 0.0x lockout. COT percentile at or above 90 or at or below 10 is flagged as extreme crowding and down-weighted.
+- /api/v1/mt5-status requires the private MT5_ACCOUNT_READ_TOKEN bearer credential. The account-link page validates this token before connecting and reports the latest heartbeat and broker telemetry. The read token is never placed in the MT5 publisher.
