@@ -129,6 +129,10 @@ export async function persistMacroObservations(snapshot: MacroSnapshot): Promise
     const yieldProvider = currency.twoYearYieldProvider ?? (currency.code === 'EUR' ? 'ECB' : currency.code === 'USD' ? 'FRED' : undefined);
     add(currency.twoYearYieldSource === 'provider' ? yieldProvider : undefined,
       'SOVEREIGN_2Y_YIELD', currency.code, currency.twoYearYieldObservationDate, currency.twoYearYield);
+    add(currency.tenYearYieldSource === 'provider' ? currency.tenYearYieldProvider : undefined,
+      'SOVEREIGN_10Y_YIELD', currency.code, currency.tenYearYieldObservationDate, currency.tenYearYield);
+    add(currency.forwardPolicyRateSource === 'provider' ? currency.forwardPolicyRateProvider : undefined,
+      'FORWARD_POLICY_RATE', currency.code, currency.forwardPolicyRateObservationDate, currency.forwardPolicyRate);
   }
 
   const cotProvider = process.env.COT_DATA_PROVIDER_LICENSE_APPROVED === 'true'
