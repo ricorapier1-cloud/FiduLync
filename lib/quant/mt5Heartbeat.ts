@@ -156,7 +156,7 @@ export async function recordMT5Heartbeat(payload: MT5HeartbeatPayload): Promise<
   return stored;
 }
 
-export async function getLatestMT5Heartbeat(accountKey?: string): Promise<StoredHeartbeat | null> {
+export async function getLatestMT5Heartbeat(accountKey?: string, includeStale = false): Promise<StoredHeartbeat | null> {
   try {
     const supabase = getSupabaseAdmin();
     let query = supabase
@@ -178,11 +178,11 @@ export async function getLatestMT5Heartbeat(accountKey?: string): Promise<Stored
         && now - receivedAt <= HEARTBEAT_FRESH_MS && now - receivedAt >= -MAX_FUTURE_SKEW_MS
         && now - sourceAt <= HEARTBEAT_FRESH_MS && now - sourceAt >= -MAX_FUTURE_SKEW_MS;
     });
-    if (!accountKey && new Set(freshRows.map((row) => row.account_key)).size > 1) {
+    if (!accountKey && new Set((includeStale ? rows : freshRows).map((row) => row.account_key)).size > 1) {
       // Never combine or arbitrarily choose between simultaneously active broker accounts.
       return null;
     }
-    const row = freshRows[0];
+    const row = freshRows[0] ?? (includeStale ? rows[0] : undefined);
     if (!row) return null;
 
     const { data: drawdownRows, error: drawdownError } = await supabase.rpc(
