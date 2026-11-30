@@ -42,10 +42,10 @@ test('country profile engine does not publish hardcoded macro baselines', () => 
   assert.match(profiles, /return \[\]/);
   assert.doesNotMatch(profiles, /gdpGrowthYoY: 2\.7|unemploymentRate: 4\.1/);
 });
-test('currency strength uses only provider-sourced policy and inflation data', () => {
-  assert.match(strength, /policyRateSource !== 'provider'/);
-  assert.match(strength, /inflationSource !== 'provider'/);
-  assert.match(strength, /isFreshObservation/);
+test('currency strength uses the evidence-gated eight-currency conviction engine', () => {
+  assert.match(strength, /getEightCurrencyConviction/);
+  assert.match(strength, /normalizedScore === null/);
+  assert.match(read('../lib/macro/convictionEngine.ts'), /INSUFFICIENT_EVIDENCE/);
 });
 test('dashboard marks cross-asset values unavailable until verified feeds exist', () => {
   assert.ok(dashboard.includes('CBOE daily close'));
@@ -121,7 +121,7 @@ test('G10 Nordic policy rates use official no-key central-bank sources', () => {
 test('complete G10 status requires fresh provider observations, not annual historical fallbacks', () => {
   const macroData = read('../lib/macroData.ts');
   assert.match(macroData, /isFreshProviderObservation\(currency\.policyRateObservationDate, 180\)/);
-  assert.match(macroData, /isFreshProviderObservation\(currency\.inflationObservationDate, currency\.code === 'AUD' \? 180 : 120\)/);
+  assert.match(macroData, /isFreshProviderObservation\(currency\.inflationObservationDate, 45\)/);
 });
 test('BIS monthly CPI adapter maps Sweden and Norway when official observations exist', () => {
   const macroData = read('../lib/macroData.ts');
@@ -235,7 +235,7 @@ test('forward economic calendar is cached, multi-provider and pair-specific with
   const topPairs = read('../app/api/v1/top-pairs/route.ts');
   const heartbeat = read('../app/api/v1/mt5-heartbeat/route.ts');
   const calendarModule = read('../public/mql5/QuantCoreEconomicCalendar.mqh');
-  assert.match(macroData, /getFairEconomyCatalysts\(\),/);
+  assert.match(macroData, /getCachedData\('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800\)/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
   assert.match(macroContext, /getPairCalendarRisk\(snapshot, symbol\)/);
   assert.match(macroContext, /event_risk_status: calendarVerified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
