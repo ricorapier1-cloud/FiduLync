@@ -13,7 +13,12 @@ const headers = {
 
 export async function GET(request: Request) {
   if (!isAuthorizedMt5AccountRead(request)) {
-    return NextResponse.json({ authStatus: 'INVALID TOKEN', status: 'UNAUTHORIZED' }, { status: 401, headers });
+    return NextResponse.json({
+      authStatus: 'INVALID TOKEN', status: 'UNAUTHORIZED', lastHeartbeatUtc: null, heartbeatAgeSeconds: null,
+      connectedBroker: null, connectedBrokerServer: null, accountEquity: null, accountBalance: null,
+      liveSpread: null, spreadPoints: null, spreadSymbol: null, dailyTradeCount: null, dailyLossCount: null,
+      dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false, reason: 'The supplied read token is invalid.',
+    }, { status: 401, headers });
   }
 
   try {
@@ -85,6 +90,12 @@ export async function GET(request: Request) {
     }, { status: 200, headers });
   } catch (error) {
     console.error('MT5 status handshake failed:', error);
-    return NextResponse.json({ authStatus: 'VERIFIED', status: 'UNAVAILABLE', error: 'MT5 status service is temporarily unavailable.' }, { status: 503, headers });
+    return NextResponse.json({
+      authStatus: 'VERIFIED', status: 'UNAVAILABLE', lastHeartbeatUtc: null, heartbeatAgeSeconds: null,
+      connectedBroker: null, connectedBrokerServer: null, accountEquity: null, accountBalance: null,
+      liveSpread: null, spreadPoints: null, spreadSymbol: null, dailyTradeCount: null, dailyLossCount: null,
+      dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false,
+      reason: 'MT5 status service is temporarily unavailable.',
+    }, { status: 503, headers });
   }
 }
