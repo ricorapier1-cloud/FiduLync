@@ -152,7 +152,7 @@ export async function POST(request: Request) {
     || pointInTimeIntegrity.status !== 'VERIFIED'
     || dailyLossLimitReached
     || drawdownLimitReached
-    || (vix !== null && vix >= 32.0)
+    || (vix !== null && vix >= 28.0)
     || sovereignShield.status === 'BLACK_SWAN_LOCKOUT';
 
   const killSwitchReason = !stored.governanceVerified
@@ -161,7 +161,7 @@ export async function POST(request: Request) {
       : pointInTimeIntegrity.status !== 'VERIFIED' ? (pointInTimeIntegrity.blockers[0] ?? 'Point-in-time provenance is not verified')
         : stored.dailyLosses >= 2 ? 'Daily loss limit reached (broker server day)'
       : drawdownLimitReached ? 'Verified seven-day peak-to-trough equity drawdown limit breached'
-        : vix !== null && vix >= 32.0 ? 'VIX Black Swan Lockout (VIX >= 32.0)'
+        : vix !== null && vix >= 32.0 ? 'VIX Black Swan Lockout (VIX >= 28.0)'
             : sovereignShield.blockReasons[0] ?? null;
 
   const deskStatus = killSwitchActive || !sovereignShield.allowedToTrade ? 'LOCKOUT'
