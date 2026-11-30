@@ -850,9 +850,9 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   };
   const [fredResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, ecbResult, bocResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
     measure('FRED', fredApiKey ? getFredUsdUpdates(fredApiKey) : Promise.resolve(null)),
-    measure('Finnhub calendar', finnhubApiKey ? getCachedData('macro:calendar:finnhub:v1', () => getFinnhubCatalysts(finnhubApiKey), 10_800) : Promise.resolve(null)),
+    measure('Finnhub calendar', finnhubApiKey ? getCachedData('macro:calendar:finnhub:v2', () => getFinnhubCatalysts(finnhubApiKey), 10_800) : Promise.resolve(null)),
     measure('Alpha Vantage', alphaVantageKey ? getAlphaVantageUsdUpdates(alphaVantageKey) : Promise.resolve(null)),
-    measure('FMP calendar', fmpKey ? getCachedData('macro:calendar:fmp:v1', () => getFmpCatalysts(fmpKey), 10_800) : Promise.resolve(null)),
+    measure('FMP calendar', fmpKey ? getCachedData('macro:calendar:fmp:v2', () => getFmpCatalysts(fmpKey), 10_800) : Promise.resolve(null)),
     measure('CFTC COT', cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot()),
     measure('Frankfurter FX', getFrankfurterRates()),
     measure('FairEconomy calendar', getCachedData('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800)),
