@@ -40,6 +40,13 @@ export type MacroContextPayload = {
   biasScore: number | null;
   directionalVerdict: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
   newsLockoutActive: boolean;
+  macroConvictionScore: number | null;
+  regimeAlignment: 'ALIGNED' | 'MIXED' | 'MISALIGNED' | 'INSUFFICIENT_EVIDENCE';
+  macroConvictionThreshold: 65;
+  macroConvictionBlockers: string[];
+  currencyConviction: Array<{ currency: string; normalizedScore: number | null; dataCoveragePct: number; status: 'COMPUTED' | 'INSUFFICIENT_EVIDENCE'; blockers: string[] }>;
+  vixRiskMultiplier: number | null;
+  activeLiquidityWindow: 'LONDON' | 'NEW_YORK' | 'CLOSED';
   activeSession: 'LONDON' | 'NY' | 'CLOSED';
   macroRiskRegime: string;
   symbols: Record<string, MacroSymbolBias>;
@@ -113,7 +120,7 @@ export type MacroContextPayload = {
   };
   calendar_verified: boolean;
   event_risk_status: 'PROVIDER_CALENDAR' | 'UNVERIFIED_CALENDAR' | 'DELEGATED_TO_MT5_EA';
-  event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR';
+  event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR' | 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE';
   news_lockout: boolean;
   next_catalyst: {
     title: string;
