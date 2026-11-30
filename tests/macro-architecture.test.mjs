@@ -77,10 +77,12 @@ test('architecture: macro context API is read-only and contains no order executi
   assert.doesNotMatch(macroContextRoute, /OrderSend|executeOrder|brokerPassword|tradeLot/i);
   assert.match(macroContextRoute, /consume_api_rate_limit/);
   assert.match(macroContextRoute, /decision_status/);
-  assert.match(macroContextRoute, /DELEGATED_TO_MT5_EA/);
-  assert.match(macroContextRoute, /news_lockout: true/);
-  assert.match(macroContextRoute, /const newsLockoutActive = true/);
-  assert.match(macroContextRoute, /event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR'/);
+  assert.match(macroContextRoute, /getPairCalendarRisk\(snapshot, symbol\)/);
+  assert.match(macroContextRoute, /event_risk_status: calendarVerified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(macroContextRoute, /news_lockout: newsLockoutActive/);
+  assert.match(macroContextRoute, /event_risk_authority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE'/);
+  assert.match(macroContextRoute, /getPairMacroConviction/);
+  assert.match(macroContextRoute, /macroConviction\.thresholdMet/);
   assert.match(macroContextRoute, /pointInTimeIntegrity\.status === 'VERIFIED'/);
   assert.match(macroContextRoute, /Retry-After/);
 });
