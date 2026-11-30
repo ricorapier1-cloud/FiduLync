@@ -2,8 +2,9 @@ import type { EconomicCatalyst, MacroSnapshot } from '@/types/macro';
 
 const REQUIRED_FORWARD_COVERAGE = ['USD', 'EUR', 'JPY', 'GBP', 'CHF'] as const;
 const REGION_CURRENCY: Record<string, string> = {
-  US: 'USD', USD: 'USD', EU: 'EUR', EUR: 'EUR', UK: 'GBP', GB: 'GBP', GBP: 'GBP',
-  JP: 'JPY', JPY: 'JPY', CH: 'CHF', CHF: 'CHF', CA: 'CAD', CAD: 'CAD',
+  US: 'USD', USA: 'USD', USD: 'USD', 'UNITED STATES': 'USD', EU: 'EUR', EUR: 'EUR', 'EURO AREA': 'EUR', EUROZONE: 'EUR',
+  UK: 'GBP', GB: 'GBP', GBP: 'GBP', 'UNITED KINGDOM': 'GBP', JP: 'JPY', JPY: 'JPY', JAPAN: 'JPY',
+  CH: 'CHF', CHF: 'CHF', SWITZERLAND: 'CHF', CA: 'CAD', CAD: 'CAD', CANADA: 'CAD',
   AU: 'AUD', AUD: 'AUD', NZ: 'NZD', NZD: 'NZD',
 };
 
