@@ -85,9 +85,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const realPolicyRateDiffBps = essentialEvidenceVerified && baseRealPolicyRate !== null && quoteRealPolicyRate !== null
     ? Math.round((baseRealPolicyRate - quoteRealPolicyRate) * 100) : null;
 
-  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshObservation(baseCcy.twoYearYieldObservationDate, 3)
+  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isObservationFresh(baseCcy.twoYearYieldObservationDate, 'DAILY')
     ? baseCcy.twoYearYield ?? null : null;
-  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isFreshObservation(quoteCcy.twoYearYieldObservationDate, 3)
+  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isObservationFresh(quoteCcy.twoYearYieldObservationDate, 'DAILY')
     ? quoteCcy.twoYearYield ?? null : null;
   const twoYearYieldDiffBps = base2Y !== null && quote2Y !== null
     ? Math.round((base2Y - quote2Y) * 100)
