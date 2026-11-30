@@ -11,6 +11,7 @@ export type SovereignShieldInput = {
   spreadMultipleOfSessionBaseline?: number | null;
   eventMinutesAway?: number | null;
   isCentralBankRateDecision?: boolean;
+  eventLockoutWindowMinutes?: number | null;
   cotPercentiles?: Array<{ symbol: string; percentile: number | null }>;
   governance: GovernanceState;
 };
@@ -52,7 +53,7 @@ export function evaluateMarketRiskShield(input: MarketRiskShieldInput): MarketRi
   if (spreadBlowoutBlock) reasons.push('SPREAD_BLOWOUT_BLOCK');
 
   const eventWindow = input.eventMinutesAway !== null && input.eventMinutesAway !== undefined
-    && Math.abs(input.eventMinutesAway) <= (input.isCentralBankRateDecision ? 60 : 30);
+    && Math.abs(input.eventMinutesAway) <= Math.max(0, input.eventLockoutWindowMinutes ?? (input.isCentralBankRateDecision ? 30 : 30));
   if (eventWindow) reasons.push(input.isCentralBankRateDecision
     ? 'CENTRAL_BANK_RATE_DECISION_LOCKOUT' : 'TIER_ONE_EVENT_LOCKOUT');
 
