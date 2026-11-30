@@ -19,13 +19,6 @@ function safeEqual(candidate: string, expected: string): boolean {
     && timingSafeEqual(candidateBuffer, expectedBuffer);
 }
 
-function isFreshCotReport(date: string | undefined, maxAgeDays = 14): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const ageMs = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && ageMs >= -5 * 60_000 && ageMs <= maxAgeDays * 86_400_000;
-}
-
 function isAuthorized(request: Request): boolean {
   const expected = process.env.MACRO_API_TOKEN?.trim()
     || process.env.MACROLYNC_API_SECRET?.trim()
