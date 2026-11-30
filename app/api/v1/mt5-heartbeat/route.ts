@@ -138,17 +138,6 @@ export async function POST(request: Request) {
   const eurUsdEventRisk = evaluatePairEventRisk(snapshot, 'EURUSD', Date.now());
   const usdJpyEventRisk = evaluatePairEventRisk(snapshot, 'USDJPY', Date.now());
   const newsLockoutActive = !calendarVerified || eurUsdEventRisk.lockoutActive || usdJpyEventRisk.lockoutActive;
-  const relevantPairEvents = [...eurUsdEventRisk.relevantEvents, ...usdJpyEventRisk.relevantEvents]
-    .filter((event, index, all) => all.findIndex((item) => item.id === event.id) === index)
-    .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
-    .filter((item) => Number.isFinite(item.minutes));
-  const nearestRateDecision = relevantPairEvents
-    .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate|FOMC/i.test(item.event.title))
-    .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-  const nearestEvent = [...relevantPairEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-  const rateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
-  const eventMinutesAway = rateDecision ? nearestRateDecision!.minutes : nearestEvent?.minutes ?? null;
-
   const sovereignShield = evaluateSovereignShield({
     vix,
     governance: {
