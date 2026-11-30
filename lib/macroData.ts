@@ -517,6 +517,7 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
     fetchFairEconomyWeek('ff_calendar_nextweek.json'),
   ]);
   const payload = [...thisWeek, ...nextWeek];
+  if (payload.some((item) => !isRecord(item))) throw new Error('FairEconomy calendar contains a malformed event row.');
   // Empty arrays are valid only because both current and next-week endpoints
   // returned HTTP 200 with valid JSON arrays; this represents a verified quiet window.
   const regionMap: Record<string, string> = {
