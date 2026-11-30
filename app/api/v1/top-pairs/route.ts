@@ -80,7 +80,7 @@ export async function GET() {
         const baseCotPosition = snapshot.cot.find((item) => item.market === dossier.base && item.sampleSize !== undefined
           && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
         const quoteCotPosition = snapshot.cot.find((item) => item.market === dossier.quote && item.sampleSize !== undefined
-          && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 14));
+          && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
         const hasFreshBaseCot = Boolean(baseCotPosition);
         const hasFreshQuoteCot = Boolean(quoteCotPosition);
         const baseCrowdingPercentile = baseCotPosition?.percentile ?? null;
