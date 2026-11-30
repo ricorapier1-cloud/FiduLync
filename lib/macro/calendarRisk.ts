@@ -56,7 +56,7 @@ export function getPairCalendarRisk(snapshot: MacroSnapshot, symbol: string, now
     status: !verified ? 'CALENDAR_UNVERIFIED' : active ? 'VERIFIED_EVENT_LOCKOUT' : 'VERIFIED_CLEAR',
     nextCatalyst: active?.event ?? nearest?.event ?? null,
     minutesAway: active?.minutes ?? nearest?.minutes ?? null,
-    lockoutWindowMinutes: active?.window ?? null,
+    lockoutWindowMinutes: active?.window ?? nearest?.window ?? null,
     provider: verified ? snapshot.calendarProvider ?? null : null,
     retrievedAtUtc: verified ? snapshot.calendarRetrievedAtUtc ?? null : null,
     coverageEndUtc: verified ? snapshot.calendarCoverageEndUtc ?? null : null,
