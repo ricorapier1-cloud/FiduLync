@@ -8,6 +8,8 @@ import PlatformFooter from '@/components/PlatformFooter';
 
 const navigationLinks = [
   { href: '/', label: 'Macro Terminal', icon: 'shield' },
+  { href: '/research', label: 'Research Lab', icon: 'chart' },
+  { href: '/validation', label: 'Strategy Validation', icon: 'trend' },
   { href: '/#matrix', label: 'Policy Matrix', icon: 'chart' },
   { href: '/#bias', label: 'Pair Bias', icon: 'gauge' },
   { href: '/#catalysts', label: 'Catalysts', icon: 'calendar' },
@@ -111,7 +113,10 @@ export default function PlatformShell({ children }: { children: React.ReactNode 
               <span className="breadcrumb-separator">/</span>
               <span className="breadcrumb-current">
                 {pathname === '/accounts' ? 'Portfolio & Accounts' :
-                 pathname === '/workbench' ? 'Validation Workbench' :
+                 pathname === '/workbench' ? 'Macro Regime Workbench' :
+                 pathname === '/validation' ? 'Strategy Validation' :
+                 pathname === '/research' ? 'Research Lab' :
+                 pathname === '/research/notebook' ? 'Research Notebook' :
                  pathname === '/faq' ? 'FAQ & Methodology' :
                  pathname === '/privacy' ? 'Privacy Policy' :
                  pathname === '/terms' ? 'Terms & Disclosures' : 'Workspace'}
