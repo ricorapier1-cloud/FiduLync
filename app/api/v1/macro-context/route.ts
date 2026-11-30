@@ -132,8 +132,6 @@ export async function GET(request: Request) {
     const calendarVerified = calendarRisk.verified;
     const newsLockoutActive = calendarRisk.lockoutActive;
     const shieldEventMinutesAway = calendarRisk.minutesAway;
-    const isRateDecision = Boolean(calendarRisk.nextCatalyst
-      && /rate decision|interest rate|monetary policy|policy rate/i.test(calendarRisk.nextCatalyst.title));
     const crowdedPositions = snapshot.cot
       .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
         && position.percentile !== null && isFreshCotReport(position.reportDate))
@@ -154,7 +152,8 @@ export async function GET(request: Request) {
     const sovereignShield = evaluateSovereignShield({
       vix: goldContext.drivers.VIXCLS.state === 'HEALTHY' ? goldContext.drivers.VIXCLS.value : null,
       eventMinutesAway: shieldEventMinutesAway,
-      isCentralBankRateDecision: isRateDecision,
+      isCentralBankRateDecision: false,
+      eventLockoutWindowMinutes: calendarRisk.lockoutWindowMinutes,
       cotPercentiles: crowdedPositions,
       governance,
     });
