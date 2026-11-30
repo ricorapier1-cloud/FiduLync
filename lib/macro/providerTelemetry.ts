@@ -1,5 +1,6 @@
 import type { MacroSnapshot, ProviderStatus } from '@/types/macro';
 import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 
 function isFresh(date: string | undefined, cadence: 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'POLICY' | 'ANNUAL'): boolean {
   return isFreshByCadence(date, cadence);
@@ -17,8 +18,8 @@ function feedStatus(available: boolean, fresh: boolean, configured: boolean) {
 
 /**
  * Health is derived from actual observations in the snapshot, never from the
- * mere presence of a key. Request latency is left null until measured by the
- * ingestion adapter itself.
+ * mere presence of a key. Adapter response latency is measured around each
+ * adapter call (including a cache response when the adapter is cache-backed).
  */
 export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] {
   const usd = snapshot.currencies.find((item) => item.code === 'USD');
@@ -65,13 +66,7 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   const cftc = feedStatus(snapshot.cotSource === 'provider' && snapshot.cot.length > 0,
     snapshot.cot.some((item) => item.sampleSize !== undefined && item.sampleSize >= 52
       && item.percentile !== null && isFresh(item.reportDate, 'WEEKLY')), true);
-  const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-  const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-  const requiredCalendarCurrencies = ['USD', 'EUR', 'JPY', 'GBP', 'CHF'];
-  const calendarActive = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-    && Number.isFinite(calendarRetrievedAtMs) && calendarRetrievedAtMs <= Date.now() + 30_000
-    && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 72 * 60 * 60_000
-    && requiredCalendarCurrencies.every((code) => snapshot.calendarCoverageCurrencies?.includes(code));
+  const calendarActive = isForwardCalendarVerified(snapshot);
   const calendar = feedStatus(calendarActive, calendarActive, calendarConfigured);
   const bisCoverage = snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' && item.inflationProvider === 'BIS'
     && isFresh(item.policyRateObservationDate, 'POLICY') && isFresh(item.inflationObservationDate, 'MONTHLY')).length;
