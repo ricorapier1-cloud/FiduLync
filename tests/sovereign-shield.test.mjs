@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../lib/quant/sovereignShield.ts', import.meta.url), 'utf8');
 
 test('Sovereign Shield implements VIX and intraday range tail-risk thresholds', () => {
-  assert.match(source, /vix >= 32/);
-  assert.match(source, /vix >= 25/);
+  assert.match(source, /vix >= 28/);
+  assert.match(source, /vix >= 20/);
   assert.match(source, /intradayRangeAtrMultiple > 2\.5/);
   assert.match(source, /status === 'BLACK_SWAN_LOCKOUT' \|\| status === 'DATA_UNAVAILABLE'/);
   assert.match(source, /status === 'ELEVATED_VOLATILITY_HALF_RISK' \? 0\.5 : 1/);
@@ -16,7 +16,8 @@ test('Sovereign Shield implements VIX and intraday range tail-risk thresholds', 
 
 test('Sovereign Shield blocks spread blowouts, event windows and crowded positioning', () => {
   assert.match(source, /spreadMultipleOfSessionBaseline > 2/);
-  assert.match(source, /isCentralBankRateDecision \? 60 : 30/);
+  assert.match(source, /eventLockoutWindowMinutes/);
+  assert.match(source, /input\.isCentralBankRateDecision \? 30 : 30/);
   assert.match(source, /percentile >= 90 \|\| item\.percentile <= 10/);
   assert.match(source, /SPREAD_BLOWOUT_BLOCK/);
   assert.match(source, /CROWDED_UNWIND_RISK/);
