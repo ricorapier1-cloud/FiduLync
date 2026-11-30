@@ -1,4 +1,5 @@
 import type { CrossAssetTelemetry, MacroRegime, MacroSnapshot } from '@/types/macro';
+import { isObservationFresh } from '@/lib/macro/freshness';
 
 /**
  * Populate only independently sourced observations attached to the snapshot.
@@ -7,9 +8,9 @@ import type { CrossAssetTelemetry, MacroRegime, MacroSnapshot } from '@/types/ma
 export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelemetry {
   const usd = snapshot.currencies.find((currency) => currency.code === 'USD');
   const verifiedTwoYear = usd?.twoYearYieldSource === 'provider'
-    && isFreshObservation(usd.twoYearYieldObservationDate, 3) ? usd.twoYearYield : null;
-  const treasury = snapshot.usTreasury?.freshness === 'LATEST PUBLISHED' ? snapshot.usTreasury : undefined;
-  const vixObservation = snapshot.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix : undefined;
+    && isObservationFresh(usd.twoYearYieldObservationDate, 'DAILY') ? usd.twoYearYield : null;
+  const treasury = snapshot.usTreasury && isObservationFresh(snapshot.usTreasury.observationDate, 'DAILY') ? snapshot.usTreasury : undefined;
+  const vixObservation = snapshot.vix && isObservationFresh(snapshot.vix.observationDate, 'DAILY') ? snapshot.vix : undefined;
   const wti = snapshot.energyMarkets?.wti.freshness === 'LATEST PUBLISHED' ? snapshot.energyMarkets.wti.valueUsdPerBarrel : null;
   const brent = snapshot.energyMarkets?.brent.freshness === 'LATEST PUBLISHED' ? snapshot.energyMarkets.brent.valueUsdPerBarrel : null;
   const latestObservationDate = [treasury?.observationDate, vixObservation?.observationDate, snapshot.energyMarkets?.wti.observationDate, snapshot.energyMarkets?.brent.observationDate]
