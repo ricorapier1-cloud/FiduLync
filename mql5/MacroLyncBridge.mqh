@@ -553,7 +553,29 @@ bool MacroLyncEvaluateAccountGuardian(MacroLyncAccountGuardian &guardian, const 
    return !guardian.kill_switch_active;
 }
 
-// Posts authenticated broker state heartbeat to MacroLync
+// JSON escaping for broker/server/symbol identifiers supplied by the terminal.
+string MacroLyncJsonEscape(string value)
+{
+   StringReplace(value, "\\", "\\\\");
+   StringReplace(value, "\"", "\\\"");
+   StringReplace(value, "\r", " ");
+   StringReplace(value, "\n", " ");
+   StringReplace(value, "\t", " ");
+   return value;
+}
+
+string MacroLyncApiRoot(const string endpoint)
+{
+   string root = endpoint;
+   int routePos = StringFind(root, "/api/");
+   if(routePos >= 0) root = StringSubstr(root, 0, routePos);
+   while(StringLen(root) > 0 && StringSubstr(root, StringLen(root) - 1, 1) == "/")
+      root = StringSubstr(root, 0, StringLen(root) - 1);
+   return root;
+}
+
+// Posts a complete, authenticated, UTC-stamped broker heartbeat.
+// The MT5 account must first be registered by the account publisher and must be REAL.
 bool MacroLyncPostBrokerHeartbeat(
    const string endpoint,
    const string api_token,
@@ -561,17 +583,35 @@ bool MacroLyncPostBrokerHeartbeat(
    const int timeout_ms = 5000
 )
 {
-   string url = endpoint + "/api/v1/mt5-heartbeat";
-   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + api_token + "\r\n";
-   
+   string root = MacroLyncApiRoot(endpoint);
+   if(StringLen(root) == 0 || StringLen(api_token) < 32) return false;
+
+   string login = IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN));
+   string server = MacroLyncJsonEscape(AccountInfoString(ACCOUNT_SERVER));
+   string broker = MacroLyncJsonEscape(AccountInfoString(ACCOUNT_COMPANY));
+   string spread_symbol = MacroLyncJsonEscape(_Symbol);
+
+   if(StringLen(login) == 0 || StringLen(server) == 0
+      || guardian.account_equity <= 0 || guardian.account_balance <= 0
+      || guardian.daily_closed_trades < 0 || guardian.daily_losses < 0
+      || guardian.daily_losses > guardian.daily_closed_trades)
+      return false;
+
+   MqlDateTime utc;
+   TimeToStruct(TimeGMT(), utc);
+   string timestamp_utc = StringFormat(
+      "%04d-%02d-%02dT%02d:%02d:%02dZ",
+      utc.year, utc.mon, utc.day, utc.hour, utc.min, utc.sec
+   );
+
+   string url = root + "/api/v1/mt5-heartbeat";
+   string headers = "Content-Type: application/json\\r\\nAuthorization: Bearer " + api_token + "\\r\\n";
    string payload = StringFormat(
-      "{\"accountEquity\":%.2f,\"accountBalance\":%.2f,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"liveBrokerSpread\":%.5f,\"timestampUtc\":\"%s\"}",
-      guardian.account_equity,
-      guardian.account_balance,
-      guardian.daily_closed_trades,
-      guardian.daily_losses,
-      guardian.live_broker_spread,
-      TimeToString(TimeGMT(), TIME_DATE|TIME_SECONDS)
+      "{\\"login\\":\\"%s\\",\\"server\\":\\"%s\\",\\"broker\\":\\"%s\\",\\"accountEquity\\":%.2f,\\"accountBalance\\":%.2f,\\"dailyClosedTrades\\":%d,\\"dailyLosses\\":%d,\\"dailyStatsTimeBasis\\":\\"BROKER_SERVER_DAY\\",\\"liveBrokerSpread\\":%.8f,\\"spreadSymbol\\":\\"%s\\",\\"timestampUtc\\":\\"%s\\"}",
+      login, server, broker,
+      guardian.account_equity, guardian.account_balance,
+      guardian.daily_closed_trades, guardian.daily_losses,
+      guardian.live_broker_spread, spread_symbol, timestamp_utc
    );
 
    char post_data[];
@@ -580,13 +620,15 @@ bool MacroLyncPostBrokerHeartbeat(
    StringToCharArray(payload, post_data, 0, WHOLE_ARRAY, CP_UTF8);
    ArrayResize(post_data, ArraySize(post_data) - 1);
 
-   int res = WebRequest("POST", url, headers, timeout_ms, post_data, result, result_headers);
-   if(res == 200)
+   int status = WebRequest("POST", url, headers, timeout_ms, post_data, result, result_headers);
+   if(status == 200)
    {
       guardian.last_heartbeat_time = TimeCurrent();
       guardian.heartbeat_posted = true;
       return true;
    }
+   guardian.heartbeat_posted = false;
+   PrintFormat("MacroLync heartbeat rejected: HTTP %d (GetLastError=%d).", status, GetLastError());
    return false;
 }
 
