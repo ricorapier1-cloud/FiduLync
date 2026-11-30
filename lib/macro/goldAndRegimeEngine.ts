@@ -133,7 +133,7 @@ const FRED_SERIES = [
 
 const QUOTE_MAX_AGE_MS = 60 * 60 * 1000;
 const FRED_MAX_AGE_MS = 10 * 24 * 60 * 60 * 1000;
-const CFTC_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const CFTC_MAX_AGE_MS = 10 * 24 * 60 * 60 * 1000;
 const FRED_WINDOW = 65;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
