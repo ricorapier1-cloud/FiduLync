@@ -82,13 +82,6 @@ function filterCurrentCatalysts(catalysts: EconomicCatalyst[]): EconomicCatalyst
   });
 }
 
-function isFreshProviderObservation(date: string | undefined, maxAgeDays: number): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
-
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
