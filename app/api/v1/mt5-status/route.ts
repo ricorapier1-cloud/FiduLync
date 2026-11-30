@@ -1,0 +1,90 @@
+import { NextResponse } from 'next/server';
+import { getLatestMT5Heartbeat } from '@/lib/quant/mt5Heartbeat';
+import { getMt5AccountQuotes, isAuthorizedMt5AccountRead } from '@/lib/mt5AccountMarketData';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const headers = {
+  'Cache-Control': 'no-store, private',
+  'X-Content-Type-Options': 'nosniff',
+  'Vary': 'Authorization',
+};
+
+export async function GET(request: Request) {
+  if (!isAuthorizedMt5AccountRead(request)) {
+    return NextResponse.json({ authStatus: 'INVALID TOKEN', status: 'UNAUTHORIZED' }, { status: 401, headers });
+  }
+
+  try {
+    const accountKey = new URL(request.url).searchParams.get('accountKey')?.trim() || undefined;
+    const heartbeat = await getLatestMT5Heartbeat(accountKey);
+    if (!heartbeat) {
+      return NextResponse.json({
+        authStatus: 'VERIFIED',
+        status: 'AWAITING_HEARTBEAT',
+        lastHeartbeatUtc: null,
+        heartbeatAgeSeconds: null,
+        connectedBroker: null,
+        connectedBrokerServer: null,
+        accountEquity: null,
+        accountBalance: null,
+        liveSpread: null,
+        spreadPoints: null,
+        spreadSymbol: null,
+        dailyTradeCount: null,
+        dailyLossCount: null,
+        dailyLossLimit: 2,
+        dailyStatsTimeBasis: null,
+        heartbeatFresh: false,
+        governanceVerified: false,
+        reason: accountKey
+          ? 'No fresh heartbeat exists for the selected MT5 account.'
+          : 'No unambiguous fresh MT5 heartbeat exists. Select an account if multiple terminals are connected.',
+      }, { status: 200, headers });
+    }
+
+    const quotes = await getMt5AccountQuotes(heartbeat.accountKey).catch((error) => {
+      console.warn('MT5 status quote lookup unavailable:', error);
+      return [];
+    });
+    const now = Date.now();
+    const quote = quotes.find((item) => {
+      const age = now - Date.parse(item.quote_time);
+      return Number.isFinite(age) && age >= -30_000 && age <= 30_000
+        && Number.isFinite(item.bid) && item.bid > 0
+        && Number.isFinite(item.ask) && item.ask > item.bid;
+    });
+    const liveSpread = quote ? Number((quote.ask - quote.bid).toFixed(quote.digits)) : heartbeat.liveBrokerSpread;
+    const heartbeatAgeSeconds = Math.max(0, Math.floor(heartbeat.ageMs / 1000));
+
+    return NextResponse.json({
+      authStatus: 'VERIFIED',
+      status: heartbeat.fresh ? 'CONNECTED' : 'STALE_HEARTBEAT',
+      lastHeartbeatUtc: heartbeat.timestampUtc,
+      heartbeatReceivedAtUtc: heartbeat.receivedAtUtc,
+      heartbeatAgeSeconds,
+      heartbeatFresh: heartbeat.fresh,
+      connectedBroker: heartbeat.broker,
+      connectedBrokerServer: heartbeat.server,
+      accountLogin: heartbeat.login,
+      accountEquity: heartbeat.accountEquity,
+      accountBalance: heartbeat.accountBalance,
+      liveSpread,
+      spreadPoints: quote?.spread_points ?? null,
+      spreadSymbol: quote?.symbol ?? heartbeat.spreadSymbol,
+      spreadQuoteTimeUtc: quote?.quote_time ?? null,
+      dailyTradeCount: heartbeat.dailyClosedTrades,
+      dailyLossCount: heartbeat.dailyLosses,
+      dailyLossLimit: 2,
+      dailyStatsTimeBasis: heartbeat.dailyStatsTimeBasis,
+      governanceVerified: heartbeat.governanceVerified,
+      rollingSevenDayDrawdownPct: heartbeat.rollingSevenDayDrawdownPct,
+      drawdownSampleCount: heartbeat.drawdownSampleCount,
+      reason: heartbeat.fresh ? null : 'MT5 heartbeat is stale; account telemetry cannot be treated as live.',
+    }, { status: 200, headers });
+  } catch (error) {
+    console.error('MT5 status handshake failed:', error);
+    return NextResponse.json({ authStatus: 'VERIFIED', status: 'UNAVAILABLE', error: 'MT5 status service is temporarily unavailable.' }, { status: 503, headers });
+  }
+}
