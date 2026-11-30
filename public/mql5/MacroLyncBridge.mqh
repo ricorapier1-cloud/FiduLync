@@ -605,9 +605,9 @@ bool MacroLyncPostBrokerHeartbeat(
    );
 
    string url = root + "/api/v1/mt5-heartbeat";
-   string headers = "Content-Type: application/json\\r\\nAuthorization: Bearer " + api_token + "\\r\\n";
+   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + api_token + "\r\n";
    string payload = StringFormat(
-      "{\\"login\\":\\"%s\\",\\"server\\":\\"%s\\",\\"broker\\":\\"%s\\",\\"accountEquity\\":%.2f,\\"accountBalance\\":%.2f,\\"dailyClosedTrades\\":%d,\\"dailyLosses\\":%d,\\"dailyStatsTimeBasis\\":\\"BROKER_SERVER_DAY\\",\\"liveBrokerSpread\\":%.8f,\\"spreadSymbol\\":\\"%s\\",\\"timestampUtc\\":\\"%s\\"}",
+      "{\"login\":\"%s\",\"server\":\"%s\",\"broker\":\"%s\",\"accountEquity\":%.2f,\"accountBalance\":%.2f,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\",\"liveBrokerSpread\":%.8f,\"spreadSymbol\":\"%s\",\"timestampUtc\":\"%s\"}",
       login, server, broker,
       guardian.account_equity, guardian.account_balance,
       guardian.daily_closed_trades, guardian.daily_losses,
