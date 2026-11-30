@@ -23,7 +23,7 @@ test('pair dossier requires provider-sourced policy and inflation observations',
   assert.match(dossier, /essentialEvidenceVerified/);
   assert.match(dossier, /policyRateObservationDate/);
   assert.match(dossier, /inflationObservationDate/);
-  assert.match(dossier, /isFreshObservation/);
+  assert.match(dossier, /isFreshByCadence/);
   assert.match(dossier, /policyDiffBps = essentialEvidenceVerified/);
   assert.match(dossier, /baseCotRaw\.sampleSize >= 52/);
   assert.match(dossier, /quoteCotRaw\.sampleSize >= 52/);
@@ -232,7 +232,7 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const signals = read('../app/api/v1/intraday-signals/route.ts');
-  assert.match(macroData, /getFairEconomyCatalysts\(\),/);
+  assert.match(macroData, /getFairEconomyCatalysts\(\)/);
   assert.match(macroData, /if \(!response\.ok\) \{/);
   assert.match(macroData, /FairEconomy .* returned HTTP/);
   assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
@@ -392,7 +392,9 @@ test('Swissquote BBO timestamp parsing accepts parent-level item timestamps and 
 });
 test('GDP quarter parsing uses a real digit matcher', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
-  assert.ok(dashboard.includes('period?.match(/^(\\d{4})Q([1-4])$/)'));
+  const freshness = read('../lib/macro/freshnessCadence.ts');
+  assert.match(freshness, /raw\.match\(\s*\/\^\\d\{4\}Q\(\[1-4\]\)\$\/i\s*\)/);
+  assert.match(dashboard, /isFreshByCadence\(usd\.gdpObservationDate, 'QUARTERLY'\)/);
 });
 test('cached FRED observations are excluded when storage permission is not approved', () => {
   const macroData = read('../lib/macroData.ts');
