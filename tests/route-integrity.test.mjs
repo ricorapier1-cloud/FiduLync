@@ -45,7 +45,8 @@ test('all literal internal navigation targets resolve to an App Router route or 
   const routes = files.flatMap((file) => {
     const name = file.split(/[\\/]/).at(-1) ?? '';
     if (!/^page\.(tsx|ts|jsx|js)$/.test(name) && !/^route\.(ts|js)$/.test(name)) return [];
-    const directory = relative(appRoot, file).replace(/\\/g, '/').replace(/\/(page|route)\.(tsx|ts|jsx|js)$/, '');
+    const relativePath = relative(appRoot, file).replace(/\\/g, '/');
+    const directory = relativePath.replace(/(^|\/)(page|route)\.(tsx|ts|jsx|js)$/, '');
     const segments = directory.split('/').filter(Boolean).filter((segment) => !/^\(.+\)$/.test(segment));
     return ['/' + segments.join('/')];
   });
