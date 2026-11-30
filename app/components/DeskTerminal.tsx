@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { MacroSnapshot } from '@/types/macro';
 import type { GoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
-import { getCurrencyStrengthIndex } from '@/lib/currencyStrength';
+import { getEightCurrencyRelativeValue } from '@/lib/macro/macroConviction';
 import type { IntradaySignal } from '@/lib/quant/intradaySignalEngine';
 import { getActiveMarketSession, getActiveMarketSessionCloseUtc, getNextMarketSessionOpenUtc, isForexMarketWeekendClosed } from '@/lib/marketSessions';
 
@@ -289,8 +289,8 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
       item.change === null ? [] : [{ currency: item.currency, score: clamp(5 - item.change * 2, 0, 10) }])];
     return rows.map((item) => ({ ...item, score: Number(item.score.toFixed(2)) })).sort((a, b) => b.score - a.score);
   }, [fxRows]);
-  const macroStrength = useMemo(() => getCurrencyStrengthIndex(snapshot), [snapshot]);
-  const matrixCurrencies = Array.from(new Set([...strength.map((item) => item.currency), ...macroStrength.map((item) => item.currency)])).sort();
+  const macroStrength = useMemo(() => getEightCurrencyRelativeValue(snapshot), [snapshot]);
+  const matrixCurrencies = macroStrength.map((item) => item.currency);
 
 
   const forceSync = async () => {
@@ -426,8 +426,9 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
           {matrixCurrencies.map((currency) => {
             const spot = strength.find((item) => item.currency === currency);
             const macro = macroStrength.find((item) => item.currency === currency);
-            const aligned = spot && macro ? (spot.score >= 5 && macro.score > 0) || (spot.score < 5 && macro.score < 0) : null;
-            return <tr className="border-b border-white/[0.06]" key={currency}><th className="py-2 text-left font-mono text-slate-200">{currency}</th><td className="py-2 font-mono">{spot ? spot.score.toFixed(2) : '—'}</td><td className={`py-2 font-mono ${macro ? macro.score >= 0 ? 'desk-good' : 'desk-warning' : 'text-slate-500'}`}>{macro ? (macro.score > 0 ? '+' : '') + macro.score : '—'}</td><td className="py-2 font-mono text-[10px]">{aligned === null ? 'INSUFFICIENT INPUTS' : aligned ? 'ALIGNED' : 'DIVERGENCE'}</td></tr>;
+            const macroScore = macro?.normalizedScore ?? null;
+            const aligned = spot && macroScore !== null ? (spot.score >= 5 && macroScore > 0) || (spot.score < 5 && macroScore < 0) : null;
+            return <tr className="border-b border-white/[0.06]" key={currency}><th className="py-2 text-left font-mono text-slate-200">{currency}</th><td className="py-2 font-mono">{spot ? spot.score.toFixed(2) : '—'}</td><td className={`py-2 font-mono ${macroScore === null ? 'text-slate-500' : macroScore >= 0 ? 'desk-good' : 'desk-warning'}`}>{macroScore === null ? 'MISSING FACTORS' : (macroScore > 0 ? '+' : '') + macroScore}</td><td className="py-2 font-mono text-[10px]">{aligned === null ? 'INSUFFICIENT INPUTS' : aligned ? 'ALIGNED' : 'DIVERGENCE'}</td></tr>;
           })}
         </tbody></table></div>
         <p className="desk-footnote">Spot momentum is calculated from the latest 20 available Frankfurter business-day reference observations, not executable intraday quotes. Fundamental strength uses fresh provider policy and inflation observations. Divergence flags a disagreement between price trend and rate fundamentals; neither is an entry signal.</p>
