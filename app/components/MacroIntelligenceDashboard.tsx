@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { MacroSnapshot } from '@/types/macro';
 import { getCurrencyStrengthIndex } from '@/lib/currencyStrength';
+import TopPairBanner from '@/components/TopPairBanner';
 
 function format(value: number | undefined, suffix = '') {
   return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) + suffix : '—';
@@ -35,6 +36,8 @@ export default function MacroIntelligenceDashboard({ snapshot }: { snapshot: Mac
             <span className="rounded-lg border border-white/10 px-3 py-2">RETRIEVED: {timestamp(snapshot.asOf)}</span>
           </div>
         </header>
+
+        <TopPairBanner />
 
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <article className="rounded-xl border border-white/10 bg-[#0b141c] p-4"><p className="text-xs text-slate-500">Verified G8 currency profiles</p><p className="mt-2 font-mono text-3xl">{currencies.length}/8</p><p className="mt-1 text-[10px] text-slate-500">Provider-attributed profiles available in this snapshot</p></article>

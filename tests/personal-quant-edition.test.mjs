@@ -29,13 +29,14 @@ test('macro refresh has hourly authenticated scheduling plus a Vercel fallback',
   assert.ok(vercel.crons.some((cron) => cron.path === '/api/cron/sync-macro'));
 });
 
-test('technical research and strategy-risk surfaces are no longer active FiduLync pages', () => {
+test('macro research and strategy validation workspaces remain active while the standalone risk planner stays retired', () => {
   const research = source('../app/research/page.tsx');
   const risk = source('../app/risk/page.tsx');
   const validation = source('../app/research/validation/page.tsx');
-  assert.match(research, /redirect\('\/'\)/);
+  assert.match(research, /Research &amp; validation lab/);
+  assert.doesNotMatch(research, /redirect\(/);
   assert.match(risk, /redirect\('\/'\)/);
-  assert.match(validation, /redirect\('\/analytics'\)/);
+  assert.match(validation, /ValidationWorkbench/);
 });
 
 test('macro relative-value ranking never invents a pair or claims execution eligibility', () => {

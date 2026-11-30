@@ -102,9 +102,11 @@ test('public navigation contains only macro research surfaces', async () => {
   assert.match(shell, /href: '\/analytics'/);
   assert.match(shell, /href: '\/research\/notebook'/);
   assert.match(shell, /No sign-in required/);
-  assert.doesNotMatch(shell, /href: '\/owner'|href: '\/risk'|href: '\/research'|href: '\/research\/validation'/);
+  assert.match(shell, /href: '\/research'/);
+  assert.match(shell, /href: '\/research\/validation'/);
+  assert.doesNotMatch(shell, /href: '\/owner'|href: '\/risk'/);
   assert.match(footer, /Fundamental research notebook/);
-  assert.doesNotMatch(footer, /Strategy validation|Risk planning|Owner Console|QuantSupervisor/);
+  assert.doesNotMatch(footer, /Risk planning|Owner Console|QuantSupervisor/);
 });
 
 test('legacy technical signal endpoint is retired', async () => {

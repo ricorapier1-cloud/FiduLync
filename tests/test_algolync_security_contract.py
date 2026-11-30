@@ -83,7 +83,9 @@ class PersonalQuantSecurityContractTests(unittest.TestCase):
         self.assertIn("status: 410", legacy)
         self.assertIn("technical decisions belong inside independent MT5 EAs", legacy)
         self.assertIn("fundamental_bias", context)
-        self.assertIn("high_impact_lockout", context)
+        self.assertNotIn("high_impact_lockout", context)
+        self.assertIn("An absent, stale, partial or unverified input produces INSUFFICIENT_EVIDENCE.", context)
+        self.assertIn("technical entries", context)
 
     def test_browser_owner_console_is_removed_and_admin_apis_remain_protected(self):
         for path in (

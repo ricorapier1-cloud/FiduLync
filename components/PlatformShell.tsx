@@ -8,7 +8,9 @@ import PlatformFooter from '@/components/PlatformFooter';
 
 const links = [
   { href: '/', label: 'Macro Terminal', icon: 'shield' },
+  { href: '/research', label: 'Research Lab', icon: 'activity' },
   { href: '/analytics', label: 'Cross-Asset Macro', icon: 'radio' },
+  { href: '/research/validation', label: 'Validation Lab', icon: 'shield' },
   { href: '/research/notebook', label: 'Research Notebook', icon: 'calendar-clock' },
   { href: '/faq', label: 'Guide', icon: 'activity' },
 ] as const satisfies readonly { href: string; label: string; icon: BrandGlyphName }[];

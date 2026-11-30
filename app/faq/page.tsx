@@ -32,8 +32,8 @@ const questions = [
     a: 'Because one or more required sources may be missing, stale, unlicensed, delayed, contradictory or not point-in-time safe. FiduLync must abstain rather than manufacture a directional conclusion.',
   },
   {
-    q: 'Does the calendar guarantee that every event is covered?',
-    a: 'No. Coverage depends on the connected calendar provider, its license, supported currencies, publication timestamps and freshness. If a verified calendar is unavailable, the MT5 macro bridge treats event-risk context conservatively and each EA must enforce its own local event rules.',
+    q: 'Does MacroLync provide an economic calendar or news lockouts?',
+    a: 'No. Calendar and news monitoring are deliberately owned by each independent MT5 EA. Each EA must use its own verified calendar source and enforce its own event lockouts; MacroLync does not claim calendar coverage or provide event-risk approval.',
   },
   {
     q: 'How do I connect an MT5 EA?',
