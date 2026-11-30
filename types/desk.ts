@@ -1,4 +1,5 @@
 import type { IntradaySignal } from '@/lib/quant/intradaySignalEngine';
+import type { CurrencyRelativeValue, RegimeAlignment } from '@/lib/macro/macroConviction';
 export type DeskQuoteContext = {
   symbol: string;
   mid: number | null;
@@ -17,7 +18,7 @@ export type MacroSymbolBias = {
 };
 
 export type MacroContextPayload = {
-  schema_version: '1.1.0';
+  schema_version: '1.0.0';
   generated_at_utc: string;
   timezone: 'Africa/Lagos';
   allowedToTrade: boolean;
@@ -41,12 +42,12 @@ export type MacroContextPayload = {
   directionalVerdict: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
   newsLockoutActive: boolean;
   macroConvictionScore: number | null;
-  regimeAlignment: 'ALIGNED' | 'MIXED' | 'MISALIGNED' | 'INSUFFICIENT_EVIDENCE';
-  macroConvictionThreshold: 65;
+  regimeAlignment: RegimeAlignment;
+  vixRiskMultiplier: 0 | 0.5 | 1 | null;
+  liquidityWindow: 'LONDON' | 'NEW_YORK' | 'OFF_SESSION';
+  liquidityWindowActive: boolean;
   macroConvictionBlockers: string[];
-  currencyConviction: Array<{ currency: string; normalizedScore: number | null; dataCoveragePct: number; status: 'COMPUTED' | 'INSUFFICIENT_EVIDENCE'; blockers: string[] }>;
-  vixRiskMultiplier: number | null;
-  activeLiquidityWindow: 'LONDON' | 'NEW_YORK' | 'CLOSED';
+  currencyStrength: CurrencyRelativeValue[];
   activeSession: 'LONDON' | 'NY' | 'CLOSED';
   macroRiskRegime: string;
   symbols: Record<string, MacroSymbolBias>;
@@ -119,8 +120,7 @@ export type MacroContextPayload = {
     authority: 'MT5_ACCOUNT_SIDE_ENFORCEMENT_REQUIRED';
   };
   calendar_verified: boolean;
-  event_risk_status: 'PROVIDER_CALENDAR' | 'UNVERIFIED_CALENDAR' | 'DELEGATED_TO_MT5_EA';
-  event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR' | 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE';
+  event_risk_status: 'PROVIDER_CALENDAR' | 'PAIR_EVENT_LOCKOUT' | 'UNVERIFIED_CALENDAR';
   news_lockout: boolean;
   next_catalyst: {
     title: string;
@@ -137,6 +137,8 @@ export type MacroContextPayload = {
     calendar_provider?: string | null;
     calendar_retrieved_at_utc?: string | null;
     calendar_coverage_end_utc?: string | null;
+    calendar_coverage_currencies?: string[];
+    calendar_source_latency_ms?: number | null;
     cot_source: 'unavailable' | 'provider';
   };
   disclaimer: string;

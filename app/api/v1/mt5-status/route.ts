@@ -1,89 +1,102 @@
-import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { getSupabaseAdmin } from '@/lib/serverSupabase';
+import { getLatestMT5Heartbeat } from '@/lib/quant/mt5Heartbeat';
+import { getMt5AccountQuotes, isAuthorizedMt5AccountRead } from '@/lib/mt5AccountMarketData';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const headers = {
-  'Cache-Control': 'no-store, private, max-age=0',
-  'Pragma': 'no-cache',
+  'Cache-Control': 'no-store, private',
   'X-Content-Type-Options': 'nosniff',
   'Vary': 'Authorization',
 };
 
-function isAuthorized(request: Request): boolean {
-  const expected = process.env.MT5_ACCOUNT_READ_TOKEN?.trim() ?? '';
-  const authorization = request.headers.get('authorization')?.trim() ?? '';
-  const candidate = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
-  const left = Buffer.from(candidate, 'utf8');
-  const right = Buffer.from(expected, 'utf8');
-  return expected.length >= 32 && left.length >= 32
-    && left.length === right.length && timingSafeEqual(left, right);
-}
-
-function finite(value: unknown): number | null {
-  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 export async function GET(request: Request) {
-  if (!isAuthorized(request)) {
-    const configured = (process.env.MT5_ACCOUNT_READ_TOKEN?.trim().length ?? 0) >= 32;
+  if (!isAuthorizedMt5AccountRead(request)) {
     return NextResponse.json({
-      tokenAuthStatus: configured ? 'INVALID TOKEN' : 'READ_TOKEN_NOT_CONFIGURED',
-      error: configured ? 'Invalid MT5 account-read token.' : 'MT5 account-read authentication is not configured.',
-    }, { status: configured ? 401 : 503, headers });
+      authStatus: 'INVALID TOKEN', status: 'UNAUTHORIZED', lastHeartbeatUtc: null, heartbeatAgeSeconds: null,
+      connectedBroker: null, connectedBrokerServer: null, accountEquity: null, accountBalance: null,
+      liveSpread: null, spreadPoints: null, spreadSymbol: null, dailyTradeCount: null, dailyLossCount: null,
+      dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false, reason: 'The supplied read token is invalid.',
+    }, { status: 401, headers });
   }
 
   try {
-    const supabase = getSupabaseAdmin();
-    const { data: heartbeat, error: heartbeatError } = await supabase
-      .from('macrolinc_mt5_heartbeat_history')
-      .select('account_key,login,server,broker,account_equity,account_balance,daily_closed_trades,daily_losses,live_broker_spread,spread_symbol,timestamp_utc,received_at')
-      .order('timestamp_utc', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (heartbeatError) throw heartbeatError;
+    const accountKey = new URL(request.url).searchParams.get('accountKey')?.trim() || undefined;
+    const heartbeat = await getLatestMT5Heartbeat(accountKey, true);
+    if (!heartbeat) {
+      return NextResponse.json({
+        authStatus: 'VERIFIED',
+        status: 'AWAITING_HEARTBEAT',
+        lastHeartbeatUtc: null,
+        heartbeatAgeSeconds: null,
+        connectedBroker: null,
+        connectedBrokerServer: null,
+        accountEquity: null,
+        accountBalance: null,
+        liveSpread: null,
+        spreadPoints: null,
+        spreadSymbol: null,
+        dailyTradeCount: null,
+        dailyLossCount: null,
+        dailyLossLimit: 2,
+        dailyStatsTimeBasis: null,
+        heartbeatFresh: false,
+        governanceVerified: false,
+        reason: accountKey
+          ? 'No fresh heartbeat exists for the selected MT5 account.'
+          : 'No unambiguous fresh MT5 heartbeat exists. Select an account if multiple terminals are connected.',
+      }, { status: 200, headers });
+    }
 
-    let accountQuery = supabase.from('macrolinc_account_snapshots')
-      .select('account_key,broker,server,currency,balance,equity,received_at,account_mode');
-    if (heartbeat?.account_key) accountQuery = accountQuery.eq('account_key', heartbeat.account_key);
-    const { data: account, error: accountError } = await accountQuery
-      .order('received_at', { ascending: false }).limit(1).maybeSingle();
-    if (accountError) throw accountError;
+    const quotes = await getMt5AccountQuotes(heartbeat.accountKey).catch((error) => {
+      console.warn('MT5 status quote lookup unavailable:', error);
+      return [];
+    });
+    const now = Date.now();
+    const freshQuotes = quotes.filter((item) => {
+      const age = now - Date.parse(item.quote_time);
+      return Number.isFinite(age) && age >= -30_000 && age <= 30_000
+        && Number.isFinite(item.bid) && item.bid > 0
+        && Number.isFinite(item.ask) && item.ask > item.bid;
+    });
+    const quote = freshQuotes.find((item) => /^(EURUSD|USDJPY)/i.test(item.symbol)) ?? freshQuotes[0];
+    const liveSpread = quote ? Number((quote.ask - quote.bid).toFixed(quote.digits)) : heartbeat.liveBrokerSpread;
+    const heartbeatAgeSeconds = Math.max(0, Math.floor(heartbeat.ageMs / 1000));
 
-    const nowMs = Date.now();
-    const heartbeatMs = heartbeat?.timestamp_utc ? Date.parse(heartbeat.timestamp_utc) : NaN;
-    const ageSeconds = Number.isFinite(heartbeatMs) ? Math.max(0, Math.floor((nowMs - heartbeatMs) / 1000)) : null;
-    const fresh = ageSeconds !== null && ageSeconds <= 120 && heartbeatMs <= nowMs + 30_000;
     return NextResponse.json({
-      tokenAuthStatus: 'VERIFIED',
-      connectionStatus: !heartbeat ? 'AWAITING_HEARTBEAT' : fresh ? 'LIVE' : 'STALE',
-      lastHeartbeatUtc: Number.isFinite(heartbeatMs) ? new Date(heartbeatMs).toISOString() : null,
-      heartbeatAgeSeconds: ageSeconds,
-      broker: heartbeat?.broker ?? account?.broker ?? null,
-      brokerServer: heartbeat?.server ?? account?.server ?? null,
-      accountMode: account?.account_mode ?? null,
-      accountCurrency: account?.currency ?? null,
-      accountEquity: finite(heartbeat?.account_equity) ?? finite(account?.equity),
-      accountBalance: finite(heartbeat?.account_balance) ?? finite(account?.balance),
-      liveSpread: finite(heartbeat?.live_broker_spread),
-      spreadSymbol: heartbeat?.spread_symbol ?? null,
-      dailyTradeCount: Number.isSafeInteger(heartbeat?.daily_closed_trades) ? heartbeat.daily_closed_trades : null,
-      dailyLossCount: Number.isSafeInteger(heartbeat?.daily_losses) ? heartbeat.daily_losses : null,
+      authStatus: 'VERIFIED',
+      status: heartbeat.fresh ? 'CONNECTED' : 'STALE_HEARTBEAT',
+      lastHeartbeatUtc: heartbeat.timestampUtc,
+      heartbeatReceivedAtUtc: heartbeat.receivedAtUtc,
+      heartbeatAgeSeconds,
+      heartbeatFresh: heartbeat.fresh,
+      connectedBroker: heartbeat.broker,
+      connectedBrokerServer: heartbeat.server,
+      accountLogin: heartbeat.login,
+      accountEquity: heartbeat.accountEquity,
+      accountBalance: heartbeat.accountBalance,
+      liveSpread,
+      spreadPoints: quote?.spread_points ?? null,
+      spreadSymbol: quote?.symbol ?? heartbeat.spreadSymbol,
+      spreadQuoteTimeUtc: quote?.quote_time ?? null,
+      dailyTradeCount: heartbeat.dailyClosedTrades,
+      dailyLossCount: heartbeat.dailyLosses,
       dailyLossLimit: 2,
-      dailyStatsTimeBasis: heartbeat ? 'BROKER_SERVER_DAY' : null,
-      accountReceivedAtUtc: account?.received_at ?? null,
-      generatedAtUtc: new Date(nowMs).toISOString(),
-      dataFreshness: fresh ? 'LIVE' : heartbeat ? 'STALE' : 'UNAVAILABLE',
+      dailyStatsTimeBasis: heartbeat.dailyStatsTimeBasis,
+      governanceVerified: heartbeat.governanceVerified,
+      rollingSevenDayDrawdownPct: heartbeat.rollingSevenDayDrawdownPct,
+      drawdownSampleCount: heartbeat.drawdownSampleCount,
+      reason: heartbeat.fresh ? null : 'MT5 heartbeat is stale; account telemetry cannot be treated as live.',
     }, { status: 200, headers });
   } catch (error) {
-    console.error('MT5 status read failed:', error);
+    console.error('MT5 status handshake failed:', error);
     return NextResponse.json({
-      tokenAuthStatus: 'VERIFIED',
-      connectionStatus: 'UNAVAILABLE',
-      error: 'MT5 status telemetry could not be read from the private database.',
+      authStatus: 'VERIFIED', status: 'UNAVAILABLE', lastHeartbeatUtc: null, heartbeatAgeSeconds: null,
+      connectedBroker: null, connectedBrokerServer: null, accountEquity: null, accountBalance: null,
+      liveSpread: null, spreadPoints: null, spreadSymbol: null, dailyTradeCount: null, dailyLossCount: null,
+      dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false,
+      reason: 'MT5 status service is temporarily unavailable.',
     }, { status: 503, headers });
   }
 }

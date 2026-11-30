@@ -34,6 +34,7 @@ function toObservationPeriod(value: string | undefined): string | null {
 function sourceUrl(provider: string): string {
   const urls: Record<string, string> = {
     FRED: 'https://fred.stlouisfed.org/',
+    'US TREASURY': 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates',
     BLS: 'https://www.bls.gov/data/',
     BEA: 'https://apps.bea.gov/api/',
     ECB: 'https://data.ecb.europa.eu/',
@@ -132,7 +133,7 @@ export async function persistMacroObservations(snapshot: MacroSnapshot): Promise
     add(currency.tenYearYieldSource === 'provider' ? currency.tenYearYieldProvider : undefined,
       'SOVEREIGN_10Y_YIELD', currency.code, currency.tenYearYieldObservationDate, currency.tenYearYield);
     add(currency.forwardPolicyRateSource === 'provider' ? currency.forwardPolicyRateProvider : undefined,
-      'FORWARD_POLICY_RATE', currency.code, currency.forwardPolicyRateObservationDate, currency.forwardPolicyRate);
+      'POLICY_PATH_12M', currency.code, currency.forwardPolicyRateObservationDate, currency.forwardPolicyRate12m);
   }
 
   const cotProvider = process.env.COT_DATA_PROVIDER_LICENSE_APPROVED === 'true'

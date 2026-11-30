@@ -7,7 +7,8 @@ import type { OhlcvBar } from '@/lib/quant/technicalConfluence';
 import { recordAndEvaluateSpreadBaseline } from '@/lib/quant/spreadBaseline';
 import { calculateAtr } from '@/lib/quant/technicalConfluence';
 import { evaluateMarketRiskShield } from '@/lib/quant/sovereignShield';
-import { getPairCalendarRisk, isForwardCalendarVerified } from '@/lib/macro/calendarRisk';
+import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,9 +26,7 @@ function watDate(date: Date): string {
 function freshCot(snapshot: Awaited<ReturnType<typeof getMacroSnapshot>>, currency: string): number | null {
   const item = snapshot.cot.find((row) => row.market === currency || (currency === 'XAU' && row.market === 'GOLD'));
   if (!item?.reportDate || item.sampleSize === undefined || item.sampleSize < 52 || item.percentile === null) return null;
-  const reportTimestamp = Date.parse(item.reportDate);
-  const ageMs = Date.now() - reportTimestamp;
-  if (!Number.isFinite(reportTimestamp) || ageMs < -5 * 60_000 || ageMs > 10 * 86_400_000) return null;
+  if (!isFreshByCadence(item.reportDate, 'WEEKLY')) return null;
   return typeof item.percentile === 'number' && Number.isFinite(item.percentile)
     && item.percentile >= 0 && item.percentile <= 100 ? item.percentile : null;
 }
@@ -43,6 +42,7 @@ export async function GET(request: Request) {
     const gold = await buildGoldMacroContext(snapshot);
     const now = new Date();
     const session = classifyWATSession(now);
+
     const satellite = G8_PAIRS.filter((symbol) => symbol !== 'EURUSD' && symbol !== 'USDJPY' && symbol !== 'GBPUSD' && symbol !== 'XAUUSD')
       .map((symbol) => {
         const dossier = generatePairDossier(snapshot, symbol);
@@ -74,6 +74,16 @@ export async function GET(request: Request) {
       const quote = quotes.find((item) => item.symbol === symbol);
       const baseline = await recordAndEvaluateSpreadBaseline(symbol, quote?.freshness === 'LIVE' ? quote.spread : null, session, watDate(now));
       const isGold = symbol === 'XAUUSD';
+      const pairEventRisk = evaluatePairEventRisk(snapshot, symbol, now.getTime());
+      const pairEvents = pairEventRisk.relevantEvents
+        .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - now.getTime()) / 60_000 }))
+        .filter((item) => Number.isFinite(item.minutes));
+      const nearest = [...pairEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
+      const nearestRateDecision = pairEvents
+        .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate|FOMC/i.test(item.event.title))
+        .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
+      const rateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
+      const eventMinutesAway = rateDecision ? nearestRateDecision!.minutes : nearest?.minutes ?? null;
       const dossier = isGold ? null : generatePairDossier(snapshot, symbol);
       const macroScore = isGold ? gold.goldBiasScore : dossier?.confidence === 'INSUFFICIENT_EVIDENCE' ? null : dossier?.biasScore ?? null;
       const dailyBars = candles?.dailyBars ?? [];
@@ -85,7 +95,6 @@ export async function GET(request: Request) {
         : null;
       const intradayRangeAtrMultiple = dailyAtr !== null && recentRange !== null && dailyAtr > 0
         ? recentRange / dailyAtr : null;
-      const calendarRisk = getPairCalendarRisk(snapshot, symbol, now.getTime());
       const cotPercentiles = isGold
         ? [{ symbol: 'GOLD', percentile: freshCot(snapshot, 'XAU') }]
         : [
@@ -97,9 +106,8 @@ export async function GET(request: Request) {
         vix,
         intradayRangeAtrMultiple,
         spreadMultipleOfSessionBaseline: baseline.multiple,
-        eventMinutesAway: calendarRisk.minutesAway,
-        eventLockoutWindowMinutes: calendarRisk.lockoutWindowMinutes,
-        isCentralBankRateDecision: false,
+        eventMinutesAway,
+        isCentralBankRateDecision: rateDecision,
         cotPercentiles,
       });
       const signal = buildIntradaySignal({
@@ -109,10 +117,9 @@ export async function GET(request: Request) {
         quoteMid: quote?.freshness === 'LIVE' ? quote.mid : null,
         quoteTimestampUtc: quote?.freshness === 'LIVE' ? quote.quoteTimeUtc : null,
         vix,
-        eventMinutesAway: calendarRisk.minutesAway,
-        eventLockoutWindowMinutes: calendarRisk.lockoutWindowMinutes,
-        calendarVerified: calendarRisk.verified,
-        rateDecision: false,
+        calendarVerified: pairEventRisk.calendarVerified,
+        eventMinutesAway,
+        rateDecision,
         spreadMultipleOfBaseline: baseline.multiple,
         candleSource: candles?.source ?? 'UNAVAILABLE',
         candleSourceVerified: candles?.executionGrade === true,
@@ -160,10 +167,6 @@ export async function GET(request: Request) {
       },
       satelliteSymbol: satellite,
       signals: results,
-      newsLockoutActive: !isForwardCalendarVerified(snapshot, now.getTime()) || results.some((item) => item.blockers.includes('CALENDAR_UNVERIFIED') || item.blockers.includes('TIER_ONE_EVENT_LOCKOUT')),
-      news_lockout: !isForwardCalendarVerified(snapshot, now.getTime()) || results.some((item) => item.blockers.includes('CALENDAR_UNVERIFIED') || item.blockers.includes('TIER_ONE_EVENT_LOCKOUT')),
-      eventRiskStatus: isForwardCalendarVerified(snapshot, now.getTime()) ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
-      eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
       executionAuthority: 'RESEARCH_ONLY_NO_EXECUTION_APPROVAL',
     }, { headers: { 'Cache-Control': 'no-store, max-age=0', 'X-Content-Type-Options': 'nosniff' } });
   } catch (error) {

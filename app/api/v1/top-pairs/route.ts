@@ -4,7 +4,8 @@ import { G8_PAIRS, generatePairDossier } from '@/lib/macro/dossierEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
-import { getPairCalendarRisk } from '@/lib/macro/calendarRisk';
+import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,21 +27,18 @@ type Candidate = {
   nextCatalyst: { title: string; scheduledAt: string; impact: 'High' | 'Medium' } | null;
   eventRiskLockout: boolean;
   eventRiskVerified: boolean;
-  eventRiskStatus: 'PROVIDER_CALENDAR' | 'UNVERIFIED_CALENDAR';
-  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT' | 'AWAIT_TECHNICAL_CONFIRMATION';
+  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
   uncrowded: boolean;
   baseCrowdingPercentile: number | null;
   quoteCrowdingPercentile: number | null;
 };
 
-function isFresh(date: string | undefined, maxAgeDays: number): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
-
-function readiness(strategyValidated: boolean, pointInTimeVerified: boolean, calendarVerified: boolean, eventLockout: boolean): Candidate['tradeReadiness'] {
+function readiness(
+  calendarVerified: boolean,
+  eventLockout: boolean,
+  strategyValidated: boolean,
+  pointInTimeVerified: boolean,
+): Candidate['tradeReadiness'] {
   if (!strategyValidated || !pointInTimeVerified) return 'RESEARCH_ONLY_NOT_VALIDATED';
   if (!calendarVerified) return 'BLOCKED_CALENDAR_UNAVAILABLE';
   if (eventLockout) return 'BLOCKED_EVENT_LOCKOUT';
@@ -54,7 +52,8 @@ export async function GET() {
       getStrategyValidationGate(),
       getPointInTimeIntegrity(),
     ]);
-    // MacroLync verifies the forward calendar; the EA independently enforces terminal-native event protection.
+    const calendarVerified = isForwardCalendarVerified(snapshot);
+    const goldEventRisk = evaluatePairEventRisk(snapshot, 'XAUUSD', Date.now());
     const gold = await buildGoldMacroContext(snapshot).catch((error) => {
       console.warn('Gold opportunity input unavailable; continuing with FX candidates:', error);
       return null;
@@ -73,15 +72,15 @@ export async function GET() {
         const base = snapshot.currencies.find((item) => item.code === dossier.base);
         const quote = snapshot.currencies.find((item) => item.code === dossier.quote);
         const essential = [
-          base?.policyRateSource === 'provider' && isFresh(base.policyRateObservationDate, 180),
-          base?.inflationSource === 'provider' && isFresh(base.inflationObservationDate, 45),
-          quote?.policyRateSource === 'provider' && isFresh(quote.policyRateObservationDate, 180),
-          quote?.inflationSource === 'provider' && isFresh(quote.inflationObservationDate, 45),
+          base?.policyRateSource === 'provider' && isFreshByCadence(base.policyRateObservationDate, 'POLICY'),
+          base?.inflationSource === 'provider' && isFreshByCadence(base.inflationObservationDate, 'MONTHLY'),
+          quote?.policyRateSource === 'provider' && isFreshByCadence(quote.policyRateObservationDate, 'POLICY'),
+          quote?.inflationSource === 'provider' && isFreshByCadence(quote.inflationObservationDate, 'MONTHLY'),
         ];
         const baseCotPosition = snapshot.cot.find((item) => item.market === dossier.base && item.sampleSize !== undefined
-          && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 10));
+          && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
         const quoteCotPosition = snapshot.cot.find((item) => item.market === dossier.quote && item.sampleSize !== undefined
-          && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 14));
+          && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
         const hasFreshBaseCot = Boolean(baseCotPosition);
         const hasFreshQuoteCot = Boolean(quoteCotPosition);
         const baseCrowdingPercentile = baseCotPosition?.percentile ?? null;
@@ -90,7 +89,6 @@ export async function GET() {
           && baseCrowdingPercentile > 10 && baseCrowdingPercentile < 90
           && quoteCrowdingPercentile > 10 && quoteCrowdingPercentile < 90;
         const optional = [dossier.twoYearYieldDiffBps !== null, hasFreshBaseCot && hasFreshQuoteCot];
-        const calendarRisk = getPairCalendarRisk(snapshot, dossier.symbol);
         return {
           symbol: dossier.symbol,
           uncrowded,
@@ -104,14 +102,15 @@ export async function GET() {
           regime: dossier.macroRegime,
           supportingEvidence: dossier.supportingEvidence.filter((item) => !item.startsWith('No verified')).slice(0, 3),
           contradictingEvidence: dossier.contradictingEvidence.filter((item) => !item.startsWith('No verified')).slice(0, 2),
-          nextCatalyst: calendarRisk.nextCatalyst ? { title: calendarRisk.nextCatalyst.title, scheduledAt: calendarRisk.nextCatalyst.scheduledAt, impact: calendarRisk.nextCatalyst.impact } : null,
-          eventRiskLockout: calendarRisk.lockoutActive,
-          eventRiskVerified: calendarRisk.verified,
-          eventRiskStatus: calendarRisk.verified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
-          tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED', calendarRisk.verified, calendarRisk.lockoutActive),
+          nextCatalyst: dossier.nextCatalyst,
+          eventRiskLockout: dossier.eventRiskLockout,
+          eventRiskVerified: calendarVerified,
+          tradeReadiness: readiness(calendarVerified, dossier.eventRiskLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
         };
       });
 
+    const goldEventLockout = goldEventRisk.lockoutActive;
+    const nextGoldEvent = goldEventRisk.nextCatalyst;
     const goldCandidate: Omit<Candidate, 'rank'> | null = gold && gold.overallState === 'AVAILABLE'
       && gold.goldBiasScore !== null && Math.abs(gold.goldBiasScore) >= 20
       && (gold.directionalVerdict === 'BULLISH' || gold.directionalVerdict === 'BEARISH')
@@ -128,11 +127,10 @@ export async function GET() {
         regime: gold.liquidityRegime,
         supportingEvidence: gold.supportingEvidence.slice(0, 3),
         contradictingEvidence: gold.contradictingEvidence.slice(0, 2),
-        nextCatalyst: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst ? { title: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst!.title, scheduledAt: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst!.scheduledAt, impact: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst!.impact } : null,
-        eventRiskLockout: getPairCalendarRisk(snapshot, 'XAUUSD').lockoutActive,
-        eventRiskVerified: getPairCalendarRisk(snapshot, 'XAUUSD').verified,
-        eventRiskStatus: getPairCalendarRisk(snapshot, 'XAUUSD').verified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
-        tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED', getPairCalendarRisk(snapshot, 'XAUUSD').verified, getPairCalendarRisk(snapshot, 'XAUUSD').lockoutActive),
+        nextCatalyst: nextGoldEvent ? { title: nextGoldEvent.title, scheduledAt: nextGoldEvent.scheduledAt, impact: nextGoldEvent.impact } : null,
+        eventRiskLockout: goldEventLockout,
+        eventRiskVerified: calendarVerified,
+        tradeReadiness: readiness(calendarVerified, goldEventLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
       } : null;
 
     // Reserve one slot for independently evidenced XAU/USD whenever its
@@ -160,8 +158,7 @@ export async function GET() {
       status: candidates.length ? 'CANDIDATES_AVAILABLE' : 'NO_QUALIFIED_CANDIDATES',
       candidates,
       methodology: 'Screens the configured primary FX watchlist (EUR/USD, GBP/USD and USD/JPY) and the independent XAU/USD macro engine. Satellite FX crosses are excluded from the primary desk shortlist. FX candidates require fresh provider policy and inflation evidence; COT and yield inputs increase evidence coverage. Gold uses official Treasury history, CBOE VIX, CFTC positioning and optional approved FRED credit-spread evidence. Scores rank relative macro evidence; they are not a calibrated win probability.',
-      eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
-      disclaimer: 'Research shortlist only. MacroLync requires a verified 72-hour forward calendar and applies pair-specific high-impact blackout windows. The connected MT5 EA must independently verify its terminal-native calendar before entries. Broker quotes, technical structure, spread, session and account risk remain EA responsibilities.',
+      disclaimer: 'Research shortlist only. A candidate is not an entry signal. Verify event risk, broker quotes, technical structure, spread, session and EA-enforced account risk before any trade.',
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   } catch (error) {
     console.error('Macro opportunity ranking failed:', error);

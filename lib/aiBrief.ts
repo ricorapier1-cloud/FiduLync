@@ -1,7 +1,9 @@
 import 'server-only';
 
 import { getCachedData } from '@/lib/redisCache';
-import { getCurrencyStrengthIndex } from '@/lib/currencyStrength';
+import { getEightCurrencyRelativeValue } from '@/lib/macro/macroConviction';
+import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 
 export type MacroBrief = { bullets: string[]; source: 'gemini' | 'rules' };
@@ -10,28 +12,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isFreshObservation(date: string | undefined, maxAgeDays: number): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
-
 function ruleBasedBrief(snapshot: Awaited<ReturnType<typeof getMacroSnapshot>>): MacroBrief {
-  const strengths = getCurrencyStrengthIndex(snapshot);
-  const strongest = strengths[0];
-  const weakest = strengths.at(-1);
+  const strengths = getEightCurrencyRelativeValue(snapshot);
+  const scoredStrengths = strengths.filter((item) => item.normalizedScore !== null)
+    .sort((left, right) => (right.normalizedScore ?? 0) - (left.normalizedScore ?? 0));
+  const strongest = scoredStrengths[0];
+  const weakest = scoredStrengths.at(-1);
+  const missingStrengthInputs = Array.from(new Set(strengths.flatMap((item) => item.blockers)));
   const eligibleCot = snapshot.cot.filter((position) => position.sampleSize !== undefined
     && position.sampleSize >= 52 && position.percentile !== null);
   const crowded = eligibleCot
     .filter((position) => position.percentile !== null && (position.percentile >= 90 || position.percentile <= 10))
     .map((position) => position.market);
-  const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-  const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-  const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-    && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-    && Date.now() - calendarRetrievedAtMs >= -30_000
-    && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
+  const calendarVerified = isForwardCalendarVerified(snapshot);
   const nextCatalyst = calendarVerified ? snapshot.catalysts
     .filter((item) => Date.parse(item.scheduledAt) >= Date.now() && item.impact === 'High')
     .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt))[0] : undefined;
@@ -40,7 +33,7 @@ function ruleBasedBrief(snapshot: Awaited<ReturnType<typeof getMacroSnapshot>>):
     bullets: [
       strongest && weakest
         ? `Macro-relative strength: ${strongest.currency} leads while ${weakest.currency} lags; CSI is not a standalone execution signal.`
-        : 'Currency-strength inputs are incomplete; treat relative-value rankings as provisional.',
+        : 'Eight-currency relative-value scores are withheld; required 2Y/10Y yields, 12-month policy paths and COT percentiles are not all verified. Missing: ' + missingStrengthInputs.slice(0, 4).join(', ') + '.',
       crowded.length
         ? `COT crowding alert: ${crowded.slice(0, 3).join(', ')} is at a 10th/90th percentile extreme (minimum 52 weekly observations).`
         : snapshot.cot.length === 0 ? 'COT positioning is unavailable; no crowding conclusion can be made.'
@@ -61,30 +54,26 @@ async function generateGeminiBrief(
   const fallback = ruleBasedBrief(snapshot);
   if (!apiKey || process.env.GEMINI_MACRO_BRIEF_ENABLED !== 'true') return fallback;
 
-  const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-  const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-  const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-    && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-    && Date.now() - calendarRetrievedAtMs >= -30_000
-    && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
+  const calendarVerified = isForwardCalendarVerified(snapshot);
 
   const inputs = {
     rateDifferentials: snapshot.currencies.filter((currency) => currency.policyRateSource === 'provider' && currency.inflationSource === 'provider'
-      && isFreshObservation(currency.policyRateObservationDate, 180)
-      && isFreshObservation(currency.inflationObservationDate, 45)).map((currency) => ({
+      && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
+      && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY')).map((currency) => ({
       currency: currency.code,
       policyRatePct: currency.policyRate,
       inflationPct: currency.inflation,
       realRatePct: Number((currency.policyRate - currency.inflation).toFixed(2)),
     })),
-    csi: getCurrencyStrengthIndex(snapshot),
+    currencyStrength: getEightCurrencyRelativeValue(snapshot),
     dataQuality: { macroSource: snapshot.source, calendarSource: calendarVerified ? snapshot.calendarSource : 'unavailable', calendarVerified, calendarRetrievedAtUtc: snapshot.calendarRetrievedAtUtc ?? null, calendarCoverageEndUtc: snapshot.calendarCoverageEndUtc ?? null, cotSource: snapshot.cotSource, note: 'Only provider-sourced, fresh observations are eligible. Missing or stale data must be treated as unavailable.' },
     cotExtremes: snapshot.cot.filter((item) => item.sampleSize !== undefined && item.sampleSize >= 52
-      && item.percentile !== null && (item.percentile >= 90 || item.percentile <= 10)),
+      && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY')
+      && (item.percentile >= 90 || item.percentile <= 10)),
     tierOneCalendar: calendarVerified ? snapshot.catalysts.filter((item) => item.impact === 'High')
       .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt)).slice(0, 5) : [],
   };
-  if (inputs.rateDifferentials.length < 2 && inputs.csi.length < 2 && inputs.cotExtremes.length === 0 && inputs.tierOneCalendar.length === 0) {
+  if (inputs.rateDifferentials.length < 2 && !inputs.currencyStrength.some((item) => item.normalizedScore !== null) && inputs.cotExtremes.length === 0 && inputs.tierOneCalendar.length === 0) {
     return fallback;
   }
   const url = new URL('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');

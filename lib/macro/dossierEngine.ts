@@ -5,9 +5,10 @@ import type {
   MacroSnapshot,
   PairDossier,
 } from '@/types/macro';
-import { isObservationFresh } from '@/lib/macro/freshness';
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
+import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const G8_PAIRS = [
   'EURUSD', 'USDJPY', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDCAD', 'USDCHF',
@@ -18,13 +19,6 @@ export const G8_PAIRS = [
   'CADCHF', 'NZDCAD', 'NZDCHF',
   'XAUUSD',
 ] as const;
-
-function isFreshObservation(date: string | undefined, maxAgeDays: number): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
 
 export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): PairDossier {
   const normSymbol = symbol.trim().toUpperCase();
@@ -44,9 +38,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const baseCotRaw = snapshot.cot.find((c) => c.market === (isGold ? 'GOLD' : base));
   const quoteCotRaw = snapshot.cot.find((c) => c.market === quote);
   const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
-    && baseCotRaw.percentile !== null && isFreshObservation(baseCotRaw.reportDate, 10) ? baseCotRaw : undefined;
+    && baseCotRaw.percentile !== null && isFreshByCadence(baseCotRaw.reportDate, 'WEEKLY') ? baseCotRaw : undefined;
   const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
-    && quoteCotRaw.percentile !== null && isFreshObservation(quoteCotRaw.reportDate, 10) ? quoteCotRaw : undefined;
+    && quoteCotRaw.percentile !== null && isFreshByCadence(quoteCotRaw.reportDate, 'WEEKLY') ? quoteCotRaw : undefined;
 
   // Missing data detection and penalty
   let missingComponents = 0;
@@ -56,13 +50,13 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   if (!quoteCot) missingComponents += 1;
 
   const quoteVerified = quoteCcy?.policyRateSource === 'provider' && quoteCcy.inflationSource === 'provider'
-    && isFreshObservation(quoteCcy.policyRateObservationDate, 180)
-    && isFreshObservation(quoteCcy.inflationObservationDate, 45);
+    && isFreshByCadence(quoteCcy.policyRateObservationDate, 'POLICY')
+    && isFreshByCadence(quoteCcy.inflationObservationDate, 'MONTHLY');
   const baseVerified = isGold
     ? false
     : baseCcy?.policyRateSource === 'provider' && baseCcy.inflationSource === 'provider'
-      && isFreshObservation(baseCcy.policyRateObservationDate, 180)
-      && isFreshObservation(baseCcy.inflationObservationDate, 45);
+      && isFreshByCadence(baseCcy.policyRateObservationDate, 'POLICY')
+      && isFreshByCadence(baseCcy.inflationObservationDate, 'MONTHLY');
   const essentialEvidenceVerified = quoteVerified && baseVerified;
   let confidence: ConfidenceLevel = 'INSUFFICIENT_EVIDENCE';
   if (essentialEvidenceVerified && missingComponents === 0) confidence = 'HIGH';
@@ -82,9 +76,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const realPolicyRateDiffBps = essentialEvidenceVerified && baseRealPolicyRate !== null && quoteRealPolicyRate !== null
     ? Math.round((baseRealPolicyRate - quoteRealPolicyRate) * 100) : null;
 
-  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isObservationFresh(baseCcy.twoYearYieldObservationDate, 'DAILY')
+  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshByCadence(baseCcy.twoYearYieldObservationDate, 'DAILY')
     ? baseCcy.twoYearYield ?? null : null;
-  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isObservationFresh(quoteCcy.twoYearYieldObservationDate, 'DAILY')
+  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isFreshByCadence(quoteCcy.twoYearYieldObservationDate, 'DAILY')
     ? quoteCcy.twoYearYield ?? null : null;
   const twoYearYieldDiffBps = base2Y !== null && quote2Y !== null
     ? Math.round((base2Y - quote2Y) * 100)
@@ -161,36 +155,27 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   if (crossAsset.crudeWti !== null) crossAssetEvidence.push('WTI ' + crossAsset.crudeWti.toFixed(2) + ' USD/bbl');
   const crossAssetConfirmation = crossAssetEvidence.length ? crossAssetEvidence.join(' · ') : 'UNAVAILABLE — no fresh cross-asset observations passed validation.'
 
-  // Upcoming catalysts
+  // Event governance is pair-specific. A verified provider response or its
+  // still-valid 72-hour cached forward window clears the data-availability
+  // lockout; only a relevant Tier-1 event inside its catalyst window blocks.
   const now = Date.now();
-  const relevantRegions = new Set([base, quote, 'US', 'EU', 'UK', 'JP', 'CH', 'CA', 'AU', 'NZ']);
-  const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-  const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-  const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-    && Number.isFinite(calendarRetrievedAtMs)
-    && now - calendarRetrievedAtMs <= 60 * 60_000
-    && now - calendarRetrievedAtMs >= -30_000
-    && Number.isFinite(calendarCoverageEndMs)
-    && calendarCoverageEndMs >= now + 24 * 60 * 60_000;
-  const relevantEvents = calendarVerified
-    ? snapshot.catalysts.filter((event) => relevantRegions.has(event.region)) : [];
-  // Calendar events may be shown as informational catalysts, but event-risk authority belongs to MT5.
-  const activeHighImpactLockout = false;
-  const upcoming = relevantEvents.filter((event) => Date.parse(event.scheduledAt) >= now)
-    .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt));
-  const nextCatalyst = calendarVerified && upcoming[0] ? {
-    title: upcoming[0].title, scheduledAt: upcoming[0].scheduledAt, region: upcoming[0].region,
-    impact: upcoming[0].impact, lockoutActive: activeHighImpactLockout,
+  const pairEventRisk = evaluatePairEventRisk(snapshot, normSymbol, now);
+  const calendarVerified = pairEventRisk.calendarVerified;
+  const nextCatalyst = pairEventRisk.nextCatalyst ? {
+    title: pairEventRisk.nextCatalyst.title,
+    scheduledAt: pairEventRisk.nextCatalyst.scheduledAt,
+    region: pairEventRisk.nextCatalyst.region,
+    impact: pairEventRisk.nextCatalyst.impact,
+    lockoutActive: pairEventRisk.activeEvent?.id === pairEventRisk.nextCatalyst.id,
   } : null;
-  // Preserve the legacy field for consumers; false means MacroLync does not assert an event lockout.
-  // It is not evidence that the event window is clear. EAs must query native MT5 calendar data.
-  const eventRiskLockout = false;
+  const eventRiskLockout = pairEventRisk.lockoutActive;
 
   // Invalidation triggers
   const riskRegimeInvalidation = crossAsset.globalRiskAppetite === 'UNAVAILABLE'
     ? 'Cross-asset risk-regime invalidation cannot be assessed until a verified risk feed is connected.'
     : `Global risk sentiment regime flipping to ${crossAsset.globalRiskAppetite === 'RISK_ON' ? 'STRESS / RISK-OFF' : 'RISK-ON'}.`;
   const invalidationTriggers: string[] = [
+    ...(!calendarVerified ? ['All calendar adapters failed and verified 72-hour forward coverage expired.'] : pairEventRisk.lockoutActive ? ['Verified high-impact event for a pair currency is inside its blackout window.'] : []),
     `Unexpected central bank policy rate change or forward guidance shift by ${baseProfile?.centralBank ?? base}.`,
     `Tier-1 inflation print diverging more than 40 bps from consensus for ${quoteProfile?.country ?? quote}.`,
     policyDiffBps === null ? 'Policy differential is unavailable; no numerical invalidation threshold is inferred.'

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "npm run lint && tsc --noEmit && npm test && next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings=0",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
@@ -29,6 +29,5 @@
   },
   "engines": {
     "node": ">=22.6.0 <23.0.0"
-  },
-  "type": "module"
+  }
 }

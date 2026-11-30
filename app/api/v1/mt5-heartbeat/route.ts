@@ -7,7 +7,7 @@ import { getMacroSnapshot } from '@/lib/macroEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
-import { getPairCalendarRisk } from '@/lib/macro/calendarRisk';
+import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -133,15 +133,11 @@ export async function POST(request: Request) {
     getMacroSnapshot(), getStrategyValidationGate(), getPointInTimeIntegrity(),
   ]);
   const goldContext = await buildGoldMacroContext(snapshot);
-  const normalizedGovernanceSymbol = spreadSymbol?.slice(0, 6) ?? '';
-  const supportedGovernanceSymbol = ['EURUSD', 'USDJPY', 'GBPUSD', 'XAUUSD'].includes(normalizedGovernanceSymbol)
-    ? normalizedGovernanceSymbol : null;
-  const calendarRisk = supportedGovernanceSymbol
-    ? getPairCalendarRisk(snapshot, supportedGovernanceSymbol)
-    : null;
-  const eventRiskLockoutActive = !calendarRisk || calendarRisk.lockoutActive;
   const vix = goldContext.drivers.VIXCLS.state === 'HEALTHY' ? goldContext.drivers.VIXCLS.value : null;
-  // Heartbeat governance is account telemetry, not an economic-calendar authority.
+  const calendarVerified = isForwardCalendarVerified(snapshot);
+  const eurUsdEventRisk = evaluatePairEventRisk(snapshot, 'EURUSD', Date.now());
+  const usdJpyEventRisk = evaluatePairEventRisk(snapshot, 'USDJPY', Date.now());
+  const newsLockoutActive = !calendarVerified || eurUsdEventRisk.lockoutActive || usdJpyEventRisk.lockoutActive;
   const sovereignShield = evaluateSovereignShield({
     vix,
     governance: {
@@ -160,7 +156,8 @@ export async function POST(request: Request) {
     || pointInTimeIntegrity.status !== 'VERIFIED'
     || dailyLossLimitReached
     || drawdownLimitReached
-    || (vix !== null && vix >= 28.0)
+    || (vix !== null && vix >= 32.0)
+    || newsLockoutActive
     || sovereignShield.status === 'BLACK_SWAN_LOCKOUT';
 
   const killSwitchReason = !stored.governanceVerified
@@ -169,10 +166,11 @@ export async function POST(request: Request) {
       : pointInTimeIntegrity.status !== 'VERIFIED' ? (pointInTimeIntegrity.blockers[0] ?? 'Point-in-time provenance is not verified')
         : stored.dailyLosses >= 2 ? 'Daily loss limit reached (broker server day)'
       : drawdownLimitReached ? 'Verified seven-day peak-to-trough equity drawdown limit breached'
-        : vix !== null && vix >= 28.0 ? 'VIX Black Swan Lockout (VIX >= 28.0)'
+        : newsLockoutActive ? 'Economic calendar is unavailable or a high-impact event is inside the lockout window'
+          : vix !== null && vix >= 32.0 ? 'VIX Black Swan Lockout (VIX >= 32.0)'
             : sovereignShield.blockReasons[0] ?? null;
 
-  const deskStatus = killSwitchActive || !sovereignShield.allowedToTrade || eventRiskLockoutActive ? 'LOCKOUT'
+  const deskStatus = killSwitchActive || !sovereignShield.allowedToTrade ? 'LOCKOUT'
     : sovereignShield.maxAllowedRiskPct <= 0.5 ? 'HALF_RISK' : 'CLEARED';
 
   return NextResponse.json({
@@ -180,20 +178,9 @@ export async function POST(request: Request) {
     receivedAtUtc: stored.receivedAtUtc,
     deskStatus,
     allowedDirection: 'NONE',
-    maxRiskPct: killSwitchActive || eventRiskLockoutActive ? 0 : sovereignShield.maxAllowedRiskPct,
+    maxRiskPct: killSwitchActive ? 0 : sovereignShield.maxAllowedRiskPct,
     stopLossDistance: null,
-    newsLockoutActive: eventRiskLockoutActive,
-    eventRiskLockoutActive,
-    eventRiskReason: !supportedGovernanceSymbol ? 'UNSUPPORTED_OR_MISSING_CHART_SYMBOL'
-      : !calendarRisk?.verified ? 'CALENDAR_UNVERIFIED_OR_FORWARD_COVERAGE_EXPIRED'
-        : calendarRisk.lockoutActive ? 'HIGH_IMPACT_EVENT_INSIDE_BLACKOUT_WINDOW' : null,
-    eventRiskSymbol: supportedGovernanceSymbol,
-    calendarVerified: calendarRisk?.verified ?? false,
-    eventRiskStatus: calendarRisk?.verified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
-    eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
-    calendarProvider: calendarRisk?.provider ?? null,
-    calendarRetrievedAtUtc: calendarRisk?.retrievedAtUtc ?? null,
-    calendarCoverageEndUtc: calendarRisk?.coverageEndUtc ?? null,
+    newsLockoutActive,
     killSwitchActive,
     killSwitchReason,
     openLegsCount: stored.openCurrencyLegs?.length ?? null,
@@ -209,7 +196,7 @@ export async function POST(request: Request) {
       strategyValidationBlockers: validationGate.blockers,
       pointInTimeIntegrityStatus: pointInTimeIntegrity.status,
       pointInTimeIntegrityBlockers: pointInTimeIntegrity.blockers,
-      allowedToTrade: !killSwitchActive && !eventRiskLockoutActive && sovereignShield.allowedToTrade && validationGate.verified,
+      allowedToTrade: !killSwitchActive && sovereignShield.allowedToTrade && validationGate.verified,
     },
   });
 }
