@@ -1,4 +1,4 @@
-export type ObservationCadence = 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'POLICY';
+export type ObservationCadence = 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'POLICY' | 'ANNUAL';
 
 export const CADENCE_MAX_AGE_DAYS: Record<ObservationCadence, number> = {
   QUARTERLY: 105,
@@ -6,6 +6,7 @@ export const CADENCE_MAX_AGE_DAYS: Record<ObservationCadence, number> = {
   WEEKLY: 10,
   DAILY: 5,
   POLICY: 10,
+  ANNUAL: 400,
 };
 
 export function normalizeObservationPeriod(value: string): number | null {
