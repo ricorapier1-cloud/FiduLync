@@ -59,10 +59,6 @@ async function consumePersistentRateLimit(key: string, limit: number): Promise<{
 }
 
 
-function isFreshCotReport(date: string | undefined): boolean {
-  return isFreshByCadence(date, 'WEEKLY');
-}
-
 function activeMarketSession(date = new Date()): 'LONDON' | 'NY' | 'CLOSED' {
   const session = getActiveMarketSession(date);
   return session === 'NEW_YORK' ? 'NY' : session;
