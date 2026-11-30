@@ -161,7 +161,7 @@ export function buildIntradaySignal(input: IntradaySignalInput): IntradaySignal 
   if (input.eventMinutesAway !== null && input.eventMinutesAway !== undefined
     && Math.abs(input.eventMinutesAway) <= (input.eventLockoutWindowMinutes ?? 30)) blockers.push('TIER_ONE_EVENT_LOCKOUT');
   if (input.marketShield && !input.marketShield.marketConditionsClear) blockers.push(...input.marketShield.blockReasons);
-  else if (input.vix >= 32) blockers.push('VIX_BLACK_SWAN_LOCKOUT');
+  else if (input.vix >= 28) blockers.push('VIX_BLACK_SWAN_LOCKOUT');
 // Economic-event lockouts are intentionally enforced by the MT5 EA using the terminal-native calendar.
   if (session === 'CLOSED') blockers.push('OUTSIDE_LONDON_NEW_YORK_WAT_WINDOWS');
   if (input.spreadMultipleOfBaseline === null) blockers.push('SPREAD_BASELINE_UNAVAILABLE');
@@ -224,7 +224,7 @@ export function buildIntradaySignal(input: IntradaySignalInput): IntradaySignal 
     : (sweptHigh || (valueZone && latest!.close < latest!.open));
   const swing = direction === 'BUY' ? Math.min(...bars.slice(-12).map((bar) => bar.low))
     : Math.max(...bars.slice(-12).map((bar) => bar.high));
-  const stopAtrMultiple = finite(input.vix) && input.vix >= 25 ? 1.5 : 1.35;
+  const stopAtrMultiple = finite(input.vix) && input.vix >= 20 ? 1.5 : 1.35;
   const riskDistance = Math.max(atr! * stopAtrMultiple, direction === 'BUY' ? price! - swing : swing - price!);
   if (!Number.isFinite(riskDistance) || riskDistance <= 0) return empty('WAIT_NO_SETUP', 'No valid swing invalidation distance.');
   const stopLoss = direction === 'BUY' ? price! - riskDistance : price! + riskDistance;
