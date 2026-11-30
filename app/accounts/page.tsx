@@ -182,10 +182,9 @@ export default function AccountsPage() {
         : data.accounts?.length ? '' : 'No MT5 account snapshot has been received yet.');
     } catch (error) {
       setStatus('ERROR');
-      if (authStatus !== 'INVALID TOKEN') setAuthStatus((current) => current === 'VERIFIED' ? current : 'INVALID TOKEN');
       setMessage(error instanceof Error ? error.message : 'Could not retrieve private account data.');
     }
-  }, [authStatus]);
+  }, []);
 
   const refreshMarketData = useCallback(async (credential: string, accountKey: string) => {
     if (!credential || !accountKey) {
