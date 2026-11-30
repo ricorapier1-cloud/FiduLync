@@ -71,7 +71,7 @@ async function generateGeminiBrief(
   const inputs = {
     rateDifferentials: snapshot.currencies.filter((currency) => currency.policyRateSource === 'provider' && currency.inflationSource === 'provider'
       && isFreshObservation(currency.policyRateObservationDate, 180)
-      && isFreshObservation(currency.inflationObservationDate, 120)).map((currency) => ({
+      && isFreshObservation(currency.inflationObservationDate, 45)).map((currency) => ({
       currency: currency.code,
       policyRatePct: currency.policyRate,
       inflationPct: currency.inflation,
