@@ -7,6 +7,8 @@ import type { OhlcvBar } from '@/lib/quant/technicalConfluence';
 import { recordAndEvaluateSpreadBaseline } from '@/lib/quant/spreadBaseline';
 import { calculateAtr } from '@/lib/quant/technicalConfluence';
 import { evaluateMarketRiskShield } from '@/lib/quant/sovereignShield';
+import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,7 +28,7 @@ function freshCot(snapshot: Awaited<ReturnType<typeof getMacroSnapshot>>, curren
   if (!item?.reportDate || item.sampleSize === undefined || item.sampleSize < 52 || item.percentile === null) return null;
   const reportTimestamp = Date.parse(item.reportDate);
   const ageMs = Date.now() - reportTimestamp;
-  if (!Number.isFinite(reportTimestamp) || ageMs < -5 * 60_000 || ageMs > 14 * 86_400_000) return null;
+  if (!Number.isFinite(reportTimestamp) || ageMs < -5 * 60_000 || ageMs > 10 * 86_400_000) return null;
   return typeof item.percentile === 'number' && Number.isFinite(item.percentile)
     && item.percentile >= 0 && item.percentile <= 100 ? item.percentile : null;
 }
@@ -42,23 +44,7 @@ export async function GET(request: Request) {
     const gold = await buildGoldMacroContext(snapshot);
     const now = new Date();
     const session = classifyWATSession(now);
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs)
-      && now.getTime() - calendarRetrievedAtMs <= 60 * 60_000
-      && now.getTime() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs)
-      && calendarCoverageEndMs >= now.getTime() + 24 * 60 * 60_000;
-    const highImpactEvents = (calendarVerified ? snapshot.catalysts : []).filter((event) => event.impact === 'High')
-      .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - now.getTime()) / 60_000 }))
-      .filter((item) => Number.isFinite(item.minutes));
-    const nearest = [...highImpactEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-    const nearestRateDecision = highImpactEvents
-      .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate/i.test(item.event.title))
-      .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
-    const rateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
-    const eventMinutesAway = rateDecision ? nearestRateDecision!.minutes : nearest?.minutes ?? null;
+
     const satellite = G8_PAIRS.filter((symbol) => symbol !== 'EURUSD' && symbol !== 'USDJPY' && symbol !== 'GBPUSD' && symbol !== 'XAUUSD')
       .map((symbol) => {
         const dossier = generatePairDossier(snapshot, symbol);
@@ -90,6 +76,16 @@ export async function GET(request: Request) {
       const quote = quotes.find((item) => item.symbol === symbol);
       const baseline = await recordAndEvaluateSpreadBaseline(symbol, quote?.freshness === 'LIVE' ? quote.spread : null, session, watDate(now));
       const isGold = symbol === 'XAUUSD';
+      const pairEventRisk = evaluatePairEventRisk(snapshot, symbol, now.getTime());
+      const pairEvents = pairEventRisk.relevantEvents
+        .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - now.getTime()) / 60_000 }))
+        .filter((item) => Number.isFinite(item.minutes));
+      const nearest = [...pairEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
+      const nearestRateDecision = pairEvents
+        .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate|FOMC/i.test(item.event.title))
+        .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
+      const rateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
+      const eventMinutesAway = rateDecision ? nearestRateDecision!.minutes : nearest?.minutes ?? null;
       const dossier = isGold ? null : generatePairDossier(snapshot, symbol);
       const macroScore = isGold ? gold.goldBiasScore : dossier?.confidence === 'INSUFFICIENT_EVIDENCE' ? null : dossier?.biasScore ?? null;
       const dailyBars = candles?.dailyBars ?? [];
@@ -123,7 +119,7 @@ export async function GET(request: Request) {
         quoteMid: quote?.freshness === 'LIVE' ? quote.mid : null,
         quoteTimestampUtc: quote?.freshness === 'LIVE' ? quote.quoteTimeUtc : null,
         vix,
-        calendarVerified,
+        calendarVerified: pairEventRisk.calendarVerified,
         eventMinutesAway,
         rateDecision,
         spreadMultipleOfBaseline: baseline.multiple,
