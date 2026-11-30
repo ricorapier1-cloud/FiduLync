@@ -54,6 +54,9 @@ export type MacroCurrency = {
   gdpProvider?: string;
   unemploymentProvider?: string;
   wageGrowthProvider?: string;
+  nonfarmPayrollsYoY?: number;
+  nonfarmPayrollsObservationDate?: string;
+  nonfarmPayrollsProvider?: string;
   twoYearYieldObservationDate?: string;
   tenYearYieldProvider?: string;
   forwardPolicyRateProvider?: string;
