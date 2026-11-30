@@ -118,10 +118,10 @@ test('G10 Nordic policy rates use official no-key central-bank sources', () => {
   assert.match(telemetry, /Sveriges Riksbank policy rate/);
   assert.match(telemetry, /Norges Bank policy rate/);
 });
-test('complete G10 status requires fresh provider observations, not annual historical fallbacks', () => {
+test('complete G10 status uses release-cadence-aware provider observations', () => {
   const macroData = read('../lib/macroData.ts');
-  assert.match(macroData, /isFreshProviderObservation\(currency\.policyRateObservationDate, 180\)/);
-  assert.match(macroData, /isFreshProviderObservation\(currency\.inflationObservationDate, currency\.code === 'AUD' \? 180 : 120\)/);
+  assert.match(macroData, /isFreshByCadence\(currency\.policyRateObservationDate, 'POLICY'\)/);
+  assert.match(macroData, /isFreshByCadence\(currency\.inflationObservationDate, 'MONTHLY'\)/);
 });
 test('BIS monthly CPI adapter maps Sweden and Norway when official observations exist', () => {
   const macroData = read('../lib/macroData.ts');
@@ -249,7 +249,7 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
   assert.match(macroContext, /calendar_verified: calendarVerified/);
   assert.match(macroContext, /evaluatePairEventRisk\(snapshot, symbol/);
-  assert.match(macroContext, /const newsLockoutActive = pairEventRisk\.lockoutActive/);
+  assert.match(macroContext, /const newsLockoutActive = pairEventRisk\.lockoutActive \|\| dossier\.eventRiskLockout/);
   assert.match(signals, /evaluatePairEventRisk\(snapshot, symbol/);
 });
 test('Swissquote quote caching is per instrument so satellite selection cannot refetch every core pair', () => {
