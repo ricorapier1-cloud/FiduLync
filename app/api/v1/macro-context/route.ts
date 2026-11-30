@@ -220,6 +220,7 @@ export async function GET(request: Request) {
       && selectedBias?.directionalVerdict !== 'INSUFFICIENT_EVIDENCE'
       && Math.abs(selectedBias?.biasScore ?? 0) >= 20
       && macroConviction.macroConvictionScore !== null && macroConviction.macroConvictionScore >= 65
+      && macroConviction.regimeAlignment === 'ALIGNED'
       && macroConviction.liquidityWindowActive && !newsLockoutActive);
     const setupReady = selectedSignal?.signalState === 'ACTIVE_SETUP'
       && selectedSignal.direction !== 'NONE' && selectedSignal.executionDataVerified === true;
@@ -232,7 +233,8 @@ export async function GET(request: Request) {
           : !sovereignShield.governanceVerified ? 'MT5 account governance ledger is not connected and verified'
           : macroConviction.macroConvictionScore === null ? (macroConviction.blockers[0] ?? 'MACRO_CONVICTION_INPUTS_INCOMPLETE')
             : macroConviction.macroConvictionScore < 65 ? 'Macro conviction below the 65/100 institutional threshold'
-              : !macroConviction.liquidityWindowActive ? 'Outside the approved UTC London/New York liquidity windows'
+              : macroConviction.regimeAlignment !== 'ALIGNED' ? 'Yield-curve and forward policy-path regimes are not aligned'
+                : !macroConviction.liquidityWindowActive ? 'Outside the approved UTC London/New York liquidity windows'
                 : newsLockoutActive ? 'Verified high-impact pair-currency event is inside its blackout window'
               : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
     const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
