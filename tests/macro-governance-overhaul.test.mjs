@@ -41,7 +41,7 @@ test('macro conviction remains evidence-gated and applies yield, policy path, CO
   assert.match(engine, /vix\.value >= 28/);
   assert.match(engine, /vix\.value >= 20/);
   assert.match(engine, /macroConvictionScore = Math\.round/);
-  assert.match(engine, /07 \* 60/);
+  assert.match(engine, /7 \\* 60/);
   assert.match(engine, /11 \* 60 \+ 30/);
   assert.match(engine, /12 \* 60/);
   assert.match(engine, /16 \* 60 \+ 30/);
@@ -56,7 +56,7 @@ test('macro conviction never fabricates missing sovereign yield or forward polic
   assert.match(engine, /FRESH_PROVIDER_10Y_SOVEREIGN_YIELD_MISSING/);
   assert.match(engine, /FRESH_PROVIDER_12M_FORWARD_POLICY_PATH_MISSING/);
   assert.match(engine, /normalizedScore: null/);
-  assert.match(engine, /let macroConvictionScore: number \\| null = null/);
+  assert.match(engine, /let macroConvictionScore: number \| null = null/);
   assert.doesNotMatch(engine, /twoYearYield\s*\?\?\s*0|tenYearYield\s*\?\?\s*0|forwardPolicyRate12m\s*\?\?\s*0/);
 });
 
