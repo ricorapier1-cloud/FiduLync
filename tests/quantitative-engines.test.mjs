@@ -554,7 +554,7 @@ test('private desk layout removes duplicated page footer and floating retail sup
 test('public FairEconomy calendar health requires recent retrieval and verified forward coverage', () => {
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   const macroData = read('../lib/macroData.ts');
-  assert.match(macroData, /getFairEconomyCatalysts\(\)/);
+  assert.match(macroData, /getCachedData\('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800\)/);
   assert.match(macroData, /calendarRetrievedAtUtc/);
   assert.match(macroData, /calendarCoverageEndUtc/);
   assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
