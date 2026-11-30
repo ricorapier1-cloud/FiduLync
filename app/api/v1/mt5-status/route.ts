@@ -65,6 +65,7 @@ export async function GET(request: Request) {
       broker: heartbeat?.broker ?? account?.broker ?? null,
       brokerServer: heartbeat?.server ?? account?.server ?? null,
       accountMode: account?.account_mode ?? null,
+      accountCurrency: account?.currency ?? null,
       accountEquity: finite(heartbeat?.account_equity) ?? finite(account?.equity),
       accountBalance: finite(heartbeat?.account_balance) ?? finite(account?.balance),
       liveSpread: finite(heartbeat?.live_broker_spread),
