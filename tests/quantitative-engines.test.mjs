@@ -373,7 +373,7 @@ test('keyed providers remain approval-gated while the public economic calendar w
   const goldEngine = read('../lib/macro/goldAndRegimeEngine.ts');
   assert.match(macroData, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
   assert.match(macroData, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true'/);
-  assert.match(macroData, /getFairEconomyCatalysts\(\),/);
+  assert.match(macroData, /getFairEconomyCatalysts\(\)/);
   assert.match(marketFeeds, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' && process\.env\.FINNHUB_API_KEY/);
   assert.match(goldEngine, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
 });
