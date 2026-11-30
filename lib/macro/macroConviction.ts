@@ -176,13 +176,13 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   const policyRateSpreadBps = basePolicy !== null && quotePolicy !== null ? Math.round((basePolicy - quotePolicy) * 100) : null;
   const forwardPolicyPathSpreadBps = baseForward !== null && quoteForward !== null ? Math.round((baseForward - quoteForward) * 100) : null;
   const cotPercentileSpread = baseCot !== null && quoteCot !== null ? baseCot - quoteCot : null;
-  const regimeAlignment: RegimeAlignment = twoYearYieldSpreadBps === null || tenYearYieldSpreadBps === null
-    || forwardPolicyPathSpreadBps === null ? 'UNAVAILABLE'
-    : Math.sign(twoYearYieldSpreadBps) === Math.sign(tenYearYieldSpreadBps)
-      && Math.sign(twoYearYieldSpreadBps) === Math.sign(forwardPolicyPathSpreadBps) ? 'ALIGNED'
-        : (Math.sign(twoYearYieldSpreadBps) === Math.sign(tenYearYieldSpreadBps)
-          || Math.sign(twoYearYieldSpreadBps) === Math.sign(forwardPolicyPathSpreadBps)
-          || Math.sign(tenYearYieldSpreadBps) === Math.sign(forwardPolicyPathSpreadBps)) ? 'MIXED' : 'DIVERGENT';
+  const regimeSpreads = [twoYearYieldSpreadBps, tenYearYieldSpreadBps, policyRateSpreadBps, forwardPolicyPathSpreadBps];
+  const regimeAlignment: RegimeAlignment = regimeSpreads.some((value) => value === null)
+    ? 'UNAVAILABLE'
+    : regimeSpreads.every((value) => Math.sign(value!) === Math.sign(regimeSpreads[0]!))
+      && Math.sign(regimeSpreads[0]!) !== 0 ? 'ALIGNED'
+      : regimeSpreads.some((value) => value! > 0) && regimeSpreads.some((value) => value! < 0)
+        ? 'DIVERGENT' : 'MIXED';
 
   const baseCrowded = baseCot !== null && (baseCot >= 90 || baseCot <= 10);
   const quoteCrowded = quoteCot !== null && (quoteCot >= 90 || quoteCot <= 10);
