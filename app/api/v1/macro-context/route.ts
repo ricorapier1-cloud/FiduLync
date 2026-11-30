@@ -14,7 +14,6 @@ import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 import { getActiveMarketSession } from '@/lib/marketSessions';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { calculateMacroConviction } from '@/lib/macro/macroConviction';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
