@@ -247,8 +247,8 @@ test('forward economic calendar is cached, multi-provider and pair-specific with
   assert.match(topPairs, /eventRiskStatus: calendarRisk\.verified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
   assert.match(topPairs, /eventRiskLockout: calendarRisk\.lockoutActive/);
   assert.match(macroData, /macro:calendar:faireconomy:v2/);
-  assert.match(macroData, /macro:calendar:finnhub:v1/);
-  assert.match(macroData, /macro:calendar:fmp:v1/);
+  assert.match(macroData, /macro:calendar:finnhub:v2/);
+  assert.match(macroData, /macro:calendar:fmp:v2/);
   assert.match(macroData, /72 \* 60 \* 60_000/);
   assert.match(macroData, /payload\.some\(\(item\) => !isRecord\(item\)\)/);
   assert.match(heartbeat, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
