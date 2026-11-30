@@ -35,7 +35,7 @@ export type MacroConvictionResult = {
 };
 
 const COT_MARKET: Record<string, string> = {
-  EUR: 'EUR', JPY: 'JPY', GBP: 'GBP', CHF: 'CHF', AUD: 'AUD', CAD: 'CAD', NZD: 'NZD', USD: 'USD',
+  EUR: 'EUR', JPY: 'JPY', GBP: 'GBP', CHF: 'CHF', AUD: 'AUD', CAD: 'CAD', XAU: 'GOLD',
 };
 
 function validYield(currency: MacroSnapshot['currencies'][number] | undefined, tenor: 'two' | 'ten'): number | null {
@@ -63,7 +63,9 @@ function validForwardPolicy(currency: MacroSnapshot['currencies'][number] | unde
 }
 
 function validCot(snapshot: MacroSnapshot, code: string) {
-  const item = snapshot.cot.find((position) => position.market === COT_MARKET[code]);
+  const market = COT_MARKET[code];
+  if (!market) return null;
+  const item = snapshot.cot.find((position) => position.market === market);
   if (!item || snapshot.cotSource !== 'provider' || item.sampleSize === undefined || item.sampleSize < 52
     || item.percentile === null || item.percentile === undefined || !isFreshByCadence(item.reportDate, 'WEEKLY')) return null;
   return item.percentile;
@@ -112,7 +114,7 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
     if (ten === null) blockers.push('FRESH_PROVIDER_10Y_SOVEREIGN_YIELD_MISSING');
     if (policy === null) blockers.push('FRESH_PROVIDER_POLICY_RATE_MISSING');
     if (forward === null) blockers.push('FRESH_PROVIDER_12M_FORWARD_POLICY_PATH_MISSING');
-    if (cot === null) blockers.push('FRESH_CFTC_COT_PERCENTILE_MISSING');
+    if (COT_MARKET[currency] && cot === null) blockers.push('FRESH_CFTC_COT_PERCENTILE_MISSING');
     return { currency, two, ten, policy, forward, cot, blockers };
   });
   if (source.some((item) => item.blockers.length > 0)) {
@@ -127,8 +129,9 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
 
   const raw = source.map((item) => ({
     currency: item.currency,
-    score: (0.25 * item.two! + 0.25 * item.ten! + 0.2 * item.policy! + 0.2 * item.forward! + 0.1 * ((item.cot! - 50) / 10))
-      * (item.cot! >= 90 || item.cot! <= 10 ? 0.5 : 1),
+    score: ((0.25 * item.two! + 0.25 * item.ten! + 0.2 * item.policy! + 0.2 * item.forward!
+      + (item.cot === null ? 0 : 0.1 * ((item.cot - 50) / 10))) / (item.cot === null ? 0.9 : 1))
+      * (item.cot !== null && (item.cot >= 90 || item.cot <= 10) ? 0.5 : 1),
     crowding: crowdingState(item.cot),
   }));
   const mean = raw.reduce((sum, item) => sum + item.score, 0) / raw.length;
@@ -167,7 +170,11 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   if (base10Y === null || quote10Y === null) blockers.push('PAIR_10Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE');
   if (basePolicy === null || quotePolicy === null) blockers.push('PAIR_POLICY_RATE_SPREAD_UNAVAILABLE');
   if (baseForward === null || quoteForward === null) blockers.push('PAIR_12M_FORWARD_POLICY_PATH_UNAVAILABLE');
-  if (baseCot === null || quoteCot === null) blockers.push('PAIR_COT_PERCENTILE_CROWDING_INPUT_UNAVAILABLE');
+  const baseCotRequired = Boolean(COT_MARKET[base]);
+  const quoteCotRequired = Boolean(COT_MARKET[quote]);
+  if ((baseCotRequired && baseCot === null) || (quoteCotRequired && quoteCot === null)) {
+    blockers.push('PAIR_COT_PERCENTILE_CROWDING_INPUT_UNAVAILABLE');
+  }
   if (vix.value === null) blockers.push(vix.blocker ?? 'FRESH_VIX_UNAVAILABLE');
   if (vix.value === 0) blockers.push(vix.blocker ?? 'VIX_STRESS_LOCKOUT');
 
@@ -175,7 +182,8 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   const tenYearYieldSpreadBps = base10Y !== null && quote10Y !== null ? Math.round((base10Y - quote10Y) * 100) : null;
   const policyRateSpreadBps = basePolicy !== null && quotePolicy !== null ? Math.round((basePolicy - quotePolicy) * 100) : null;
   const forwardPolicyPathSpreadBps = baseForward !== null && quoteForward !== null ? Math.round((baseForward - quoteForward) * 100) : null;
-  const cotPercentileSpread = baseCot !== null && quoteCot !== null ? baseCot - quoteCot : null;
+  const cotPercentileSpread = baseCot !== null && quoteCot !== null ? baseCot - quoteCot
+    : baseCot !== null ? baseCot - 50 : quoteCot !== null ? 50 - quoteCot : null;
   const regimeSpreads = [twoYearYieldSpreadBps, tenYearYieldSpreadBps, policyRateSpreadBps, forwardPolicyPathSpreadBps];
   const regimeAlignment: RegimeAlignment = regimeSpreads.some((value) => value === null)
     ? 'UNAVAILABLE'
@@ -187,20 +195,21 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   const baseCrowded = baseCot !== null && (baseCot >= 90 || baseCot <= 10);
   const quoteCrowded = quoteCot !== null && (quoteCot >= 90 || quoteCot <= 10);
   const crowdingPenalty = baseCrowded && quoteCrowded ? 0.25 : baseCrowded || quoteCrowded ? 0.5 : 1;
-  const crowdingGuard: MacroConvictionResult['factors']['cotCrowdingGuard'] = baseCot === null || quoteCot === null
+  const requiredCotMissing = (baseCotRequired && baseCot === null) || (quoteCotRequired && quoteCot === null);
+  const crowdingGuard: MacroConvictionResult['factors']['cotCrowdingGuard'] = requiredCotMissing
     ? 'UNAVAILABLE' : baseCrowded || quoteCrowded ? 'APPLIED' : 'NOT_REQUIRED';
 
   let macroConvictionScore: number | null = null;
   let direction: MacroConvictionResult['direction'] = 'UNAVAILABLE';
   if (blockers.length === 0 && twoYearYieldSpreadBps !== null && tenYearYieldSpreadBps !== null
-    && policyRateSpreadBps !== null && forwardPolicyPathSpreadBps !== null
-    && cotPercentileSpread !== null && vix.value !== null) {
-    const composite =
+    && policyRateSpreadBps !== null && forwardPolicyPathSpreadBps !== null && vix.value !== null) {
+    const macroFactors =
       0.25 * Math.tanh(twoYearYieldSpreadBps / 100)
       + 0.25 * Math.tanh(tenYearYieldSpreadBps / 150)
       + 0.15 * Math.tanh(policyRateSpreadBps / 100)
-      + 0.2 * Math.tanh(forwardPolicyPathSpreadBps / 100)
-      + 0.15 * Math.tanh(cotPercentileSpread / 25);
+      + 0.2 * Math.tanh(forwardPolicyPathSpreadBps / 100);
+    const cotFactor = cotPercentileSpread === null ? 0 : 0.15 * Math.tanh(cotPercentileSpread / 25);
+    const composite = (macroFactors + cotFactor) / (cotPercentileSpread === null ? 0.85 : 1);
     const alignmentPenalty = regimeAlignment === 'ALIGNED' ? 1 : regimeAlignment === 'MIXED' ? 0.75 : 0.5;
     macroConvictionScore = Math.round(Math.max(0, Math.min(100,
       Math.abs(composite) * 100 * alignmentPenalty * crowdingPenalty * vix.value)));
