@@ -65,6 +65,7 @@ type MT5Status = {
   brokerServer: string | null;
   accountEquity: number | null;
   accountBalance: number | null;
+  accountCurrency: string | null;
   liveSpread: number | null;
   spreadSymbol: string | null;
   dailyTradeCount: number | null;
@@ -387,9 +388,9 @@ export default function AccountsPage() {
             <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">TOKEN AUTH STATUS</p><p className={'mt-1 text-sm font-semibold ' + (mt5Status?.tokenAuthStatus === 'VERIFIED' ? 'text-emerald-300' : 'text-amber-200')}>{mt5Status?.tokenAuthStatus ?? 'NOT VERIFIED'}</p></div>
             <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">LATEST EA HEARTBEAT · UTC</p><p className="mt-1 text-sm font-semibold">{mt5Status?.lastHeartbeatUtc ?? '—'}</p><p className="text-xs text-slate-500">{mt5Status?.heartbeatAgeSeconds === null || mt5Status?.heartbeatAgeSeconds === undefined ? 'No heartbeat received' : mt5Status.heartbeatAgeSeconds + ' seconds old'} · {mt5Status?.connectionStatus ?? 'WAITING'}</p></div>
             <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">BROKER / SERVER</p><p className="mt-1 text-sm font-semibold">{mt5Status?.broker ?? '—'}</p><p className="text-xs text-slate-500">{mt5Status?.brokerServer ?? '—'}</p></div>
-            <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">ACCOUNT EQUITY / BALANCE</p><p className="mt-1 text-sm font-semibold">{mt5Status?.accountEquity === null || mt5Status?.accountEquity === undefined ? '—' : number(mt5Status.accountEquity)}</p><p className="text-xs text-slate-500">Balance {mt5Status?.accountBalance === null || mt5Status?.accountBalance === undefined ? '—' : number(mt5Status.accountBalance)}</p></div>
+            <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">ACCOUNT EQUITY / BALANCE</p><p className="mt-1 text-sm font-semibold">{mt5Status?.accountEquity === null || mt5Status?.accountEquity === undefined ? '—' : money(mt5Status.accountEquity, mt5Status.accountCurrency ?? '')}</p><p className="text-xs text-slate-500">Balance {mt5Status?.accountBalance === null || mt5Status?.accountBalance === undefined ? '—' : money(mt5Status.accountBalance, mt5Status.accountCurrency ?? '')}</p></div>
             <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">LIVE BROKER SPREAD</p><p className="mt-1 text-sm font-semibold">{mt5Status?.liveSpread === null || mt5Status?.liveSpread === undefined ? '—' : number(mt5Status.liveSpread, 3) + ' · ' + (mt5Status.spreadSymbol ?? '')}</p></div>
-            <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">DAILY CLOSED TRADES</p><p className="mt-1 text-sm font-semibold">{mt5Status?.dailyTradeCount ?? '—'} / 2 loss-limit context</p><p className="text-xs text-slate-500">Broker server day</p></div>
+            <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">DAILY CLOSED TRADES</p><p className="mt-1 text-sm font-semibold">{mt5Status?.dailyTradeCount ?? '—'}</p><p className="text-xs text-slate-500">Broker server day</p></div>
             <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">DAILY LOSSES</p><p className="mt-1 text-sm font-semibold">{mt5Status?.dailyLossCount ?? '—'} / 2</p><p className="text-xs text-slate-500">Governance count from MT5 heartbeat</p></div>
           </div>
           {lastRefresh && <p className="mt-2 text-xs text-slate-500">Account API last refreshed: {utcToWat(lastRefresh)} WAT</p>}
