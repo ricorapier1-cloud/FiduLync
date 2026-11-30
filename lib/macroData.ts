@@ -625,9 +625,6 @@ async function getLiveProviderSnapshot(): Promise<MacroSnapshot | null> {
       console.error('Alpha Vantage unavailable; USD provider observations are unavailable:', alphaResult.reason);
     }
   }
-  if (fmpResult.status === 'rejected') {
-    console.error('Financial Modeling Prep calendar unavailable:', fmpResult.reason);
-  }
   if (usMacroResult.status === 'fulfilled' && usMacroResult.value) {
     snapshot.usIndicators = usMacroResult.value;
     hasLiveData = true;
