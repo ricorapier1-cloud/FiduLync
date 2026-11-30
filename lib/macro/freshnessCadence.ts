@@ -14,6 +14,7 @@ export function normalizeObservationPeriod(value: string): number | null {
   let year: number;
   let month: number;
   let day: number;
+  let dailyObservation = false;
   const quarter = raw.match(/^(\d{4})Q([1-4])$/i);
   const monthly = raw.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
   const daily = raw.match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
@@ -29,11 +30,15 @@ export function normalizeObservationPeriod(value: string): number | null {
     year = Number(daily[1]);
     month = Number(daily[2]);
     day = Number(daily[3]);
+    dailyObservation = true;
   } else {
+    if (raw.includes('T') && !/(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(raw)) return null;
     const timestamp = Date.parse(raw);
     return Number.isFinite(timestamp) ? timestamp : null;
   }
-  const timestamp = Date.UTC(year, month - 1, day, 23, 59, 59, 999);
+  const timestamp = dailyObservation
+    ? Date.UTC(year, month - 1, day, 0, 0, 0, 0)
+    : Date.UTC(year, month - 1, day, 23, 59, 59, 999);
   const date = new Date(timestamp);
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
     ? timestamp : null;
