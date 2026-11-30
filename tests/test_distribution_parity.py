@@ -17,7 +17,9 @@ class DistributionParityTests(unittest.TestCase):
         self.assertIn("Authorization: Bearer", source)
         self.assertIn("X-MT5-Timestamp", source)
         self.assertIn("INSUFFICIENT_EVIDENCE", source)
-        self.assertIn("high_impact_lockout = true", source)
+        self.assertIn("Read-only fundamental context client", source)
+        self.assertNotIn("high_impact_lockout", source)
+        self.assertNotIn("event_lockout", source)
         self.assertNotIn("OrderSend", source)
         self.assertNotIn("CTrade", source)
 
