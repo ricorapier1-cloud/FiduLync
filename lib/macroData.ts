@@ -306,7 +306,7 @@ async function getBlsUsdUpdates(apiKey?: string) {
   const currentYear = new Date().getUTCFullYear();
   const version = apiKey ? 'v2' : 'v1';
   const requestBody: Record<string, unknown> = {
-    seriesid: ['CUSR0000SA0', 'CUUR0000SA0', 'LNS14000000', 'CES0500000003'],
+    seriesid: ['CUSR0000SA0', 'CUUR0000SA0', 'LNS14000000', 'CES0500000003', 'CES0000000001'],
     startyear: String(currentYear - 2),
     endyear: String(currentYear),
   };
@@ -339,6 +339,7 @@ async function getBlsUsdUpdates(apiKey?: string) {
   const cpi = (seriesMap.get('CUSR0000SA0')?.length ? seriesMap.get('CUSR0000SA0') : seriesMap.get('CUUR0000SA0')) ?? [];
   const unemployment = seriesMap.get('LNS14000000') ?? [];
   const wages = seriesMap.get('CES0500000003') ?? [];
+  const nonfarmPayrolls = seriesMap.get('CES0000000001') ?? [];
   const yoy = (items: Observation[]) => {
     const latest = items[0];
     if (!latest) return undefined;
@@ -353,6 +354,8 @@ async function getBlsUsdUpdates(apiKey?: string) {
     unemploymentObservationDate: unemployment[0]?.date,
     wageGrowthYoY: yoy(wages),
     wageGrowthObservationDate: wages[0]?.date,
+    nonfarmPayrollsYoY: yoy(nonfarmPayrolls),
+    nonfarmPayrollsObservationDate: nonfarmPayrolls[0]?.date,
   };
 }
 
