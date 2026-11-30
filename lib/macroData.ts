@@ -128,6 +128,8 @@ function isCurrency(value: unknown): value is MacroCurrency {
     && (value.gdpObservationDate === undefined || typeof value.gdpObservationDate === 'string')
     && (value.unemploymentObservationDate === undefined || typeof value.unemploymentObservationDate === 'string')
     && (value.wageGrowthObservationDate === undefined || typeof value.wageGrowthObservationDate === 'string')
+    && (value.nonfarmPayrollsObservationDate === undefined || typeof value.nonfarmPayrollsObservationDate === 'string')
+    && (value.nonfarmPayrollsProvider === undefined || typeof value.nonfarmPayrollsProvider === 'string')
     && (value.gdpProvider === undefined || typeof value.gdpProvider === 'string')
     && (value.unemploymentProvider === undefined || typeof value.unemploymentProvider === 'string')
     && (value.wageGrowthProvider === undefined || typeof value.wageGrowthProvider === 'string')
@@ -1126,6 +1128,13 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
         usd.wageGrowthSource = 'provider';
         usd.wageGrowthProvider = 'BLS';
         usd.wageGrowthObservationDate = typeof blsResult.value.wageGrowthObservationDate === 'string' ? blsResult.value.wageGrowthObservationDate : undefined;
+        hasMacroData = true;
+        hasAnyProviderData = true;
+      }
+      if (isFiniteNumber(blsResult.value.nonfarmPayrollsYoY)) {
+        usd.nonfarmPayrollsYoY = blsResult.value.nonfarmPayrollsYoY;
+        usd.nonfarmPayrollsProvider = 'BLS';
+        usd.nonfarmPayrollsObservationDate = typeof blsResult.value.nonfarmPayrollsObservationDate === 'string' ? blsResult.value.nonfarmPayrollsObservationDate : undefined;
         hasMacroData = true;
         hasAnyProviderData = true;
       }
