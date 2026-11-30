@@ -54,12 +54,13 @@ export async function GET(request: Request) {
       return [];
     });
     const now = Date.now();
-    const quote = quotes.find((item) => {
+    const freshQuotes = quotes.filter((item) => {
       const age = now - Date.parse(item.quote_time);
       return Number.isFinite(age) && age >= -30_000 && age <= 30_000
         && Number.isFinite(item.bid) && item.bid > 0
         && Number.isFinite(item.ask) && item.ask > item.bid;
     });
+    const quote = freshQuotes.find((item) => /^(EURUSD|USDJPY)/i.test(item.symbol)) ?? freshQuotes[0];
     const liveSpread = quote ? Number((quote.ask - quote.bid).toFixed(quote.digits)) : heartbeat.liveBrokerSpread;
     const heartbeatAgeSeconds = Math.max(0, Math.floor(heartbeat.ageMs / 1000));
 
