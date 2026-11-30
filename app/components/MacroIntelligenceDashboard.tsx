@@ -19,8 +19,6 @@ export default function MacroIntelligenceDashboard({ snapshot }: { snapshot: Mac
   const strength = getCurrencyStrengthIndex(snapshot);
   const currencies = snapshot.currencies.filter((item) =>
     ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'].includes(item.code));
-  const events = [...snapshot.catalysts].sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
-  const highImpact = events.filter((event) => event.impact === 'High');
   const us = snapshot.usIndicators;
 
   return (
@@ -41,8 +39,6 @@ export default function MacroIntelligenceDashboard({ snapshot }: { snapshot: Mac
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <article className="rounded-xl border border-white/10 bg-[#0b141c] p-4"><p className="text-xs text-slate-500">Verified G8 currency profiles</p><p className="mt-2 font-mono text-3xl">{currencies.length}/8</p><p className="mt-1 text-[10px] text-slate-500">Provider-attributed profiles available in this snapshot</p></article>
           <article className="rounded-xl border border-white/10 bg-[#0b141c] p-4"><p className="text-xs text-slate-500">CFTC positioning markets</p><p className="mt-2 font-mono text-3xl">{snapshot.cot.length}</p><p className="mt-1 text-[10px] text-slate-500">Weekly positioning observations, not live flow</p></article>
-          <article className="rounded-xl border border-white/10 bg-[#0b141c] p-4"><p className="text-xs text-slate-500">High-impact calendar events</p><p className="mt-2 font-mono text-3xl">{highImpact.length}</p><p className="mt-1 text-[10px] text-slate-500">Only events available from an approved source</p></article>
-          <article className="rounded-xl border border-white/10 bg-[#0b141c] p-4"><p className="text-xs text-slate-500">Calendar provenance</p><p className="mt-2 font-mono text-xl">{snapshot.calendarSource === 'provider' ? 'PROVIDER' : 'UNAVAILABLE'}</p><p className="mt-1 text-[10px] text-slate-500">{snapshot.calendarProvider ?? 'No verified provider calendar selected'} · retrieved {timestamp(snapshot.calendarRetrievedAt)}</p></article>
         </section>
 
         <section className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
@@ -91,19 +87,14 @@ export default function MacroIntelligenceDashboard({ snapshot }: { snapshot: Mac
           <p className="mt-3 text-[10px] leading-5 text-slate-500">Policy minus inflation is a simplified ex-post proxy, not a matched-maturity market real yield or OIS-implied policy path.</p>
         </section>
 
-        <section className="grid gap-5 lg:grid-cols-2">
+        <section className="grid gap-5">
           <article className="rounded-xl border border-white/10 bg-[#0b141c] p-5">
             <p className="font-mono text-[10px] tracking-widest text-emerald-300">INSTITUTIONAL POSITIONING</p><h2 className="mt-2 text-lg font-semibold">CFTC COT</h2>
             <div className="mt-4 space-y-2">{snapshot.cot.slice(0, 8).map((item) => <div key={item.market} className="border-b border-white/[0.06] py-2 text-xs"><div className="flex items-center justify-between gap-3"><span>{item.market}</span><span className="font-mono text-slate-300">{item.netContracts.toLocaleString('en-US')} · P{item.percentile.toFixed(0)} · n={item.sampleSize ?? '—'}</span></div><p className="mt-1 text-[10px] text-slate-500">Position date: {timestamp(item.asOf)} · Publication timestamp: {item.publishedAt ? timestamp(item.publishedAt) : 'not supplied by source'}</p></div>)}</div>
             {snapshot.cot.length === 0 && <p className="mt-3 text-xs text-slate-500">Verified COT observations unavailable.</p>}
             <p className="mt-3 text-[10px] text-slate-500">Weekly futures positioning, not live order flow. Observation date and publication date must not be conflated.</p>
           </article>
-          <article className="rounded-xl border border-white/10 bg-[#0b141c] p-5">
-            <p className="font-mono text-[10px] tracking-widest text-emerald-300">MACRO CATALYSTS</p><h2 className="mt-2 text-lg font-semibold">Upcoming economic events</h2>
-            <div className="mt-4 space-y-3">{events.slice(0, 8).map((event) => <div key={event.id} className="border-b border-white/[0.06] pb-3"><div className="flex items-start justify-between gap-3"><p className="text-xs font-medium">{event.title}</p><span className={event.impact === 'High' ? 'text-[10px] text-amber-300' : 'text-[10px] text-slate-500'}>{event.impact}</span></div><p className="mt-1 text-[10px] text-slate-500">{event.region} · {timestamp(event.scheduledAt)}</p><p className="mt-1 text-[10px] text-slate-500">Consensus: {event.consensus} · Actual: {event.actual ?? 'Pending'}</p></div>)}</div>
-            {events.length === 0 && <p className="mt-3 text-xs text-slate-500">No verified calendar events are currently available.</p>}
-            <p className="mt-3 text-[10px] text-slate-500">Calendar source: {snapshot.calendarProvider ?? 'not verified'} · {snapshot.calendarSource}</p>
-          </article>
+
         </section>
 
         <section className="rounded-xl border border-amber-300/20 bg-amber-300/[0.04] p-4">
