@@ -484,6 +484,7 @@ type CalendarFeedData = {
   events: EconomicCatalyst[];
   retrievedAtUtc: string;
   coverageEndUtc: string;
+  latencyMs: number;
 };
 
 function nextWeekCoverageEndUtc(): string {
@@ -510,6 +511,7 @@ async function fetchFairEconomyWeek(fileName: 'ff_calendar_thisweek.json' | 'ff_
 }
 
 async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
+  const started = performance.now();
   // Both calendar weeks must be fetched directly. A stale this-week cache is not
   // sufficient to clear next week's event-risk lockout.
   const [thisWeek, nextWeek] = await Promise.all([
@@ -550,10 +552,12 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
     events,
     retrievedAtUtc: new Date().toISOString(),
     coverageEndUtc: nextWeekCoverageEndUtc(),
+    latencyMs: Math.max(0, Math.round(performance.now() - started)),
   };
 }
 
 async function getFinnhubCatalysts(apiKey: string): Promise<CalendarFeedData> {
+  const started = performance.now();
   const from = new Date().toISOString().slice(0, 10);
   const to = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const providerUrl = new URL('https://finnhub.io/api/v1/calendar/economic');
@@ -596,6 +600,7 @@ async function getFinnhubCatalysts(apiKey: string): Promise<CalendarFeedData> {
     events,
     retrievedAtUtc: new Date().toISOString(),
     coverageEndUtc: `${to}T23:59:59.999Z`,
+    latencyMs: Math.max(0, Math.round(performance.now() - started)),
   };
 }
 
@@ -637,6 +642,7 @@ async function getAlphaVantageUsdUpdates(apiKey: string) {
 }
 
 async function getFmpCatalysts(apiKey: string): Promise<CalendarFeedData> {
+  const started = performance.now();
   const now = new Date();
   const end = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   const from = now.toISOString().slice(0, 10);
@@ -685,6 +691,7 @@ async function getFmpCatalysts(apiKey: string): Promise<CalendarFeedData> {
     events,
     retrievedAtUtc: new Date().toISOString(),
     coverageEndUtc: `${to}T23:59:59.999Z`,
+    latencyMs: Math.max(0, Math.round(performance.now() - started)),
   };
 }
 
@@ -955,6 +962,9 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     : [];
 
   if (selectedCalendar) {
+    const selectedLatencyKey = selectedCalendar.provider === 'FAIRECONOMY_PUBLIC' ? 'FairEconomy calendar'
+      : selectedCalendar.provider === 'FINNHUB' ? 'Finnhub calendar' : 'FMP calendar';
+    providerLatencyMs[selectedLatencyKey] = selectedCalendar.latencyMs;
     snapshot.catalysts = providerCalendar;
     snapshot.calendarSource = 'provider';
     snapshot.calendarProvider = selectedCalendar.provider;
