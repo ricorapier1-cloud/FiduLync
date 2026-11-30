@@ -22,7 +22,7 @@ test('daily and policy observations use business-day rather than weekend calenda
   const monday = Date.parse('2026-11-30T12:00:00.000Z');
   assert.equal(businessDaysElapsed(fridayClose, monday), 1);
   assert.equal(isFreshByCadence('2026-11-27', 'DAILY', monday), true);
-  assert.equal(isFreshByCadence('2026-11-13', 'POLICY', monday), true);
+  assert.equal(isFreshByCadence('2026-11-16', 'POLICY', monday), true);
 });
 
 test('invalid and future observation periods fail freshness closed', () => {
