@@ -1,5 +1,5 @@
 import type { MacroSnapshot, ProviderStatus } from '@/types/macro';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, normalizeObservationPeriod } from '@/lib/macro/freshnessCadence';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 
 function isFresh(date: string | undefined, cadence: 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'POLICY' | 'ANNUAL'): boolean {
@@ -7,7 +7,8 @@ function isFresh(date: string | undefined, cadence: 'QUARTERLY' | 'MONTHLY' | 'W
 }
 
 function latestDate(...dates: Array<string | undefined>): string | null {
-  return dates.filter((date): date is string => Boolean(date) && Number.isFinite(Date.parse(date!))).sort().at(-1) ?? null;
+  return dates.filter((date): date is string => Boolean(date) && normalizeObservationPeriod(date!) !== null)
+    .sort((left, right) => (normalizeObservationPeriod(left) ?? 0) - (normalizeObservationPeriod(right) ?? 0)).at(-1) ?? null;
 }
 
 function feedStatus(available: boolean, fresh: boolean, configured: boolean) {
