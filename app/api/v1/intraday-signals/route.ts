@@ -26,9 +26,7 @@ function watDate(date: Date): string {
 function freshCot(snapshot: Awaited<ReturnType<typeof getMacroSnapshot>>, currency: string): number | null {
   const item = snapshot.cot.find((row) => row.market === currency || (currency === 'XAU' && row.market === 'GOLD'));
   if (!item?.reportDate || item.sampleSize === undefined || item.sampleSize < 52 || item.percentile === null) return null;
-  const reportTimestamp = Date.parse(item.reportDate);
-  const ageMs = Date.now() - reportTimestamp;
-  if (!Number.isFinite(reportTimestamp) || ageMs < -5 * 60_000 || ageMs > 10 * 86_400_000) return null;
+  if (!isFreshByCadence(item.reportDate, 'WEEKLY')) return null;
   return typeof item.percentile === 'number' && Number.isFinite(item.percentile)
     && item.percentile >= 0 && item.percentile <= 100 ? item.percentile : null;
 }
