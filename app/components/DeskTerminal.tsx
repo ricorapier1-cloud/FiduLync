@@ -290,6 +290,7 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
     return rows.map((item) => ({ ...item, score: Number(item.score.toFixed(2)) })).sort((a, b) => b.score - a.score);
   }, [fxRows]);
   const macroStrength = useMemo(() => getEightCurrencyRelativeValue(snapshot), [snapshot]);
+  const macroStrengthBlockers = Array.from(new Set(macroStrength.flatMap((item) => item.blockers)));
   const matrixCurrencies = macroStrength.map((item) => item.currency);
 
 
@@ -421,8 +422,8 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
       <div className="desk-syncline"><span>Signal refresh {signalSyncUtc ?? 'NOT AVAILABLE'}</span><span>FX ±25 · XAUUSD ±20 directional threshold</span><span>Signals are research-only; MT5 must independently validate spread and execution</span><button type="button" onClick={() => void refreshIntradaySignals()}>REFRESH SIGNALS</button></div>
     </article>
     <div className="desk-grid">
-      <article className="desk-panel"><header><div><span className="desk-kicker">A / UNIFIED CURRENCY MATRIX</span><h3>Spot Momentum vs Fundamental Rate Strength</h3></div><small>20-DAY REFERENCE · LIVE MACRO</small></header>
-        <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-xs"><thead><tr className="border-b border-white/10 text-left text-[10px] font-mono text-slate-500"><th className="py-2">CCY</th><th className="py-2">SPOT MOMENTUM / 10</th><th className="py-2">MACRO RATE / 100</th><th className="py-2">RELATION</th></tr></thead><tbody>
+      <article className="desk-panel"><header><div><span className="desk-kicker">A / UNIFIED CURRENCY MATRIX</span><h3>Spot Momentum vs Sovereign Yield / Policy-Path Strength</h3></div><small>20-DAY REFERENCE · LIVE MACRO</small></header>
+        <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-xs"><thead><tr className="border-b border-white/10 text-left text-[10px] font-mono text-slate-500"><th className="py-2">CCY</th><th className="py-2">SPOT MOMENTUM / 10</th><th className="py-2">MACRO STRENGTH / 100</th><th className="py-2">RELATION</th></tr></thead><tbody>
           {matrixCurrencies.map((currency) => {
             const spot = strength.find((item) => item.currency === currency);
             const macro = macroStrength.find((item) => item.currency === currency);
@@ -431,7 +432,8 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
             return <tr className="border-b border-white/[0.06]" key={currency}><th className="py-2 text-left font-mono text-slate-200">{currency}</th><td className="py-2 font-mono">{spot ? spot.score.toFixed(2) : '—'}</td><td className={`py-2 font-mono ${macroScore === null ? 'text-slate-500' : macroScore >= 0 ? 'desk-good' : 'desk-warning'}`}>{macroScore === null ? 'MISSING FACTORS' : (macroScore > 0 ? '+' : '') + macroScore}</td><td className="py-2 font-mono text-[10px]">{aligned === null ? 'INSUFFICIENT INPUTS' : aligned ? 'ALIGNED' : 'DIVERGENCE'}</td></tr>;
           })}
         </tbody></table></div>
-        <p className="desk-footnote">Spot momentum is calculated from the latest 20 available Frankfurter business-day reference observations, not executable intraday quotes. Fundamental strength uses fresh provider policy and inflation observations. Divergence flags a disagreement between price trend and rate fundamentals; neither is an entry signal.</p>
+        {macroStrengthBlockers.length > 0 && <p className="mt-3 rounded border border-amber-500/20 bg-amber-500/[0.04] p-3 text-[10px] leading-5 text-amber-200">Relative-value scores are withheld until all eight currencies have verified 2Y/10Y sovereign yields, policy and 12-month forward-path observations, and a current CFTC positioning percentile. Missing inputs: {macroStrengthBlockers.join(' · ')}. No proxy values are substituted.</p>}
+        <p className="desk-footnote">Spot momentum is calculated from the latest 20 available Frankfurter business-day reference observations, not executable intraday quotes. Macro strength is a provider-sourced relative-value factor score, not a win probability. Crowding extremes are flagged and down-weighted; missing sovereign yield, forward-path or COT evidence is not imputed. Divergence is research context, not an entry signal.</p>
       </article>
 
     </div>
