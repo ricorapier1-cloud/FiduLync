@@ -532,7 +532,7 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
     if (!isRecord(item)) return [];
     const code = typeof item.country === 'string' ? item.country : typeof item.currency === 'string' ? item.currency : '';
     if (!code || typeof item.title !== 'string' || typeof item.date !== 'string') return [];
-    const impact = item.impact === 'High' ? 'High' : null;
+    const impact = item.impact === 'High' ? 'High' : item.impact === 'Medium' ? 'Medium' : null;
     const scheduledAt = new Date(item.date);
     if (!impact || !regionMap[code] || !Number.isFinite(scheduledAt.getTime())) return [];
     return [{
@@ -949,7 +949,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
 
   const providerCalendar = selectedCalendar
     ? filterCurrentCatalysts(selectedCalendar.events)
-      .filter((event) => event.impact === 'High' && ['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'].includes(event.region))
+      .filter((event) => ['High', 'Medium'].includes(event.impact) && ['US', 'EU', 'UK', 'JP', 'CH', 'AU', 'CA', 'NZ'].includes(event.region))
     : [];
 
   if (selectedCalendar) {
