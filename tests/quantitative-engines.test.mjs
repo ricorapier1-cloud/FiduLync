@@ -227,7 +227,7 @@ test('gold refresh route reuses the synchronized macro snapshot and CBOE observa
   assert.match(route, /getMacroSnapshot\(\)/);
   assert.match(route, /buildGoldMacroContext\(snapshot\)/);
 });
-test('external calendar is informational only and execution event risk is delegated to native MT5', () => {
+test('forward economic calendar is cached, multi-provider and pair-specific with fail-closed expiry', () => {
   const macroData = read('../lib/macroData.ts');
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
@@ -237,12 +237,20 @@ test('external calendar is informational only and execution event risk is delega
   const calendarModule = read('../public/mql5/QuantCoreEconomicCalendar.mqh');
   assert.match(macroData, /getFairEconomyCatalysts\(\),/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
-  assert.match(macroContext, /event_risk_status: 'DELEGATED_TO_MT5_EA'/);
-  assert.match(macroContext, /news_lockout: true/);
-  assert.match(signals, /eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR'/);
-  assert.doesNotMatch(signals, /CALENDAR_UNVERIFIED/);
-  assert.match(topPairs, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
-  assert.match(topPairs, /eventRiskLockout: true/);
+  assert.match(macroContext, /getPairCalendarRisk\(snapshot, symbol\)/);
+  assert.match(macroContext, /event_risk_status: calendarVerified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(macroContext, /news_lockout: newsLockoutActive/);
+  assert.match(macroContext, /macroConviction\.thresholdMet/);
+  assert.match(signals, /calendarVerified: calendarRisk\.verified/);
+  assert.match(signals, /eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE'/);
+  assert.match(signals, /getPairCalendarRisk\(snapshot, symbol/);
+  assert.match(topPairs, /eventRiskStatus: calendarRisk\.verified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(topPairs, /eventRiskLockout: calendarRisk\.lockoutActive/);
+  assert.match(macroData, /macro:calendar:faireconomy:v2/);
+  assert.match(macroData, /macro:calendar:finnhub:v1/);
+  assert.match(macroData, /macro:calendar:fmp:v1/);
+  assert.match(macroData, /72 \* 60 \* 60_000/);
+  assert.match(macroData, /payload\.some\(\(item\) => !isRecord\(item\)\)/);
   assert.match(heartbeat, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
   assert.match(heartbeat, /newsLockoutActive: true/);
   assert.match(calendarModule, /CalendarValueHistory/);
@@ -326,7 +334,8 @@ test('intraday signal engine blocks stale quotes, weak macro bias and missing sh
   assert.match(engine, /LIVE_BBO_UNAVAILABLE_OR_STALE/);
   assert.match(engine, /INTRADAY_CANDLES_STALE/);
   assert.match(engine, /VIX_UNAVAILABLE/);
-  assert.doesNotMatch(engine, /CALENDAR_UNVERIFIED|TIER_ONE_EVENT_LOCKOUT|RATE_DECISION_LOCKOUT/);
+  assert.match(engine, /CALENDAR_UNVERIFIED/);
+  assert.match(engine, /TIER_ONE_EVENT_LOCKOUT/);
   assert.match(engine, /SHIELD_BLOCKED/);
   assert.doesNotMatch(desk, /lots >= 0\.01|setSl\(|setTp\(/);
 });
@@ -447,9 +456,9 @@ test('pair ranking only publishes provider-evidenced candidates and never labels
   const board = read('../app/components/PairOpportunityBoard.tsx');
   assert.match(route, /confidence === 'HIGH' \|\| dossier\.confidence === 'MODERATE'/);
   assert.match(route, /Math\.abs\(dossier\.biasScore\) >= 20/);
-  assert.match(route, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
-  assert.match(route, /MT5_EA_EVENT_CHECK_REQUIRED/);
-  assert.match(route, /eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR'/);
+  assert.match(route, /eventRiskStatus: calendarRisk\.verified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(route, /BLOCKED_CALENDAR_UNAVAILABLE/);
+  assert.match(route, /eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE'/);
   assert.match(route, /G8_PAIRS/);
   assert.match(route, /buildGoldMacroContext/);
   assert.match(route, /not a calibrated win probability/);
@@ -594,8 +603,9 @@ test('intraday signal engine enforces macro threshold, trend quality, live sessi
   assert.match(engine, /sessionTimeZone = session === 'LONDON'/);
   assert.match(engine, /SPREAD_BLOWOUT_BLOCK/);
   assert.match(engine, /SPREAD_BASELINE_UNAVAILABLE/);
-  assert.doesNotMatch(engine, /TIER_ONE_EVENT_LOCKOUT|RATE_DECISION_LOCKOUT|CALENDAR_UNVERIFIED/);
-  assert.match(route, /eventRiskStatus: 'DELEGATED_TO_MT5_EA'/);
+  assert.match(engine, /CALENDAR_UNVERIFIED/);
+  assert.match(engine, /TIER_ONE_EVENT_LOCKOUT/);
+  assert.match(route, /isForwardCalendarVerified\(snapshot, now\.getTime\(\)\)/);
   assert.match(engine, /America\/New_York/);
   assert.match(route, /classifyWATSession/);
   assert.match(engine, /INTRADAY_CANDLES_STALE/);
