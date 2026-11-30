@@ -1,7 +1,7 @@
 import type { MacroSnapshot, ProviderStatus } from '@/types/macro';
 import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
-function isFresh(date: string | undefined, cadence: 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'POLICY'): boolean {
+function isFresh(date: string | undefined, cadence: 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'POLICY' | 'ANNUAL'): boolean {
   return isFreshByCadence(date, cadence);
 }
 
@@ -48,7 +48,7 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     && isFresh(eur.policyRateObservationDate, 'POLICY');
   const ecbPolicyRateHealthy = Boolean(eur?.policyRateProvider === 'ECB'
     && eur.policyRateObservationDate && Number.isFinite(eur.policyRate)
-    && isFresh(eur.policyRateObservationDate, 180));
+    && isFresh(eur.policyRateObservationDate, 'POLICY'));
   const ecb = ecbDirect.status === 'HEALTHY' ? ecbDirect
     : ecbPolicyRateHealthy || bisEuroPolicyRateHealthy
       ? { status: 'STANDBY' as const, freshness: 'LATEST PUBLISHED' as const }
@@ -82,7 +82,7 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   const worldBank = bis.status === 'HEALTHY'
     ? { status: 'STANDBY' as const, freshness: 'UNAVAILABLE' as const }
     : feedStatus(worldBankCurrencies.length > 0,
-      worldBankCurrencies.some((item) => isFresh(item.inflationObservationDate, 365)), true);
+      worldBankCurrencies.some((item) => isFresh(item.inflationObservationDate, 'ANNUAL')), true);
   const eiaConfigured = Boolean(process.env.EIA_API_KEY?.trim());
   const treasury = feedStatus(Boolean(snapshot.usTreasury),
     isFresh(snapshot.usTreasury?.observationDate, 'DAILY'), true);
