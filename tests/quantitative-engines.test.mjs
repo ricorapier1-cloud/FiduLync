@@ -42,10 +42,15 @@ test('country profile engine does not publish hardcoded macro baselines', () => 
   assert.match(profiles, /return \[\]/);
   assert.doesNotMatch(profiles, /gdpGrowthYoY: 2\.7|unemploymentRate: 4\.1/);
 });
-test('currency strength uses only provider-sourced policy and inflation data', () => {
-  assert.match(strength, /policyRateSource !== 'provider'/);
-  assert.match(strength, /inflationSource !== 'provider'/);
-  assert.match(strength, /isFreshObservation/);
+test('G8 relative value uses only fresh provider-sourced sovereign yields, policy paths and CFTC positioning', () => {
+  const conviction = read('../lib/macro/macroConviction.ts');
+  assert.match(conviction, /twoYearYieldSource === 'provider'/);
+  assert.match(conviction, /tenYearYieldSource === 'provider'/);
+  assert.match(conviction, /policyRateSource === 'provider'/);
+  assert.match(conviction, /forwardPolicyRateSource === 'provider'/);
+  assert.match(conviction, /snapshot\.cotSource !== 'provider'/);
+  assert.match(conviction, /sampleSize < 52/);
+  assert.match(conviction, /INSUFFICIENT_EVIDENCE/);
 });
 test('dashboard marks cross-asset values unavailable until verified feeds exist', () => {
   assert.ok(dashboard.includes('CBOE daily close'));
@@ -493,8 +498,9 @@ test('Cboe daily VIX closes populate cross-asset risk telemetry without claiming
   assert.ok(adapter.includes('cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv'));
   assert.ok(adapter.includes('CLOSE'));
   assert.ok(macroData.includes('getCboeVixHistory'));
-  assert.ok(crossAsset.includes('snapshot.vix?.freshness'));
-  assert.ok(crossAsset.includes("vixRegime: vixObservation"));
+  assert.ok(crossAsset.includes("snapshot.vix && isObservationFresh(snapshot.vix.observationDate, 'DAILY')"));
+  assert.ok(crossAsset.includes('vixRegime: vixObservation ?'));
+  assert.ok(crossAsset.includes('vix: vixObservation?.value ?? null'));
   assert.ok(dashboard.includes('CBOE VIX'));
   assert.ok(dashboard.includes('Not an intraday volatility quote'));
   assert.ok(goldEngine.includes('getCboeVixHistory'));
@@ -596,7 +602,8 @@ test('intraday signal engine enforces macro threshold, trend quality, live sessi
   assert.match(engine, /SPREAD_BLOWOUT_BLOCK/);
   assert.match(engine, /SPREAD_BASELINE_UNAVAILABLE/);
   assert.match(engine, /TIER_ONE_EVENT_LOCKOUT/);
-  assert.match(engine, /RATE_DECISION_LOCKOUT/);
+  assert.match(engine, /CENTRAL_BANK_RATE_DECISION_LOCKOUT/);
+  assert.match(engine, /CENTRAL_BANK_EVENT_TIME_UNVERIFIED/);
   assert.match(engine, /America\/New_York/);
   assert.match(route, /classifyWATSession/);
   assert.match(engine, /INTRADAY_CANDLES_STALE/);
@@ -607,7 +614,7 @@ test('Sovereign Shield fails closed when VIX evidence is missing or invalid', ()
   assert.match(shield, /!vixAvailable \? 'DATA_UNAVAILABLE'/);
   assert.match(shield, /status === 'DATA_UNAVAILABLE'/);
   assert.match(shield, /!vixAvailable\) reasons\.push\('VIX_UNAVAILABLE'\)/);
-  assert.match(shield, /vix >= 32/);
+  assert.match(shield, /vix >= 28/);
   assert.match(deskTypes, /'DATA_UNAVAILABLE'/);
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const xauContext = read('../app/api/v1/xauusd-context/route.ts');
