@@ -7,7 +7,7 @@ import type { OhlcvBar } from '@/lib/quant/technicalConfluence';
 import { recordAndEvaluateSpreadBaseline } from '@/lib/quant/spreadBaseline';
 import { calculateAtr } from '@/lib/quant/technicalConfluence';
 import { evaluateMarketRiskShield } from '@/lib/quant/sovereignShield';
-import { getPairCalendarRisk } from '@/lib/macro/calendarRisk';
+import { getPairCalendarRisk, isForwardCalendarVerified } from '@/lib/macro/calendarRisk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -162,7 +162,7 @@ export async function GET(request: Request) {
       signals: results,
       newsLockoutActive: results.some((item) => item.blockers.includes('CALENDAR_UNVERIFIED') || item.blockers.includes('TIER_ONE_EVENT_LOCKOUT')),
       news_lockout: results.some((item) => item.blockers.includes('CALENDAR_UNVERIFIED') || item.blockers.includes('TIER_ONE_EVENT_LOCKOUT')),
-      eventRiskStatus: snapshot.calendarSource === 'provider' ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
+      eventRiskStatus: isForwardCalendarVerified(snapshot, now.getTime()) ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
       eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
       executionAuthority: 'RESEARCH_ONLY_NO_EXECUTION_APPROVAL',
     }, { headers: { 'Cache-Control': 'no-store, max-age=0', 'X-Content-Type-Options': 'nosniff' } });
