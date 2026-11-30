@@ -73,7 +73,7 @@ async function generateGeminiBrief(
     tierOneCalendar: calendarVerified ? snapshot.catalysts.filter((item) => item.impact === 'High')
       .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt)).slice(0, 5) : [],
   };
-  if (inputs.rateDifferentials.length < 2 && inputs.csi.length < 2 && inputs.cotExtremes.length === 0 && inputs.tierOneCalendar.length === 0) {
+  if (inputs.rateDifferentials.length < 2 && !inputs.currencyStrength.some((item) => item.normalizedScore !== null) && inputs.cotExtremes.length === 0 && inputs.tierOneCalendar.length === 0) {
     return fallback;
   }
   const url = new URL('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
