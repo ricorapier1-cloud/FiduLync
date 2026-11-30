@@ -36,10 +36,6 @@ export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelem
   };
 }
 
-function inflationFreshnessDays(currencyCode: string): number {
-  return 45;
-}
-
 function isFreshObservation(date: string | undefined, maxAgeDays: number): boolean {
   if (!date) return false;
   const timestamp = Date.parse(date);
@@ -59,7 +55,7 @@ export function classifyMacroRegime(snapshot: MacroSnapshot): MacroRegime {
   const verified = g8.map((code) => snapshot.currencies.find((currency) => currency.code === code))
     .filter((currency) => currency?.policyRateSource === 'provider' && currency.inflationSource === 'provider'
       && isFreshObservation(currency.policyRateObservationDate, 180)
-      && isFreshObservation(currency.inflationObservationDate, inflationFreshnessDays(currency.code)));
+      && isFreshObservation(currency.inflationObservationDate, 45));
   if (verified.length < 4) return 'INSUFFICIENT_EVIDENCE';
 
   const rates = verified.map((currency) => currency!.policyRate);
