@@ -65,7 +65,7 @@ function validForwardPolicy(currency: MacroSnapshot['currencies'][number] | unde
 function validCot(snapshot: MacroSnapshot, code: string) {
   const item = snapshot.cot.find((position) => position.market === COT_MARKET[code]);
   if (!item || snapshot.cotSource !== 'provider' || item.sampleSize === undefined || item.sampleSize < 52
-    || item.percentile === null || !isFreshByCadence(item.reportDate, 'WEEKLY')) return null;
+    || item.percentile === null || item.percentile === undefined || !isFreshByCadence(item.reportDate, 'WEEKLY')) return null;
   return item.percentile;
 }
 
@@ -119,7 +119,7 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
     return source.map((item) => ({
       currency: item.currency,
       normalizedScore: null,
-      status: 'INSUFFICIENT_EVIDENCE',
+      status: 'INSUFFICIENT_EVIDENCE' as const,
       crowding: crowdingState(item.cot),
       blockers: item.blockers,
     }));
@@ -133,12 +133,12 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
   const mean = raw.reduce((sum, item) => sum + item.score, 0) / raw.length;
   const deviation = Math.sqrt(raw.reduce((sum, item) => sum + (item.score - mean) ** 2, 0) / raw.length);
   if (!Number.isFinite(deviation) || deviation <= 1e-9) {
-    return raw.map((item) => ({ currency: item.currency, normalizedScore: 0, status: 'AVAILABLE', crowding: item.crowding, blockers: [] }));
+    return raw.map((item) => ({ currency: item.currency, normalizedScore: 0, status: 'AVAILABLE' as const, crowding: item.crowding, blockers: [] }));
   }
   return raw.map((item) => ({
     currency: item.currency,
     normalizedScore: Math.round(Math.max(-100, Math.min(100, ((item.score - mean) / (2 * deviation)) * 100))),
-    status: 'AVAILABLE',
+    status: 'AVAILABLE' as const,
     crowding: item.crowding,
     blockers: [],
   }));
