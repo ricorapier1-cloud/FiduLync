@@ -6,6 +6,7 @@ import type { MacroSnapshot } from '@/types/macro';
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { getProviderTelemetry } from '@/lib/macro/providerTelemetry';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export type FundamentalSignal = {
   score: number;
