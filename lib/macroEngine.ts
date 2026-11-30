@@ -59,13 +59,6 @@ export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnaps
   };
 }
 
-function isFreshMacroObservation(date: string | undefined, maxAgeDays: number): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
-
 export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): FundamentalSignal | null {
   const normalizedPair = pair.toUpperCase();
   if (!/^[A-Z]{6}$/.test(normalizedPair)) return null;
@@ -77,8 +70,8 @@ export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): Fun
   if (!quote || !base || baseCode === 'XAU') return null;
   const verified = (currency: NonNullable<typeof base>) => currency.policyRateSource === 'provider'
     && currency.inflationSource === 'provider'
-    && isFreshMacroObservation(currency.policyRateObservationDate, 180)
-    && isFreshMacroObservation(currency.inflationObservationDate, currency.code === 'AUD' ? 180 : 120);
+    && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
+    && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY');
   if (!verified(base) || !verified(quote)) return null;
   const baseCotRaw = snapshot.cot.find((position) => position.market === baseCode);
   const quoteCotRaw = snapshot.cot.find((position) => position.market === quoteCode);
@@ -95,8 +88,8 @@ export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): Fun
   const cotPositionDiff = baseCot && quoteCot && baseCot.percentile !== null && quoteCot.percentile !== null
     ? Math.round(baseCot.percentile - quoteCot.percentile) : null;
   const twoYearDiffBps = base.twoYearYieldSource === 'provider' && quote.twoYearYieldSource === 'provider'
-    && isFreshMacroObservation(base.twoYearYieldObservationDate, 60)
-    && isFreshMacroObservation(quote.twoYearYieldObservationDate, 60)
+    && isFreshByCadence(base.twoYearYieldObservationDate, 'DAILY')
+    && isFreshByCadence(quote.twoYearYieldObservationDate, 'DAILY')
     && base.twoYearYield !== undefined && quote.twoYearYield !== undefined
       ? Math.round((base.twoYearYield - quote.twoYearYield) * 100) : null;
   // Cross-asset risk appetite remains unavailable until synchronized market feeds exist.
