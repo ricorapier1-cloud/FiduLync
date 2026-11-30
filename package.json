@@ -7,7 +7,8 @@
     "build": "npm run lint && tsc --noEmit && npm test && next build",
     "start": "next start",
     "lint": "eslint --max-warnings=0",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "pretest": "tsc lib/quantPipeline.ts lib/validationEngine.ts lib/researchObjectives.ts --target ES2022 --module commonjs --outDir .quant-test --skipLibCheck --noEmit false"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",
