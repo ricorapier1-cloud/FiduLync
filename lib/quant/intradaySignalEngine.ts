@@ -224,7 +224,7 @@ export function buildIntradaySignal(input: IntradaySignalInput): IntradaySignal 
     : (sweptHigh || (valueZone && latest!.close < latest!.open));
   const swing = direction === 'BUY' ? Math.min(...bars.slice(-12).map((bar) => bar.low))
     : Math.max(...bars.slice(-12).map((bar) => bar.high));
-  const stopAtrMultiple = finite(input.vix) && input.vix >= 20 ? 1.5 : 1.35;
+  const stopAtrMultiple = finite(input.vix) && input.vix >= 25 ? 1.5 : 1.35;
   const riskDistance = Math.max(atr! * stopAtrMultiple, direction === 'BUY' ? price! - swing : swing - price!);
   if (!Number.isFinite(riskDistance) || riskDistance <= 0) return empty('WAIT_NO_SETUP', 'No valid swing invalidation distance.');
   const stopLoss = direction === 'BUY' ? price! - riskDistance : price! + riskDistance;
