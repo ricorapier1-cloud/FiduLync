@@ -7,7 +7,7 @@ import type { CrossAssetTelemetry, MacroRegime, MacroSnapshot } from '@/types/ma
 export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelemetry {
   const usd = snapshot.currencies.find((currency) => currency.code === 'USD');
   const verifiedTwoYear = usd?.twoYearYieldSource === 'provider'
-    && isFreshObservation(usd.twoYearYieldObservationDate, 14) ? usd.twoYearYield : null;
+    && isFreshObservation(usd.twoYearYieldObservationDate, 3) ? usd.twoYearYield : null;
   const treasury = snapshot.usTreasury?.freshness === 'LATEST PUBLISHED' ? snapshot.usTreasury : undefined;
   const vixObservation = snapshot.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix : undefined;
   const wti = snapshot.energyMarkets?.wti.freshness === 'LATEST PUBLISHED' ? snapshot.energyMarkets.wti.valueUsdPerBarrel : null;
@@ -36,7 +36,7 @@ export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelem
 }
 
 function inflationFreshnessDays(currencyCode: string): number {
-  return currencyCode === 'AUD' ? 180 : 120;
+  return 45;
 }
 
 function isFreshObservation(date: string | undefined, maxAgeDays: number): boolean {
