@@ -4,6 +4,8 @@ import { G8_PAIRS, generatePairDossier } from '@/lib/macro/dossierEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
+import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,13 +33,6 @@ type Candidate = {
   quoteCrowdingPercentile: number | null;
 };
 
-function isFresh(date: string | undefined, maxAgeDays: number): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
-
 function readiness(
   calendarVerified: boolean,
   eventLockout: boolean,
@@ -57,13 +52,8 @@ export async function GET() {
       getStrategyValidationGate(),
       getPointInTimeIntegrity(),
     ]);
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-    const highImpactEvents = calendarVerified ? snapshot.catalysts.filter((event) => event.impact === 'High') : [];
+    const calendarVerified = isForwardCalendarVerified(snapshot);
+    const goldEventRisk = evaluatePairEventRisk(snapshot, 'XAUUSD', Date.now());
     const gold = await buildGoldMacroContext(snapshot).catch((error) => {
       console.warn('Gold opportunity input unavailable; continuing with FX candidates:', error);
       return null;
@@ -82,13 +72,13 @@ export async function GET() {
         const base = snapshot.currencies.find((item) => item.code === dossier.base);
         const quote = snapshot.currencies.find((item) => item.code === dossier.quote);
         const essential = [
-          base?.policyRateSource === 'provider' && isFresh(base.policyRateObservationDate, 180),
-          base?.inflationSource === 'provider' && isFresh(base.inflationObservationDate, dossier.base === 'AUD' ? 180 : 120),
-          quote?.policyRateSource === 'provider' && isFresh(quote.policyRateObservationDate, 180),
-          quote?.inflationSource === 'provider' && isFresh(quote.inflationObservationDate, dossier.quote === 'AUD' ? 180 : 120),
+          base?.policyRateSource === 'provider' && isFreshByCadence(base.policyRateObservationDate, 'POLICY'),
+          base?.inflationSource === 'provider' && isFreshByCadence(base.inflationObservationDate, 'MONTHLY'),
+          quote?.policyRateSource === 'provider' && isFreshByCadence(quote.policyRateObservationDate, 'POLICY'),
+          quote?.inflationSource === 'provider' && isFreshByCadence(quote.inflationObservationDate, 'MONTHLY'),
         ];
         const baseCotPosition = snapshot.cot.find((item) => item.market === dossier.base && item.sampleSize !== undefined
-          && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 14));
+          && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
         const quoteCotPosition = snapshot.cot.find((item) => item.market === dossier.quote && item.sampleSize !== undefined
           && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 14));
         const hasFreshBaseCot = Boolean(baseCotPosition);
@@ -119,10 +109,8 @@ export async function GET() {
         };
       });
 
-    const goldEventLockout = !calendarVerified || highImpactEvents.some((event) =>
-      Math.abs(Date.parse(event.scheduledAt) - Date.now()) <= 30 * 60 * 1000);
-    const nextGoldEvent = highImpactEvents.filter((event) => Date.parse(event.scheduledAt) >= Date.now())
-      .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt))[0];
+    const goldEventLockout = goldEventRisk.lockoutActive;
+    const nextGoldEvent = goldEventRisk.nextCatalyst;
     const goldCandidate: Omit<Candidate, 'rank'> | null = gold && gold.overallState === 'AVAILABLE'
       && gold.goldBiasScore !== null && Math.abs(gold.goldBiasScore) >= 20
       && (gold.directionalVerdict === 'BULLISH' || gold.directionalVerdict === 'BEARISH')
