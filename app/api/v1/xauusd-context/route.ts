@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { evaluateSovereignShield } from '@/lib/quant/sovereignShield';
+import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 
 export const runtime = 'nodejs';
@@ -58,13 +60,9 @@ export async function GET(request: Request): Promise<NextResponse> {
   try {
     const [snapshot, validationGate] = await Promise.all([getMacroSnapshot(), getStrategyValidationGate()]);
     const context = await buildGoldMacroContext(snapshot);
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-    const highImpactEvents = (calendarVerified ? snapshot.catalysts : []).filter((event) => event.impact === 'High')
+    const pairEventRisk = evaluatePairEventRisk(snapshot, 'XAUUSD', Date.now());
+    const calendarVerified = pairEventRisk.calendarVerified;
+    const highImpactEvents = pairEventRisk.relevantEvents
       .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
       .filter((item) => Number.isFinite(item.minutes));
     const nearestEvent = [...highImpactEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
@@ -79,17 +77,19 @@ export async function GET(request: Request): Promise<NextResponse> {
       isCentralBankRateDecision: rateDecision,
       cotPercentiles: snapshot.cot
         .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
-          && position.percentile !== null && isFreshCotReport(position.reportDate))
+          && position.percentile !== null && isFreshByCadence(position.reportDate, 'WEEKLY'))
         .map((position) => ({ symbol: position.market, percentile: position.percentile as number })),
       governance: { tradesToday: null, lossesToday: null, rollingSevenDayDrawdownPct: null, ledgerVerified: false },
     });
-    const newsLockoutActive = !calendarVerified || Boolean(eventMinutesAway !== null && Math.abs(eventMinutesAway) <= 30);
+    const newsLockoutActive = pairEventRisk.lockoutActive;
     const status = context.overallState === 'AVAILABLE' ? 200 : 503;
     return NextResponse.json({
       ...context,
       calendarVerified,
       calendarRetrievedAtUtc: calendarVerified ? snapshot.calendarRetrievedAtUtc : null,
       calendarCoverageEndUtc: calendarVerified ? snapshot.calendarCoverageEndUtc : null,
+      calendarCoverageCurrencies: calendarVerified ? snapshot.calendarCoverageCurrencies ?? [] : [],
+      calendarLatencyMs: calendarVerified ? snapshot.calendarLatencyMs ?? null : null,
       newsLockoutActive,
       strategyValidationStatus: validationGate.status,
       strategyValidationBlockers: validationGate.blockers,
