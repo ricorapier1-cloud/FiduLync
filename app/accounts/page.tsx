@@ -70,7 +70,7 @@ type MT5Status = {
   spreadSymbol: string | null;
   dailyTradeCount: number | null;
   dailyLossCount: number | null;
-  dailyTradeLimit: number;
+  dailyLossLimit: number;
   dataFreshness: string;
 };
 
@@ -155,7 +155,7 @@ export default function AccountsPage() {
       });
       const statusData = await statusResponse.json() as MT5Status & { error?: string };
       if (!statusResponse.ok) {
-        setMt5Status({ ...statusData, tokenAuthStatus: statusData.tokenAuthStatus === 'READ_TOKEN_NOT_CONFIGURED' ? 'READ_TOKEN_NOT_CONFIGURED' : 'INVALID TOKEN' });
+        setMt5Status({ ...statusData, tokenAuthStatus: statusResponse.status === 401 ? 'INVALID TOKEN' : statusData.tokenAuthStatus });
         throw new Error(statusData.error ?? 'MT5 account-read token verification failed.');
       }
       setMt5Status(statusData);
@@ -177,6 +177,7 @@ export default function AccountsPage() {
         : data.accounts?.length ? '' : 'Token verified, but no MT5 account snapshot has been received yet.');
       return true;
     } catch (error) {
+      if (typeof window !== 'undefined') window.sessionStorage.removeItem('macrolinc-account-read-token');
       setStatus('ERROR');
       setMessage(error instanceof Error ? error.message : 'Could not retrieve private account data.');
       return false;
