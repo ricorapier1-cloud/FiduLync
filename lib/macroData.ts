@@ -953,7 +953,8 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     fmpResult.status === 'fulfilled' && fmpResult.value
       ? { provider: 'FMP' as const, ...fmpResult.value }
       : null,
-  ].filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null);
+  ].filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
+    .sort((left, right) => Date.parse(right.retrievedAtUtc) - Date.parse(left.retrievedAtUtc));
 
   const selectedCalendar = calendarCandidates.find((candidate) => {
     const retrievedAt = Date.parse(candidate.retrievedAtUtc);
