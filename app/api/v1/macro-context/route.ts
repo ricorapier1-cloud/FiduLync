@@ -233,7 +233,7 @@ export async function GET(request: Request) {
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
     const payload: MacroContextPayload = {
-      schema_version: '1.0.0',
+      schema_version: '1.1.0',
       generated_at_utc: new Date().toISOString(),
       timezone: 'Africa/Lagos',
       allowedToTrade: effectiveAllowed,
