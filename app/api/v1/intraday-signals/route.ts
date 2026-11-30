@@ -7,6 +7,7 @@ import type { OhlcvBar } from '@/lib/quant/technicalConfluence';
 import { recordAndEvaluateSpreadBaseline } from '@/lib/quant/spreadBaseline';
 import { calculateAtr } from '@/lib/quant/technicalConfluence';
 import { evaluateMarketRiskShield } from '@/lib/quant/sovereignShield';
+import { getPairCalendarRisk } from '@/lib/macro/calendarRisk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,7 @@ function freshCot(snapshot: Awaited<ReturnType<typeof getMacroSnapshot>>, curren
   if (!item?.reportDate || item.sampleSize === undefined || item.sampleSize < 52 || item.percentile === null) return null;
   const reportTimestamp = Date.parse(item.reportDate);
   const ageMs = Date.now() - reportTimestamp;
-  if (!Number.isFinite(reportTimestamp) || ageMs < -5 * 60_000 || ageMs > 14 * 86_400_000) return null;
+  if (!Number.isFinite(reportTimestamp) || ageMs < -5 * 60_000 || ageMs > 10 * 86_400_000) return null;
   return typeof item.percentile === 'number' && Number.isFinite(item.percentile)
     && item.percentile >= 0 && item.percentile <= 100 ? item.percentile : null;
 }
@@ -42,9 +43,6 @@ export async function GET(request: Request) {
     const gold = await buildGoldMacroContext(snapshot);
     const now = new Date();
     const session = classifyWATSession(now);
-    // MacroLync does not own execution-time event risk. MT5 EAs must use the native terminal calendar.
-    const eventMinutesAway: number | null = null;
-    const rateDecision = false;
     const satellite = G8_PAIRS.filter((symbol) => symbol !== 'EURUSD' && symbol !== 'USDJPY' && symbol !== 'GBPUSD' && symbol !== 'XAUUSD')
       .map((symbol) => {
         const dossier = generatePairDossier(snapshot, symbol);
@@ -87,6 +85,7 @@ export async function GET(request: Request) {
         : null;
       const intradayRangeAtrMultiple = dailyAtr !== null && recentRange !== null && dailyAtr > 0
         ? recentRange / dailyAtr : null;
+      const calendarRisk = getPairCalendarRisk(snapshot, symbol, now.getTime());
       const cotPercentiles = isGold
         ? [{ symbol: 'GOLD', percentile: freshCot(snapshot, 'XAU') }]
         : [
@@ -98,8 +97,9 @@ export async function GET(request: Request) {
         vix,
         intradayRangeAtrMultiple,
         spreadMultipleOfSessionBaseline: baseline.multiple,
-        eventMinutesAway,
-        isCentralBankRateDecision: rateDecision,
+        eventMinutesAway: calendarRisk.minutesAway,
+        eventLockoutWindowMinutes: calendarRisk.lockoutWindowMinutes,
+        isCentralBankRateDecision: false,
         cotPercentiles,
       });
       const signal = buildIntradaySignal({
@@ -109,8 +109,10 @@ export async function GET(request: Request) {
         quoteMid: quote?.freshness === 'LIVE' ? quote.mid : null,
         quoteTimestampUtc: quote?.freshness === 'LIVE' ? quote.quoteTimeUtc : null,
         vix,
-        eventMinutesAway,
-        rateDecision,
+        eventMinutesAway: calendarRisk.minutesAway,
+        eventLockoutWindowMinutes: calendarRisk.lockoutWindowMinutes,
+        calendarVerified: calendarRisk.verified,
+        rateDecision: false,
         spreadMultipleOfBaseline: baseline.multiple,
         candleSource: candles?.source ?? 'UNAVAILABLE',
         candleSourceVerified: candles?.executionGrade === true,
@@ -158,10 +160,10 @@ export async function GET(request: Request) {
       },
       satelliteSymbol: satellite,
       signals: results,
-      newsLockoutActive: true,
-      news_lockout: true,
-      eventRiskStatus: 'DELEGATED_TO_MT5_EA',
-      eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
+      newsLockoutActive: results.some((item) => item.blockers.includes('CALENDAR_UNVERIFIED') || item.blockers.includes('TIER_ONE_EVENT_LOCKOUT')),
+      news_lockout: results.some((item) => item.blockers.includes('CALENDAR_UNVERIFIED') || item.blockers.includes('TIER_ONE_EVENT_LOCKOUT')),
+      eventRiskStatus: snapshot.calendarSource === 'provider' ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
+      eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
       executionAuthority: 'RESEARCH_ONLY_NO_EXECUTION_APPROVAL',
     }, { headers: { 'Cache-Control': 'no-store, max-age=0', 'X-Content-Type-Options': 'nosniff' } });
   } catch (error) {
