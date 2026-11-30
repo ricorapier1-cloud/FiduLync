@@ -544,9 +544,8 @@ test('public FairEconomy calendar health requires recent retrieval and verified 
   assert.match(macroData, /getFairEconomyCatalysts\(\)/);
   assert.match(macroData, /calendarRetrievedAtUtc/);
   assert.match(macroData, /calendarCoverageEndUtc/);
-  assert.match(telemetry, /calendarRetrievedAtMs/);
-  assert.match(telemetry, /calendarCoverageEndMs/);
-  assert.match(telemetry, /calendarActive = snapshot\.calendarSource === 'provider'/);
+  assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
+  assert.match(telemetry, /calendarActive = isForwardCalendarVerified\(snapshot\)/);
   assert.match(telemetry, /lastSuccessfulSyncUtc: calendarActive \? snapshot\.calendarRetrievedAtUtc/);
 });
 test('manual journal and calculator workflows are retired while the macro currency matrix remains', () => {
@@ -777,8 +776,7 @@ test('Gold real-yield driver prefers the same canonical Treasury snapshot vintag
   assert.match(gold, /const treasuryHistory = snapshotTreasury\?\.history\?\.length/);
   assert.match(gold, /const treasuryRetrievedAtUtc = snapshotTreasury\?\.retrievedAtUtc/);
   assert.match(telemetry, /snapshot\.usTreasury\?\.retrievedAtUtc/);
-  assert.match(telemetry, /calendarRetrievedAtMs/);
-  assert.match(telemetry, /calendarCoverageEndMs/);
+  assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
 });
 test('XAUUSD Fundamental Pair Dossier routes to the dedicated Gold liquidity and real-yield engine', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
