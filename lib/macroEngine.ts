@@ -81,19 +81,11 @@ export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnaps
     const cotAllowed = snapshot.cotSource === 'provider'
       && (snapshot.cotProvider === 'cftc'
         || (snapshot.cotProvider === 'custom' && process.env.COT_DATA_PROVIDER_PERSONAL_USE_ENABLED === 'true'));
-    const calendarAllowed = snapshot.calendarSource === 'provider'
-      && isObservationFresh(snapshot.calendarRetrievedAt, 60 * 60_000) && (
-      (snapshot.calendarProvider === 'fair-economy' && process.env.FAIRECONOMY_PERSONAL_PLAN_ACTIVE === 'true')
-      || (snapshot.calendarProvider === 'finnhub' && process.env.FINNHUB_PERSONAL_PLAN_ACTIVE === 'true')
-      || (snapshot.calendarProvider === 'fmp' && process.env.FMP_PERSONAL_PLAN_ACTIVE === 'true')
-      || (snapshot.calendarProvider === 'macro-provider' && process.env.MACRO_DATA_PROVIDER_PERSONAL_USE_ENABLED === 'true')
-    );
-
     const cot = cotAllowed
       ? snapshot.cot.filter((position) => observationFresh(position.asOf, 21)
         && typeof position.sampleSize === 'number' && Number.isSafeInteger(position.sampleSize) && position.sampleSize >= 52)
       : [];
-    const catalysts = calendarAllowed ? snapshot.catalysts : [];
+    const catalysts: MacroSnapshot['catalysts'] = [];
     const fredMacroAllowed = Boolean(process.env.FRED_API_KEY?.trim());
     const officialStatisticsFresh = observationFresh(snapshot.usIndicators?.retrievedAt, 1);
     const fredRetrievalFresh = observationFresh(snapshot.usIndicators?.fredRetrievedAt, 1);
@@ -160,8 +152,6 @@ export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnaps
       cotProvider: cot.length > 0 ? snapshot.cotProvider : undefined,
       catalysts,
       usIndicators,
-      calendarSource: calendarAllowed ? 'provider' : 'reference',
-      calendarProvider: calendarAllowed ? snapshot.calendarProvider : undefined,
     };
   } catch (error) {
     console.warn('Macro providers and cached snapshots are unavailable; no macro observations will be substituted.', error);
