@@ -46,6 +46,7 @@ test('macro conviction remains evidence-gated and applies yield, policy path, CO
   assert.match(engine, /12 \* 60/);
   assert.match(engine, /16 \* 60 \+ 30/);
   assert.match(route, /macroConviction\.macroConvictionScore >= 65/);
+  assert.match(route, /macroConviction\.regimeAlignment === 'ALIGNED'/);
   assert.match(route, /macroConviction\.liquidityWindowActive/);
   assert.match(route, /regimeAlignment: macroConviction\.regimeAlignment/);
 });
