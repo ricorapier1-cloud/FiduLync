@@ -7,6 +7,7 @@ import { getMacroSnapshot } from '@/lib/macroEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
+import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -133,17 +134,20 @@ export async function POST(request: Request) {
   ]);
   const goldContext = await buildGoldMacroContext(snapshot);
   const vix = goldContext.drivers.VIXCLS.state === 'HEALTHY' ? goldContext.drivers.VIXCLS.value : null;
-  const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-  const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-  const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-    && Number.isFinite(calendarRetrievedAtMs)
-    && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-    && Date.now() - calendarRetrievedAtMs >= -30_000
-    && Number.isFinite(calendarCoverageEndMs)
-    && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-  const highImpactWindow = calendarVerified && snapshot.catalysts.some((event) => event.impact === 'High'
-    && Math.abs(Date.parse(event.scheduledAt) - Date.now()) <= 30 * 60_000);
-  const newsLockoutActive = !calendarVerified || highImpactWindow;
+  const calendarVerified = isForwardCalendarVerified(snapshot);
+  const eurUsdEventRisk = evaluatePairEventRisk(snapshot, 'EURUSD', Date.now());
+  const usdJpyEventRisk = evaluatePairEventRisk(snapshot, 'USDJPY', Date.now());
+  const newsLockoutActive = !calendarVerified || eurUsdEventRisk.lockoutActive || usdJpyEventRisk.lockoutActive;
+  const relevantPairEvents = [...eurUsdEventRisk.relevantEvents, ...usdJpyEventRisk.relevantEvents]
+    .filter((event, index, all) => all.findIndex((item) => item.id === event.id) === index)
+    .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
+    .filter((item) => Number.isFinite(item.minutes));
+  const nearestRateDecision = relevantPairEvents
+    .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate|FOMC/i.test(item.event.title))
+    .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
+  const nearestEvent = [...relevantPairEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
+  const rateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
+  const eventMinutesAway = rateDecision ? nearestRateDecision!.minutes : nearestEvent?.minutes ?? null;
 
   const sovereignShield = evaluateSovereignShield({
     vix,
