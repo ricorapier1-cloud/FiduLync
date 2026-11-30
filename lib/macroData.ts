@@ -13,6 +13,7 @@ import { getCachedData } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import { getCboeVixHistory } from '@/lib/cboeVix';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const EMPTY_SNAPSHOT: MacroSnapshot = {
   asOf: '',
@@ -1280,8 +1281,8 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
       const currency = snapshot.currencies.find((item) => item.code === code);
       return currency?.policyRateSource === 'provider'
         && currency.inflationSource === 'provider'
-        && isFreshProviderObservation(currency.policyRateObservationDate, 180)
-        && isFreshProviderObservation(currency.inflationObservationDate, currency.code === 'AUD' ? 180 : 120);
+        && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
+        && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY');
     });
     // A live calendar, COT report or reference FX rate cannot make a partial
     // macro snapshot look fully provider-verified.
