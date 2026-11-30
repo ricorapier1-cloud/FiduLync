@@ -161,10 +161,9 @@ test('market quote aggregation never substitutes daily reference rates or mixes 
   assert.match(marketFeeds, /now - quoteTime > 30_000/);
 });
 
-test('calendar feed freshness is mandatory for event-risk clearance', () => {
-  assert.match(macroEngine, /calendarRetrievedAt/);
-  assert.match(macroEngine, /isObservationFresh\(snapshot\.calendarRetrievedAt, 60 \* 60_000\)/);
-  assert.doesNotMatch(macroData, /getCachedData\('macro:fair-economy-calendar'/);
-  assert.match(macroData, /snapshot\.calendarRetrievedAt = new Date\(\)\.toISOString\(\)/);
+test('calendar and event-risk data are excluded from MacroLync and delegated to EAs', () => {
+  assert.doesNotMatch(macroEngine, /calendarAllowed|calendarProvider|calendarRetrievedAt/);
+  assert.doesNotMatch(dashboard, /economic calendar|Upcoming economic events|calendar provenance/i);
   assert.doesNotMatch(macroContextApi, /event_risk|high_impact_lockout|calendar_status|upcoming_high_impact_events/);
+  assert.doesNotMatch(macroContextBridge, /high_impact_lockout|calendar_status/);
 });
