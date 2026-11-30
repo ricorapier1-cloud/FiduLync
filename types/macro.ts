@@ -38,6 +38,12 @@ export type MacroCurrency = {
   cpi?: number;
   twoYearYield?: number;
   twoYearYieldSource?: 'provider' | 'reference';
+  tenYearYield?: number;
+  tenYearYieldSource?: 'provider' | 'reference';
+  tenYearYieldObservationDate?: string;
+  forwardPolicyRate?: number;
+  forwardPolicyRateSource?: 'provider' | 'reference';
+  forwardPolicyRateObservationDate?: string;
   twoYearYieldProvider?: string;
   policyRateSource?: 'provider' | 'reference';
   inflationSource?: 'provider' | 'reference';
@@ -49,6 +55,8 @@ export type MacroCurrency = {
   unemploymentProvider?: string;
   wageGrowthProvider?: string;
   twoYearYieldObservationDate?: string;
+  tenYearYieldProvider?: string;
+  forwardPolicyRateProvider?: string;
   stance: string;
   gdpGrowthYoY?: number;
   gdpObservationDate?: string;
