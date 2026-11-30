@@ -1,4 +1,5 @@
 import type { IntradaySignal } from '@/lib/quant/intradaySignalEngine';
+import type { CurrencyRelativeValue, RegimeAlignment } from '@/lib/macro/macroConviction';
 export type DeskQuoteContext = {
   symbol: string;
   mid: number | null;
@@ -40,6 +41,13 @@ export type MacroContextPayload = {
   biasScore: number | null;
   directionalVerdict: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
   newsLockoutActive: boolean;
+  macroConvictionScore: number | null;
+  regimeAlignment: RegimeAlignment;
+  vixRiskMultiplier: 0 | 0.5 | 1 | null;
+  liquidityWindow: 'LONDON' | 'NEW_YORK' | 'OFF_SESSION';
+  liquidityWindowActive: boolean;
+  macroConvictionBlockers: string[];
+  currencyStrength: CurrencyRelativeValue[];
   activeSession: 'LONDON' | 'NY' | 'CLOSED';
   macroRiskRegime: string;
   symbols: Record<string, MacroSymbolBias>;
@@ -112,7 +120,7 @@ export type MacroContextPayload = {
     authority: 'MT5_ACCOUNT_SIDE_ENFORCEMENT_REQUIRED';
   };
   calendar_verified: boolean;
-  event_risk_status: 'PROVIDER_CALENDAR' | 'UNVERIFIED_CALENDAR';
+  event_risk_status: 'PROVIDER_CALENDAR' | 'PAIR_EVENT_LOCKOUT' | 'UNVERIFIED_CALENDAR';
   news_lockout: boolean;
   next_catalyst: {
     title: string;
@@ -129,6 +137,8 @@ export type MacroContextPayload = {
     calendar_provider?: string | null;
     calendar_retrieved_at_utc?: string | null;
     calendar_coverage_end_utc?: string | null;
+    calendar_coverage_currencies?: string[];
+    calendar_source_latency_ms?: number | null;
     cot_source: 'unavailable' | 'provider';
   };
   disclaimer: string;
