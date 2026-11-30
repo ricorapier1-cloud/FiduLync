@@ -4,6 +4,7 @@ import { G8_PAIRS, generatePairDossier } from '@/lib/macro/dossierEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
+import { getPairCalendarRisk } from '@/lib/macro/calendarRisk';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,8 +26,8 @@ type Candidate = {
   nextCatalyst: { title: string; scheduledAt: string; impact: 'High' | 'Medium' } | null;
   eventRiskLockout: boolean;
   eventRiskVerified: boolean;
-  eventRiskStatus: 'DELEGATED_TO_MT5_EA';
-  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'MT5_EA_EVENT_CHECK_REQUIRED';
+  eventRiskStatus: 'PROVIDER_CALENDAR' | 'UNVERIFIED_CALENDAR';
+  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT' | 'AWAIT_TECHNICAL_CONFIRMATION';
   uncrowded: boolean;
   baseCrowdingPercentile: number | null;
   quoteCrowdingPercentile: number | null;
@@ -39,12 +40,11 @@ function isFresh(date: string | undefined, maxAgeDays: number): boolean {
   return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
 }
 
-function readiness(
-  strategyValidated: boolean,
-  pointInTimeVerified: boolean,
-): Candidate['tradeReadiness'] {
+function readiness(strategyValidated: boolean, pointInTimeVerified: boolean, calendarVerified: boolean, eventLockout: boolean): Candidate['tradeReadiness'] {
   if (!strategyValidated || !pointInTimeVerified) return 'RESEARCH_ONLY_NOT_VALIDATED';
-  return 'MT5_EA_EVENT_CHECK_REQUIRED';
+  if (!calendarVerified) return 'BLOCKED_CALENDAR_UNAVAILABLE';
+  if (eventLockout) return 'BLOCKED_EVENT_LOCKOUT';
+  return 'AWAIT_TECHNICAL_CONFIRMATION';
 }
 
 export async function GET() {
@@ -54,8 +54,7 @@ export async function GET() {
       getStrategyValidationGate(),
       getPointInTimeIntegrity(),
     ]);
-    // Event-risk authority is delegated to the connected MT5 EA's native economic calendar.
-    // MacroLync deliberately does not infer a clear event window from an optional web feed.
+    // MacroLync verifies the forward calendar; the EA independently enforces terminal-native event protection.
     const gold = await buildGoldMacroContext(snapshot).catch((error) => {
       console.warn('Gold opportunity input unavailable; continuing with FX candidates:', error);
       return null;
@@ -75,12 +74,12 @@ export async function GET() {
         const quote = snapshot.currencies.find((item) => item.code === dossier.quote);
         const essential = [
           base?.policyRateSource === 'provider' && isFresh(base.policyRateObservationDate, 180),
-          base?.inflationSource === 'provider' && isFresh(base.inflationObservationDate, dossier.base === 'AUD' ? 180 : 120),
+          base?.inflationSource === 'provider' && isFresh(base.inflationObservationDate, 45),
           quote?.policyRateSource === 'provider' && isFresh(quote.policyRateObservationDate, 180),
-          quote?.inflationSource === 'provider' && isFresh(quote.inflationObservationDate, dossier.quote === 'AUD' ? 180 : 120),
+          quote?.inflationSource === 'provider' && isFresh(quote.inflationObservationDate, 45),
         ];
         const baseCotPosition = snapshot.cot.find((item) => item.market === dossier.base && item.sampleSize !== undefined
-          && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 14));
+          && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 10));
         const quoteCotPosition = snapshot.cot.find((item) => item.market === dossier.quote && item.sampleSize !== undefined
           && item.sampleSize >= 52 && item.percentile !== null && isFresh(item.reportDate, 14));
         const hasFreshBaseCot = Boolean(baseCotPosition);
@@ -91,6 +90,7 @@ export async function GET() {
           && baseCrowdingPercentile > 10 && baseCrowdingPercentile < 90
           && quoteCrowdingPercentile > 10 && quoteCrowdingPercentile < 90;
         const optional = [dossier.twoYearYieldDiffBps !== null, hasFreshBaseCot && hasFreshQuoteCot];
+        const calendarRisk = getPairCalendarRisk(snapshot, dossier.symbol);
         return {
           symbol: dossier.symbol,
           uncrowded,
@@ -104,11 +104,11 @@ export async function GET() {
           regime: dossier.macroRegime,
           supportingEvidence: dossier.supportingEvidence.filter((item) => !item.startsWith('No verified')).slice(0, 3),
           contradictingEvidence: dossier.contradictingEvidence.filter((item) => !item.startsWith('No verified')).slice(0, 2),
-          nextCatalyst: dossier.nextCatalyst,
-          eventRiskLockout: true,
-          eventRiskVerified: false,
-          eventRiskStatus: 'DELEGATED_TO_MT5_EA',
-          tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
+          nextCatalyst: calendarRisk.nextCatalyst ? { title: calendarRisk.nextCatalyst.title, scheduledAt: calendarRisk.nextCatalyst.scheduledAt, impact: calendarRisk.nextCatalyst.impact } : null,
+          eventRiskLockout: calendarRisk.lockoutActive,
+          eventRiskVerified: calendarRisk.verified,
+          eventRiskStatus: calendarRisk.verified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
+          tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED', calendarRisk.verified, calendarRisk.lockoutActive),
         };
       });
 
@@ -128,11 +128,11 @@ export async function GET() {
         regime: gold.liquidityRegime,
         supportingEvidence: gold.supportingEvidence.slice(0, 3),
         contradictingEvidence: gold.contradictingEvidence.slice(0, 2),
-        nextCatalyst: null,
-        eventRiskLockout: true,
-        eventRiskVerified: false,
-        eventRiskStatus: 'DELEGATED_TO_MT5_EA',
-        tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
+        nextCatalyst: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst ? { title: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst!.title, scheduledAt: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst!.scheduledAt, impact: getPairCalendarRisk(snapshot, 'XAUUSD').nextCatalyst!.impact } : null,
+        eventRiskLockout: getPairCalendarRisk(snapshot, 'XAUUSD').lockoutActive,
+        eventRiskVerified: getPairCalendarRisk(snapshot, 'XAUUSD').verified,
+        eventRiskStatus: getPairCalendarRisk(snapshot, 'XAUUSD').verified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
+        tradeReadiness: readiness(validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED', getPairCalendarRisk(snapshot, 'XAUUSD').verified, getPairCalendarRisk(snapshot, 'XAUUSD').lockoutActive),
       } : null;
 
     // Reserve one slot for independently evidenced XAU/USD whenever its
@@ -160,8 +160,8 @@ export async function GET() {
       status: candidates.length ? 'CANDIDATES_AVAILABLE' : 'NO_QUALIFIED_CANDIDATES',
       candidates,
       methodology: 'Screens the configured primary FX watchlist (EUR/USD, GBP/USD and USD/JPY) and the independent XAU/USD macro engine. Satellite FX crosses are excluded from the primary desk shortlist. FX candidates require fresh provider policy and inflation evidence; COT and yield inputs increase evidence coverage. Gold uses official Treasury history, CBOE VIX, CFTC positioning and optional approved FRED credit-spread evidence. Scores rank relative macro evidence; they are not a calibrated win probability.',
-      eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
-      disclaimer: 'Research shortlist only. Event risk is not verified by MacroLync; the connected MT5 EA must independently verify its native economic calendar and enforce blackout windows before any trade. Broker quotes, technical structure, spread, session and account risk also remain EA responsibilities.',
+      eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
+      disclaimer: 'Research shortlist only. MacroLync requires a verified 72-hour forward calendar and applies pair-specific high-impact blackout windows. The connected MT5 EA must independently verify its terminal-native calendar before entries. Broker quotes, technical structure, spread, session and account risk remain EA responsibilities.',
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   } catch (error) {
     console.error('Macro opportunity ranking failed:', error);
