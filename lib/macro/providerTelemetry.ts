@@ -35,8 +35,9 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   // The public FairEconomy adapter requires no API key; health depends on
   // observed retrieval freshness and verified forward coverage below.
   const calendarConfigured = true;
-  const bls = feedStatus(usd?.unemploymentProvider === 'BLS' && usd.wageGrowthProvider === 'BLS',
-    isFresh(usd?.unemploymentObservationDate, 'MONTHLY') && isFresh(usd?.wageGrowthObservationDate, 'MONTHLY'), true);
+  const bls = feedStatus(usd?.unemploymentProvider === 'BLS' && usd.wageGrowthProvider === 'BLS' && usd.inflationProvider === 'BLS',
+    isFresh(usd?.unemploymentObservationDate, 'MONTHLY') && isFresh(usd?.wageGrowthObservationDate, 'MONTHLY')
+      && isFresh(usd?.inflationObservationDate, 'MONTHLY'), true);
   const bea = feedStatus(usd?.gdpProvider === 'BEA' && Boolean(usd.gdpObservationDate), isFresh(usd?.gdpObservationDate, 'QUARTERLY'), Boolean(process.env.BEA_API_KEY?.trim()));
 
   const fred = !fredStorageAllowed && fredKeyPresent
