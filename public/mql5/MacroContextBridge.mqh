@@ -15,7 +15,6 @@ struct FiduLyncMacroContext
    bool policy_differential_available;
    double real_rate_proxy_differential_bps;
    bool real_rate_proxy_available;
-   bool high_impact_lockout;
    string generated_at_utc;
 };
 
@@ -116,7 +115,6 @@ bool FiduLyncGetMacroContext(
    context.policy_differential_available = false;
    context.real_rate_proxy_differential_bps = 0.0;
    context.real_rate_proxy_available = false;
-   context.high_impact_lockout = true;
    context.generated_at_utc = "";
 
    string root = FMC_BaseUrl(base_url);
@@ -153,8 +151,6 @@ bool FiduLyncGetMacroContext(
    string score = FMC_JsonScalar(payload, "fundamental_score");
    string policy = FMC_JsonScalar(payload, "policy_rate_differential_bps");
    string real_rate = FMC_JsonScalar(payload, "policy_real_rate_proxy_differential_bps");
-   string lockout = FMC_JsonScalar(payload, "high_impact_lockout");
-   string calendar = FMC_JsonString(payload, "calendar_status");
    string generated = FMC_JsonString(payload, "generated_at_utc");
 
    if((data_status != "PROVIDER" && data_status != "PARTIAL")
@@ -182,10 +178,6 @@ bool FiduLyncGetMacroContext(
       context.real_rate_proxy_differential_bps = StringToDouble(real_rate);
       context.real_rate_proxy_available = true;
    }
-
-   // A non-provider calendar is treated conservatively as a local lockout.
-   context.high_impact_lockout = (lockout != "false" || calendar != "PROVIDER"
-      || bias == "INSUFFICIENT_EVIDENCE");
    return true;
 }
 
