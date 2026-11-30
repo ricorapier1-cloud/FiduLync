@@ -111,6 +111,14 @@ function isCurrency(value: unknown): value is MacroCurrency {
     && (value.inflationObservationDate === undefined || typeof value.inflationObservationDate === 'string')
     && (value.inflationProvider === undefined || typeof value.inflationProvider === 'string')
     && (value.twoYearYieldObservationDate === undefined || typeof value.twoYearYieldObservationDate === 'string')
+    && (value.tenYearYield === undefined || isFiniteNumber(value.tenYearYield))
+    && (value.tenYearYieldSource === undefined || value.tenYearYieldSource === 'provider' || value.tenYearYieldSource === 'reference')
+    && (value.tenYearYieldProvider === undefined || typeof value.tenYearYieldProvider === 'string')
+    && (value.tenYearYieldObservationDate === undefined || typeof value.tenYearYieldObservationDate === 'string')
+    && (value.forwardPolicyRate12m === undefined || isFiniteNumber(value.forwardPolicyRate12m))
+    && (value.forwardPolicyRateSource === undefined || value.forwardPolicyRateSource === 'provider' || value.forwardPolicyRateSource === 'reference')
+    && (value.forwardPolicyRateProvider === undefined || typeof value.forwardPolicyRateProvider === 'string')
+    && (value.forwardPolicyRateObservationDate === undefined || typeof value.forwardPolicyRateObservationDate === 'string')
     && (value.gdpObservationDate === undefined || typeof value.gdpObservationDate === 'string')
     && (value.unemploymentObservationDate === undefined || typeof value.unemploymentObservationDate === 'string')
     && (value.wageGrowthObservationDate === undefined || typeof value.wageGrowthObservationDate === 'string')
@@ -876,7 +884,21 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   let hasAnyProviderData = false;
   if (eiaResult.status === 'fulfilled' && eiaResult.value) { snapshot.energyMarkets = eiaResult.value; hasAnyProviderData = true; }
   else if (eiaResult.status === 'rejected') console.warn('EIA crude oil spot observations are unavailable:', eiaResult.reason);
-  if (treasuryResult.status === 'fulfilled') { snapshot.usTreasury = treasuryResult.value; hasAnyProviderData = true; }
+  if (treasuryResult.status === 'fulfilled') {
+    snapshot.usTreasury = treasuryResult.value;
+    const usd = snapshot.currencies.find((currency) => currency.code === 'USD');
+    if (usd) {
+      usd.twoYearYield = treasuryResult.value.nominal2YPct;
+      usd.twoYearYieldSource = 'provider';
+      usd.twoYearYieldProvider = 'US TREASURY';
+      usd.twoYearYieldObservationDate = treasuryResult.value.observationDate;
+      usd.tenYearYield = treasuryResult.value.nominal10YPct;
+      usd.tenYearYieldSource = 'provider';
+      usd.tenYearYieldProvider = 'US TREASURY';
+      usd.tenYearYieldObservationDate = treasuryResult.value.observationDate;
+    }
+    hasAnyProviderData = true;
+  }
   else if (treasuryResult.status === 'rejected') console.warn('Official U.S. Treasury yield observations are unavailable:', treasuryResult.reason);
   if (vixResult.status === 'fulfilled') { snapshot.vix = vixResult.value; hasAnyProviderData = true; }
   else if (vixResult.status === 'rejected') console.warn('Official Cboe daily VIX observations are unavailable:', vixResult.reason);
@@ -926,7 +948,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
         hasMacroData = true;
         hasAnyProviderData = true;
       }
-      if (isFiniteNumber(fredResult.value.twoYearYield)) {
+      if (isFiniteNumber(fredResult.value.twoYearYield) && usd.twoYearYieldSource !== 'provider') {
         usd.twoYearYield = fredResult.value.twoYearYield;
         usd.twoYearYieldSource = 'provider';
         usd.twoYearYieldProvider = 'FRED';
