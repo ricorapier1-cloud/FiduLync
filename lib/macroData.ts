@@ -145,7 +145,7 @@ function isCatalyst(value: unknown): value is EconomicCatalyst {
     && (typeof value.actual === 'string' || value.actual === null);
 }
 
-function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc'> | null {
+function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc' | 'calendarCoverageCurrencies' | 'calendarLatencyMs' | 'providerLatencyMs'> | null {
   if (!isRecord(value)
     || !Array.isArray(value.currencies)
     || !Array.isArray(value.cot)
@@ -154,6 +154,13 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
   if (!value.currencies.every(isCurrency) || !value.cot.every(isCotPosition) || !value.catalysts.every(isCatalyst)) return null;
   const calendarRetrievedAtUtc = value.calendarRetrievedAtUtc;
   const calendarCoverageEndUtc = value.calendarCoverageEndUtc;
+  const calendarCoverageCurrencies = Array.isArray(value.calendarCoverageCurrencies)
+    && value.calendarCoverageCurrencies.every((item) => typeof item === 'string' && /^[A-Z]{3}$/.test(item))
+    ? value.calendarCoverageCurrencies as string[] : [];
+  const calendarLatencyMs = isFiniteNumber(value.calendarLatencyMs) && value.calendarLatencyMs >= 0 ? value.calendarLatencyMs : undefined;
+  const providerLatencyMs = isRecord(value.providerLatencyMs)
+    ? Object.fromEntries(Object.entries(value.providerLatencyMs).filter((entry): entry is [string, number] => /^[A-Z_]+$/.test(entry[0]) && isFiniteNumber(entry[1]) && entry[1] >= 0))
+    : undefined;
   const calendarMetadataValid = typeof calendarRetrievedAtUtc === 'string'
     && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(calendarRetrievedAtUtc)
     && Number.isFinite(Date.parse(calendarRetrievedAtUtc))
@@ -167,7 +174,10 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
     ...(calendarMetadataValid ? {
       calendarRetrievedAtUtc: calendarRetrievedAtUtc as string,
       calendarCoverageEndUtc: calendarCoverageEndUtc as string,
+      calendarCoverageCurrencies,
+      ...(calendarLatencyMs !== undefined ? { calendarLatencyMs } : {}),
     } : {}),
+    ...(providerLatencyMs ? { providerLatencyMs } : {}),
     ...(isRecord(value.energyMarkets) && isRecord(value.energyMarkets.wti) && isRecord(value.energyMarkets.brent)
       && isFiniteNumber(value.energyMarkets.wti.valueUsdPerBarrel) && isFiniteNumber(value.energyMarkets.brent.valueUsdPerBarrel)
       && typeof value.energyMarkets.wti.observationDate === 'string' && typeof value.energyMarkets.brent.observationDate === 'string'
@@ -1278,9 +1288,9 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
     const calendarRetrievedAtMs = parsed.calendarRetrievedAtUtc ? Date.parse(parsed.calendarRetrievedAtUtc) : NaN;
     const calendarCoverageEndMs = parsed.calendarCoverageEndUtc ? Date.parse(parsed.calendarCoverageEndUtc) : NaN;
     const calendarVerified = data.payload.calendarSource === 'provider'
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
+      && Number.isFinite(calendarRetrievedAtMs) && calendarRetrievedAtMs <= Date.now() + 30_000
+      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 72 * 60 * 60_000
+      && ['USD', 'EUR', 'JPY', 'GBP', 'CHF'].every((code) => parsed.calendarCoverageCurrencies?.includes(code));
     const persistedCatalysts = calendarVerified ? filterCurrentCatalysts(parsed.catalysts) : [];
     const ecbRates = isRecord(data.payload.ecbRates)
       ? Object.fromEntries(Object.entries(data.payload.ecbRates)
@@ -1303,6 +1313,9 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
             : data.payload.calendarProvider === 'CUSTOM_MACRO_PROVIDER' ? 'CUSTOM_MACRO_PROVIDER' : undefined) : undefined,
       calendarRetrievedAtUtc: calendarVerified ? parsed.calendarRetrievedAtUtc : undefined,
       calendarCoverageEndUtc: calendarVerified ? parsed.calendarCoverageEndUtc : undefined,
+      calendarCoverageCurrencies: calendarVerified ? parsed.calendarCoverageCurrencies : [],
+      calendarLatencyMs: parsed.calendarLatencyMs ?? null,
+      providerLatencyMs: parsed.providerLatencyMs,
       ...(parsed.energyMarkets ? { energyMarkets: parsed.energyMarkets } : {}),
       asOf: data.refreshed_at,
       ...(ecbRates && Object.keys(ecbRates).length > 0 ? { ecbRates } : {}),
@@ -1383,19 +1396,25 @@ export async function loadMacroSnapshot(): Promise<MacroSnapshot> {
         ],
         cot: parsed.cot.length > 0 ? parsed.cot : baseline.cot,
         catalysts: parsed.calendarRetrievedAtUtc && parsed.calendarCoverageEndUtc
-          && Date.parse(parsed.calendarRetrievedAtUtc) >= Date.now() - 60 * 60_000
           && Date.parse(parsed.calendarRetrievedAtUtc) <= Date.now() + 30_000
-          && Date.parse(parsed.calendarCoverageEndUtc) >= Date.now() + 24 * 60 * 60_000
+          && Date.parse(parsed.calendarCoverageEndUtc) >= Date.now() + 72 * 60 * 60_000
+          && ['USD', 'EUR', 'JPY', 'GBP', 'CHF'].every((code) => parsed.calendarCoverageCurrencies?.includes(code))
           ? providerCatalysts : [],
         source: 'provider',
         cotSource: 'provider',
         calendarSource: parsed.calendarRetrievedAtUtc && parsed.calendarCoverageEndUtc
-          && Date.parse(parsed.calendarRetrievedAtUtc) >= Date.now() - 60 * 60_000
-          && Date.parse(parsed.calendarCoverageEndUtc) >= Date.now() + 24 * 60 * 60_000
+          && Date.parse(parsed.calendarRetrievedAtUtc) <= Date.now() + 30_000
+          && Date.parse(parsed.calendarCoverageEndUtc) >= Date.now() + 72 * 60 * 60_000
+          && ['USD', 'EUR', 'JPY', 'GBP', 'CHF'].every((code) => parsed.calendarCoverageCurrencies?.includes(code))
           ? 'provider' : 'unavailable',
-        calendarProvider: parsed.calendarRetrievedAtUtc && parsed.calendarCoverageEndUtc ? 'CUSTOM_MACRO_PROVIDER' : undefined,
+        calendarProvider: parsed.calendarRetrievedAtUtc && parsed.calendarCoverageEndUtc
+          && ['USD', 'EUR', 'JPY', 'GBP', 'CHF'].every((code) => parsed.calendarCoverageCurrencies?.includes(code))
+          ? 'CUSTOM_MACRO_PROVIDER' : undefined,
         calendarRetrievedAtUtc: parsed.calendarRetrievedAtUtc,
         calendarCoverageEndUtc: parsed.calendarCoverageEndUtc,
+        calendarCoverageCurrencies: parsed.calendarCoverageCurrencies ?? [],
+        calendarLatencyMs: parsed.calendarLatencyMs ?? null,
+        providerLatencyMs: parsed.providerLatencyMs,
         asOf: new Date().toISOString(),
         ...(ecbRates ? { ecbRates } : {}),
       });
