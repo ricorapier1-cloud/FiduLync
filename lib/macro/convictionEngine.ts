@@ -1,5 +1,5 @@
 import type { MacroSnapshot } from '@/types/macro';
-import { isObservationFresh } from './freshness';
+import { isObservationFresh } from './freshness.ts';
 
 export const CORE_CURRENCIES = ['USD', 'EUR', 'JPY', 'GBP', 'CHF', 'AUD', 'CAD', 'NZD'] as const;
 export type CoreCurrency = (typeof CORE_CURRENCIES)[number];
