@@ -1,5 +1,6 @@
 import 'server-only';
 import type { CboeVixData } from '@/types/macro';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 
 
@@ -48,7 +49,7 @@ export async function getCboeVixHistory(): Promise<CboeVixData> {
     value: latest.value,
     observationDate: latest.date,
     retrievedAtUtc,
-    freshness: ageMs <= 7 * 24 * 60 * 60 * 1000 ? 'LATEST PUBLISHED' : 'STALE',
+    freshness: isFreshByCadence(latest.date, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
     history: observations.slice(-65),
   };
 }
