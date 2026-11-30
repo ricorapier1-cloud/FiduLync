@@ -32,7 +32,6 @@ export default async function CrossAssetMacroPage() {
     { name: 'Brent crude oil', value: us?.brentOilUsd, asOf: us?.brentOilAsOf, unit: ' USD' },
     { name: 'US high-yield credit spread', value: us?.usHighYieldSpreadPct, asOf: us?.usHighYieldSpreadAsOf, unit: '%' },
   ];
-  const catalysts = [...snapshot.catalysts].sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
   const sourceLabel = snapshot.source === 'provider' ? 'PROVIDER' : snapshot.source === 'partial' ? 'PARTIAL' : 'UNAVAILABLE';
 
   return (
@@ -106,20 +105,7 @@ export default async function CrossAssetMacroPage() {
           </div>
           <p className="mt-2 text-[10px] text-slate-500">COT is weekly positioning data, not live order flow or dealer positioning.</p>
         </section>
-
-        <section>
-          <h2 className="mb-3 text-lg font-semibold">Economic catalysts</h2>
-          <div className="space-y-2">
-            {catalysts.map((event) => (
-              <article key={event.id} className="rounded-lg border border-white/10 bg-[#0b141c] p-3 sm:flex sm:items-center sm:justify-between">
-                <div><p className="text-sm font-medium">{event.title}</p><p className="mt-1 text-xs text-slate-500">{event.region} · {event.impact} impact</p></div>
-                <div className="mt-2 text-left font-mono text-[10px] text-slate-400 sm:mt-0 sm:text-right">{dateLabel(event.scheduledAt)}<p>Consensus: {event.consensus} · Actual: {event.actual ?? 'Pending'}</p></div>
-              </article>
-            ))}
-            {catalysts.length === 0 && <p className="rounded-lg border border-white/10 p-4 text-xs text-slate-500">No verified calendar events are currently available.</p>}
-          </div>
-        </section>
-
+\n
         <p className="rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-4 text-xs leading-5 text-amber-100/80">Correlation matrices, lead/lag estimates and structural-break tests are intentionally not displayed until synchronized historical observations with consistent timestamps and source coverage are available. This page does not invent those statistics.</p>
       </div>
     </div>
