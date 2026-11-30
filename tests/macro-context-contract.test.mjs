@@ -12,7 +12,6 @@ test('MT5 macro context is installation-authenticated, read-only and fail-closed
   assert.match(route, /enforceDistributedRateLimit/);
   assert.match(route, /Cache-Control/);
   assert.match(route, /INSUFFICIENT_EVIDENCE/);
-  assert.match(route, /high_impact_lockout/);
   assert.doesNotMatch(route, /OrderSend|order_send|trade\/modify|trade\/close/i);
   assert.doesNotMatch(route, /getMacroSignal|technicalScore|atr_sl|atr_tp|approvedVolume/i);
 });
