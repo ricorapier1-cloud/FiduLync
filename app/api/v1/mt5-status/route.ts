@@ -18,7 +18,7 @@ export async function GET(request: Request) {
 
   try {
     const accountKey = new URL(request.url).searchParams.get('accountKey')?.trim() || undefined;
-    const heartbeat = await getLatestMT5Heartbeat(accountKey);
+    const heartbeat = await getLatestMT5Heartbeat(accountKey, true);
     if (!heartbeat) {
       return NextResponse.json({
         authStatus: 'VERIFIED',
