@@ -6,6 +6,7 @@ import type { MacroSnapshot } from '@/types/macro';
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { getProviderTelemetry } from '@/lib/macro/providerTelemetry';
+import { isObservationFresh } from '@/lib/macro/freshness';
 
 export type FundamentalSignal = {
   score: number;
@@ -95,8 +96,8 @@ export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): Fun
   const cotPositionDiff = baseCot && quoteCot && baseCot.percentile !== null && quoteCot.percentile !== null
     ? Math.round(baseCot.percentile - quoteCot.percentile) : null;
   const twoYearDiffBps = base.twoYearYieldSource === 'provider' && quote.twoYearYieldSource === 'provider'
-    && isFreshMacroObservation(base.twoYearYieldObservationDate, 3)
-    && isFreshMacroObservation(quote.twoYearYieldObservationDate, 3)
+    && isObservationFresh(base.twoYearYieldObservationDate, 'DAILY')
+    && isObservationFresh(quote.twoYearYieldObservationDate, 'DAILY')
     && base.twoYearYield !== undefined && quote.twoYearYield !== undefined
       ? Math.round((base.twoYearYield - quote.twoYearYield) * 100) : null;
   // Cross-asset risk appetite remains unavailable until synchronized market feeds exist.
