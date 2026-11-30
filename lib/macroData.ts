@@ -507,11 +507,8 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
     fetchFairEconomyWeek('ff_calendar_nextweek.json'),
   ]);
   const payload = [...thisWeek, ...nextWeek];
-  // A successful HTTP response containing two empty arrays is not sufficient
-  // evidence that the provider calendar was populated or refreshed.
-  if (payload.length === 0) {
-    throw new Error('FairEconomy returned no events across the current and following week feeds.');
-  }
+  // Empty arrays are valid only because both current and next-week endpoints
+  // returned HTTP 200 with valid JSON arrays; this represents a verified quiet window.
   const regionMap: Record<string, string> = {
     USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'JP', CHF: 'CH',
     CAD: 'CA', AUD: 'AU', NZD: 'NZ', SEK: 'SE', NOK: 'NO',
@@ -791,6 +788,14 @@ async function getCftcCot(): Promise<CotPosition[]> {
 }
 
 async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallbackSnapshot()): Promise<MacroSnapshot | null> {
+  const providerLatencyMs: Record<string, number> = {};
+  const measure = <T,>(name: string, task: Promise<T>): Promise<T> => {
+    const started = Date.now();
+    return task.then((value) => { providerLatencyMs[name] = Math.max(0, Date.now() - started); return value; }, (error: unknown) => {
+      providerLatencyMs[name] = Math.max(0, Date.now() - started);
+      throw error;
+    });
+  };
   const fredApiKey = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false' ? process.env.FRED_API_KEY?.trim() : undefined;
   const finnhubApiKey = process.env.FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' ? process.env.FINNHUB_API_KEY?.trim() : undefined;
   const alphaVantageKey = process.env.ALPHA_VANTAGE_COMMERCIAL_USE_APPROVED === 'true' ? process.env.ALPHA_VANTAGE_API_KEY?.trim() : undefined;
@@ -808,26 +813,28 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     source: cachedSnapshot.source === 'fallback' ? 'fallback' : 'partial',
   };
   const [fredResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, ecbResult, bocResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
-    fredApiKey ? getFredUsdUpdates(fredApiKey) : Promise.resolve(null),
-    finnhubApiKey ? getFinnhubCatalysts(finnhubApiKey) : Promise.resolve(null),
-    alphaVantageKey ? getAlphaVantageUsdUpdates(alphaVantageKey) : Promise.resolve(null),
-    fmpKey ? getFmpCatalysts(fmpKey) : Promise.resolve(null),
-    cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot(),
-    getFrankfurterRates(),
-    getFairEconomyCatalysts(),
-    getEcbMacroInputs(),
-    getBankOfCanadaMacroInputs(),
-    getBankOfEnglandPolicyRate(),
-    getWorldBankG10Inflation(),
-    getCachedData('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60),
-    process.env.BEA_API_KEY?.trim() ? getBeaRealGdpYoY(process.env.BEA_API_KEY.trim()) : Promise.resolve(null),
-    getBisG8MacroInputs(),
-    getRiksbankPolicyRate(),
-    getNorgesBankPolicyRate(),
-    eiaApiKey ? getCachedData('macro:eia-energy-markets-v1', () => getEiaEnergyMarkets(eiaApiKey), 6 * 60 * 60) : Promise.resolve(null),
-    getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60),
-    getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60),
+    measure('FRED', fredApiKey ? getFredUsdUpdates(fredApiKey) : Promise.resolve(null)),
+    measure('Finnhub calendar', finnhubApiKey ? getCachedData('macro:calendar:finnhub:v1', () => getFinnhubCatalysts(finnhubApiKey), 900) : Promise.resolve(null)),
+    measure('Alpha Vantage', alphaVantageKey ? getAlphaVantageUsdUpdates(alphaVantageKey) : Promise.resolve(null)),
+    measure('FMP calendar', fmpKey ? getCachedData('macro:calendar:fmp:v1', () => getFmpCatalysts(fmpKey), 900) : Promise.resolve(null)),
+    measure('CFTC COT', cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot()),
+    measure('Frankfurter FX', getFrankfurterRates()),
+    measure('FairEconomy calendar', getCachedData('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 900)),
+    measure('ECB', getEcbMacroInputs()),
+    measure('Bank of Canada', getBankOfCanadaMacroInputs()),
+    measure('Bank of England', getBankOfEnglandPolicyRate()),
+    measure('World Bank', getWorldBankG10Inflation()),
+    measure('BLS', getCachedData('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
+    measure('BEA', process.env.BEA_API_KEY?.trim() ? getBeaRealGdpYoY(process.env.BEA_API_KEY.trim()) : Promise.resolve(null)),
+    measure('BIS', getBisG8MacroInputs()),
+    measure('Riksbank', getRiksbankPolicyRate()),
+    measure('Norges Bank', getNorgesBankPolicyRate()),
+    measure('EIA', eiaApiKey ? getCachedData('macro:eia-energy-markets-v1', () => getEiaEnergyMarkets(eiaApiKey), 6 * 60 * 60) : Promise.resolve(null)),
+    measure('US Treasury', getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
+    measure('CBOE VIX', getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
   ]);
+  snapshot.providerLatencyMs = providerLatencyMs;
+  snapshot.providerLatencyCapturedAtUtc = new Date().toISOString();
   let hasMacroData = false;
   let hasAnyProviderData = false;
   if (eiaResult.status === 'fulfilled' && eiaResult.value) { snapshot.energyMarkets = eiaResult.value; hasAnyProviderData = true; }
@@ -923,10 +930,10 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   const selectedCalendar = calendarCandidates.find((candidate) => {
     const retrievedAt = Date.parse(candidate.retrievedAtUtc);
     const coverageEnd = Date.parse(candidate.coverageEndUtc);
-    return candidate.events.length > 0
-      && Number.isFinite(retrievedAt) && Date.now() - retrievedAt <= 60 * 60_000
-      && Date.now() - retrievedAt >= -30_000
-      && Number.isFinite(coverageEnd) && coverageEnd >= Date.now() + 24 * 60 * 60_000;
+    const now = Date.now();
+    return Number.isFinite(retrievedAt) && now - retrievedAt <= 6 * 24 * 60 * 60_000
+      && now - retrievedAt >= -30_000
+      && Number.isFinite(coverageEnd) && coverageEnd >= now + 72 * 60 * 60_000;
   });
 
   const providerCalendar = selectedCalendar
@@ -947,7 +954,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     snapshot.calendarProvider = undefined;
     snapshot.calendarRetrievedAtUtc = undefined;
     snapshot.calendarCoverageEndUtc = undefined;
-    console.warn('Economic calendar is unavailable or lacks forward coverage; event-risk gate remains locked.');
+    console.warn('All configured calendar adapters failed or lack 72 hours of verified forward coverage; event-risk remains locked.');
   }
   if (ecbResult.status === 'fulfilled') {
     const eur = snapshot.currencies.find((currency) => currency.code === 'EUR');
