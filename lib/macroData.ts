@@ -103,6 +103,10 @@ function isCurrency(value: unknown): value is MacroCurrency {
     && (value.cpi === undefined || isFiniteNumber(value.cpi))
     && (value.twoYearYield === undefined || isFiniteNumber(value.twoYearYield))
     && (value.twoYearYieldSource === undefined || value.twoYearYieldSource === 'provider' || value.twoYearYieldSource === 'reference')
+    && (value.tenYearYield === undefined || isFiniteNumber(value.tenYearYield))
+    && (value.tenYearYieldSource === undefined || value.tenYearYieldSource === 'provider' || value.tenYearYieldSource === 'reference')
+    && (value.forwardPolicyRate === undefined || isFiniteNumber(value.forwardPolicyRate))
+    && (value.forwardPolicyRateSource === undefined || value.forwardPolicyRateSource === 'provider' || value.forwardPolicyRateSource === 'reference')
     && (value.twoYearYieldProvider === undefined || typeof value.twoYearYieldProvider === 'string')
     && (value.policyRateSource === undefined || value.policyRateSource === 'provider' || value.policyRateSource === 'reference')
     && (value.inflationSource === undefined || value.inflationSource === 'provider' || value.inflationSource === 'reference')
@@ -111,6 +115,8 @@ function isCurrency(value: unknown): value is MacroCurrency {
     && (value.inflationObservationDate === undefined || typeof value.inflationObservationDate === 'string')
     && (value.inflationProvider === undefined || typeof value.inflationProvider === 'string')
     && (value.twoYearYieldObservationDate === undefined || typeof value.twoYearYieldObservationDate === 'string')
+    && (value.tenYearYieldObservationDate === undefined || typeof value.tenYearYieldObservationDate === 'string')
+    && (value.forwardPolicyRateObservationDate === undefined || typeof value.forwardPolicyRateObservationDate === 'string')
     && (value.gdpObservationDate === undefined || typeof value.gdpObservationDate === 'string')
     && (value.unemploymentObservationDate === undefined || typeof value.unemploymentObservationDate === 'string')
     && (value.wageGrowthObservationDate === undefined || typeof value.wageGrowthObservationDate === 'string')
@@ -145,7 +151,7 @@ function isCatalyst(value: unknown): value is EconomicCatalyst {
     && (typeof value.actual === 'string' || value.actual === null);
 }
 
-function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc'> | null {
+function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc' | 'providerLatencyMs' | 'providerLatencyCapturedAtUtc'> | null {
   if (!isRecord(value)
     || !Array.isArray(value.currencies)
     || !Array.isArray(value.cot)
@@ -164,6 +170,10 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
     currencies: value.currencies,
     cot: value.cot,
     catalysts: calendarMetadataValid ? value.catalysts : [],
+    ...(isRecord(value.providerLatencyMs) && Object.values(value.providerLatencyMs).every((item) => isFiniteNumber(item) && item >= 0)
+      ? { providerLatencyMs: value.providerLatencyMs as Record<string, number> } : {}),
+    ...(typeof value.providerLatencyCapturedAtUtc === 'string' && Number.isFinite(Date.parse(value.providerLatencyCapturedAtUtc))
+      ? { providerLatencyCapturedAtUtc: value.providerLatencyCapturedAtUtc } : {}),
     ...(calendarMetadataValid ? {
       calendarRetrievedAtUtc: calendarRetrievedAtUtc as string,
       calendarCoverageEndUtc: calendarCoverageEndUtc as string,
