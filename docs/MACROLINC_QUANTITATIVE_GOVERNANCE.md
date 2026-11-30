@@ -73,7 +73,7 @@ The Account Link page refuses to send a token shorter than 32 characters and onl
 
 ## Validation and manual release conditions
 
-The repository quality workflow runs:
+The repository pull-request and main-branch quality workflow runs:
 1. npx tsc --noEmit
 2. npm run lint
 3. npm test
