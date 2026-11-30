@@ -49,7 +49,7 @@ export async function getCboeVixHistory(): Promise<CboeVixData> {
     value: latest.value,
     observationDate: latest.date,
     retrievedAtUtc,
-    freshness: isObservationFresh(observationDate, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
+    freshness: isObservationFresh(latest.date, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
     history: observations.slice(-65),
   };
 }
