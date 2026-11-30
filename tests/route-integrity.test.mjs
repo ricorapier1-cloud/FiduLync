@@ -39,7 +39,10 @@ test('all literal internal navigation links resolve to an app page or public ass
   const missing = [];
   for (const file of sourceFiles) {
     const source = readFileSync(file, 'utf8');
-    const matches = source.matchAll(/(?:href\s*=\s*["']|href\s*=\s*\{\s*["'])(\/(?!\/)[^"'{}]*)["']/g);
+    const matches = [
+      ...source.matchAll(/(?:href\s*=\s*["']|href\s*=\s*\{\s*["'])(\/(?!\/)[^"'{}]*)["']/g),
+      ...source.matchAll(/(?:router\.(?:push|replace)|redirect)\(\s*["'](\/(?!\/)[^"'{}]*)["']/g),
+    ];
     for (const match of matches) {
       const href = match[1];
       const path = href.split(/[?#]/, 1)[0] || '/';
