@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getMacroSnapshot } from '@/lib/macroEngine';
+import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,12 +17,7 @@ export async function GET(req: Request) {
   try {
     const snapshot = await getMacroSnapshot(true);
     const hasLiveMacroData = snapshot.source === 'provider' || snapshot.source === 'partial';
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const hasLiveCalendar = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
+    const hasLiveCalendar = isForwardCalendarVerified(snapshot);
     const provenance = !hasLiveMacroData
       ? 'REFERENCE_FALLBACK'
       : hasLiveCalendar
@@ -52,8 +48,8 @@ export async function GET(req: Request) {
     return NextResponse.json({
       status,
       message: status === 'partial'
-        ? 'Live macro observations refreshed. The economic calendar remains unavailable or incomplete.'
-        : 'Live macro observations refreshed with a verified provider calendar.',
+        ? 'Live macro observations refreshed. Verified 72-hour forward calendar coverage is unavailable.'
+        : 'Live macro observations refreshed with verified 72-hour forward calendar coverage.',
       source: snapshot.source,
       calendarSource: hasLiveCalendar ? 'provider' : 'unavailable',
       calendarProvider: hasLiveCalendar ? snapshot.calendarProvider : null,
