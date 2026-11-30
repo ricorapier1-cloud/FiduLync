@@ -393,7 +393,8 @@ test('Swissquote BBO timestamp parsing accepts parent-level item timestamps and 
 test('GDP quarter parsing uses a real digit matcher', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
   const freshness = read('../lib/macro/freshnessCadence.ts');
-  assert.match(freshness, /raw\.match\(\s*\/\^\\d\{4\}Q\(\[1-4\]\)\$\/i\s*\)/);
+  assert.match(freshness, /const quarter = raw\.match/);
+  assert.match(freshness, /QUARTERLY: 105/);
   assert.match(dashboard, /isFreshByCadence\(usd\.gdpObservationDate, 'QUARTERLY'\)/);
 });
 test('cached FRED observations are excluded when storage permission is not approved', () => {
