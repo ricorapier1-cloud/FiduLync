@@ -171,7 +171,6 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const now = Date.now();
   const pairEventRisk = evaluatePairEventRisk(snapshot, normSymbol, now);
   const calendarVerified = pairEventRisk.calendarVerified;
-  const relevantEvents = pairEventRisk.relevantEvents;
   const nextCatalyst = pairEventRisk.nextCatalyst ? {
     title: pairEventRisk.nextCatalyst.title,
     scheduledAt: pairEventRisk.nextCatalyst.scheduledAt,
