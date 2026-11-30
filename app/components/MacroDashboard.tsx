@@ -529,7 +529,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
           </div>
 
           <div className="macro-panel macro-catalyst-panel">
-            {sortedCatalysts.length === 0 && <p className="macro-empty">{calendarVerified ? 'No upcoming high-impact events are listed in the verified provider calendar through ' + snapshot.calendarCoverageEndUtc + '.' : 'Economic calendar is unavailable, stale, or lacks verified forward coverage. No-event status cannot be inferred; event lockout remains active.'}</p>}
+            {sortedCatalysts.length === 0 && <p className="macro-empty">{calendarVerified ? 'No upcoming high-impact events are listed in the verified provider calendar through ' + snapshot.calendarCoverageEndUtc + '.' : 'All adapters and cached forward coverage are unavailable or expire before the required 72-hour horizon. No-event status cannot be inferred; event lockout remains active.'}</p>}
             {sortedCatalysts.map((catalyst) => (
               <article className="macro-event" key={catalyst.id}>
                 <div className="macro-event-time">
@@ -553,7 +553,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             ))}
             <div className="macro-calendar-note">
               <BrandGlyph name="clock" size={14} />
-              <span>{calendarVerified ? 'Provider retrieved at ' + snapshot.calendarRetrievedAtUtc + '; coverage ends ' + snapshot.calendarCoverageEndUtc + '. High-impact releases enforce a 30-minute pre/post lockout.' : 'Calendar verification failed. All execution approval remains locked until a fresh provider calendar with forward coverage is available.'}</span>
+              <span>{calendarVerified ? 'Provider retrieved at ' + snapshot.calendarRetrievedAtUtc + '; coverage ends ' + snapshot.calendarCoverageEndUtc + '. High-impact releases enforce 30-minute pre/post lockouts; FOMC, NFP and CPI use 45 minutes.' : 'Calendar verification failed. All execution approval remains locked until a fresh provider calendar with forward coverage is available.'}</span>
             </div>
           </div>
         </section>
