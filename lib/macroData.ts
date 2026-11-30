@@ -42,6 +42,12 @@ export function sanitizeMacroSnapshotPermissions(snapshot: MacroSnapshot): Macro
       delete next.twoYearYieldProvider;
       removed = true;
     }
+    if (next.tenYearYieldSource === 'provider' && next.tenYearYieldProvider === 'FRED') {
+      delete next.tenYearYield; delete next.tenYearYieldSource; delete next.tenYearYieldObservationDate; delete next.tenYearYieldProvider; removed = true;
+    }
+    if (next.forwardPolicyRateSource === 'provider' && next.forwardPolicyRateProvider === 'FRED') {
+      delete next.forwardPolicyRate; delete next.forwardPolicyRateSource; delete next.forwardPolicyRateObservationDate; delete next.forwardPolicyRateProvider; removed = true;
+    }
     return [next];
   });
   return removed ? { ...snapshot, currencies, source: snapshot.source === 'provider' ? 'partial' : snapshot.source } : snapshot;
