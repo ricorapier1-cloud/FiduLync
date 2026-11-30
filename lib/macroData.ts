@@ -541,7 +541,8 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
   };
   const hasUntimedHighImpact = payload.some((item) => isRecord(item)
     && item.impact === 'High'
-    && (typeof item.date !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
+    && (typeof item.title !== 'string' || !item.title.trim() || typeof item.date !== 'string'
+      || !Number.isFinite(Date.parse(item.date)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
   if (hasUntimedHighImpact) throw new Error('FairEconomy high-impact event has no explicit timezone.');
   const events = payload.flatMap((item, index): EconomicCatalyst[] => {
     if (!isRecord(item)) return [];
@@ -588,7 +589,8 @@ async function getFinnhubCatalysts(apiKey: string): Promise<CalendarFeedData> {
   };
   const hasUntimedHighImpact = payload.economicCalendar.some((item) => isRecord(item)
     && typeof item.impact === 'string' && item.impact.toLowerCase().includes('high')
-    && (typeof item.time !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.time)));
+    && (typeof item.event !== 'string' || !item.event.trim() || typeof item.time !== 'string'
+      || !Number.isFinite(Date.parse(item.time)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.time)));
   if (hasUntimedHighImpact) throw new Error('Finnhub high-impact event has no explicit timezone.');
   const events = payload.economicCalendar.flatMap((item, index): EconomicCatalyst[] => {
     if (!isRecord(item) || typeof item.time !== 'string' || typeof item.country !== 'string'
@@ -677,7 +679,8 @@ async function getFmpCatalysts(apiKey: string): Promise<CalendarFeedData> {
   };
   const hasUntimedHighImpact = payload.some((item) => isRecord(item)
     && typeof item.impact === 'string' && item.impact.toLowerCase().includes('high')
-    && (typeof item.date !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
+    && (typeof item.event !== 'string' || !item.event.trim() || typeof item.date !== 'string'
+      || !Number.isFinite(Date.parse(item.date)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
   if (hasUntimedHighImpact) throw new Error('FMP high-impact event has no explicit timezone.');
   const events = payload.flatMap((item, index): EconomicCatalyst[] => {
     if (!isRecord(item) || typeof item.date !== 'string'
