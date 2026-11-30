@@ -383,7 +383,7 @@ test('keyed providers remain approval-gated while the public economic calendar w
   const goldEngine = read('../lib/macro/goldAndRegimeEngine.ts');
   assert.match(macroData, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
   assert.match(macroData, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true'/);
-  assert.match(macroData, /getFairEconomyCatalysts\(\),/);
+  assert.match(macroData, /getCachedData\('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800\)/);
   assert.match(marketFeeds, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' && process\.env\.FINNHUB_API_KEY/);
   assert.match(goldEngine, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
 });
@@ -441,7 +441,7 @@ test('economic calendar never falls back to hardcoded central-bank dates or stal
   assert.doesNotMatch(macroData, /getCentralBankDecisionsSchedule/);
   assert.match(macroData, /snapshot\.catalysts = \[\]/);
   assert.match(macroData, /calendarSource = 'unavailable'/);
-  assert.match(macroData, /calendarCoverageEndMs >= Date\.now\(\) \+ 24 \* 60 \* 60_000/);
+  assert.match(macroData, /calendarCoverageEndMs >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
   assert.match(macroData, /const persistedCatalysts = calendarVerified \? filterCurrentCatalysts\(parsed\.catalysts\) : \[\]/);
   assert.match(macroData, /calendarSource: calendarVerified \? 'provider' : 'unavailable'/);
 });
@@ -502,7 +502,7 @@ test('Cboe daily VIX closes populate cross-asset risk telemetry without claiming
   assert.ok(adapter.includes('cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv'));
   assert.ok(adapter.includes('CLOSE'));
   assert.ok(macroData.includes('getCboeVixHistory'));
-  assert.ok(crossAsset.includes('snapshot.vix?.freshness'));
+  assert.ok(crossAsset.includes("isObservationFresh(snapshot.vix.observationDate, 'DAILY')"));
   assert.ok(crossAsset.includes("vixRegime: vixObservation"));
   assert.ok(dashboard.includes('CBOE VIX'));
   assert.ok(dashboard.includes('Not an intraday volatility quote'));
@@ -533,7 +533,8 @@ test('EA macro context exposes flat deterministic session, lockout, regime and p
   const types = read('../types/desk.ts');
   assert.match(route, /allowedToTrade/);
   assert.match(route, /newsLockoutActive/);
-  assert.match(route, /activeMarketSession/);
+  assert.match(route, /getUtcLiquidityWindow/);
+  assert.match(route, /activeLiquidityWindow/);
   assert.match(route, /macroRiskRegime/);
   assert.match(route, /symbolBiases/);
   assert.match(route, /buildGoldMacroContext\(snapshot\)/);
@@ -556,9 +557,9 @@ test('public FairEconomy calendar health requires recent retrieval and verified 
   assert.match(macroData, /getFairEconomyCatalysts\(\)/);
   assert.match(macroData, /calendarRetrievedAtUtc/);
   assert.match(macroData, /calendarCoverageEndUtc/);
-  assert.match(telemetry, /calendarRetrievedAtMs/);
-  assert.match(telemetry, /calendarCoverageEndMs/);
-  assert.match(telemetry, /calendarActive = snapshot\.calendarSource === 'provider'/);
+  assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
+  assert.match(telemetry, /calendarLatencyKey/);
+  assert.match(telemetry, /calendarActive = isForwardCalendarVerified\(snapshot\)/);
   assert.match(telemetry, /lastSuccessfulSyncUtc: calendarActive \? snapshot\.calendarRetrievedAtUtc/);
 });
 test('manual journal and calculator workflows are retired while the macro currency matrix remains', () => {
@@ -761,9 +762,16 @@ test('London uses fixed WAT hours and New York follows its DST-aware local sessi
   const route = read('../app/api/v1/macro-context/route.ts');
   const desk = read('../app/components/DeskTerminal.tsx');
   const sessions = await import('../lib/marketSessions.ts');
-  assert.match(engine, /getActiveMarketSession/);
-  assert.match(route, /getActiveMarketSession/);
+  const macroSessions = await import('../lib/macro/convictionEngine.ts');
+  assert.match(engine, /getUtcLiquidityWindow/);
+  assert.match(route, /getUtcLiquidityWindow/);
   assert.match(desk, /getActiveMarketSession/);
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T07:00:00Z')), 'LONDON');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T11:29:00Z')), 'LONDON');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T11:30:00Z')), 'CLOSED');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T12:00:00Z')), 'NEW_YORK');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T16:29:00Z')), 'NEW_YORK');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T16:30:00Z')), 'CLOSED');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-01-12T13:30:00Z')), 'NEW_YORK');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-07-13T12:30:00Z')), 'NEW_YORK');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-01-12T12:30:00Z')), 'CLOSED');
@@ -791,8 +799,7 @@ test('Gold real-yield driver prefers the same canonical Treasury snapshot vintag
   assert.match(gold, /const treasuryHistory = snapshotTreasury\?\.history\?\.length/);
   assert.match(gold, /const treasuryRetrievedAtUtc = snapshotTreasury\?\.retrievedAtUtc/);
   assert.match(telemetry, /snapshot\.usTreasury\?\.retrievedAtUtc/);
-  assert.match(telemetry, /calendarRetrievedAtMs/);
-  assert.match(telemetry, /calendarCoverageEndMs/);
+  assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
 });
 test('XAUUSD Fundamental Pair Dossier routes to the dedicated Gold liquidity and real-yield engine', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
