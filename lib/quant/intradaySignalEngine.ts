@@ -5,7 +5,7 @@ import {
   type OhlcvBar,
 } from '@/lib/quant/technicalConfluence';
 import type { MarketRiskShieldResult } from '@/lib/quant/sovereignShield';
-import { getUtcLiquidityWindow } from '@/lib/macro/convictionEngine';
+import { getQuantLiquidityWindow } from '@/lib/macro/macroConviction';
 
 export type IntradaySignalState = 'ACTIVE_SETUP' | 'FORMING_PULLBACK' | 'WAIT_NO_SETUP' | 'SHIELD_BLOCKED';
 export type SignalDirection = 'BUY' | 'SELL' | 'NONE';
@@ -106,7 +106,8 @@ function hourInZone(date: Date, timeZone: string): number {
 }
 
 export function classifyWATSession(now = new Date()): 'LONDON' | 'NEW_YORK' | 'CLOSED' {
-  return getUtcLiquidityWindow(now);
+  const window = getQuantLiquidityWindow(now);
+  return window === 'OFF_SESSION' ? 'CLOSED' : window;
 }
 
 export function buildIntradaySignal(input: IntradaySignalInput): IntradaySignal {
