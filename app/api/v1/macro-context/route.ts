@@ -12,6 +12,8 @@ import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { RESEARCH_OBJECTIVES } from '@/lib/quant/researchObjectives';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 import { getActiveMarketSession } from '@/lib/marketSessions';
+import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { calculateMacroConviction } from '@/lib/macro/macroConviction';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -130,20 +132,13 @@ export async function GET(request: Request) {
     const goldBias = goldContext.goldBiasScore;
     const goldVerdict = goldContext.directionalVerdict;
     const activeSession = activeMarketSession();
-    const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-    const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-    const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-      && Number.isFinite(calendarRetrievedAtMs)
-      && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
-      && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs)
-      && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
-    const highImpactWindow = calendarVerified && snapshot.catalysts.some((event) => event.impact === 'High'
-      && Math.abs(Date.parse(event.scheduledAt) - Date.now()) <= 30 * 60_000);
-    const newsLockoutActive = !calendarVerified || highImpactWindow || dossier.eventRiskLockout;
-    const highImpactEvents = (calendarVerified ? snapshot.catalysts : []).filter((event) => event.impact === 'High')
+    const pairEventRisk = evaluatePairEventRisk(snapshot, symbol, Date.now());
+    const calendarVerified = pairEventRisk.calendarVerified;
+    const newsLockoutActive = pairEventRisk.lockoutActive || dossier.eventRiskLockout;
+    const highImpactEvents = pairEventRisk.relevantEvents
       .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
       .filter((item) => Number.isFinite(item.minutes));
+    const macroConviction = calculateMacroConviction(snapshot, symbol, new Date());
     const nearestHighImpact = [...highImpactEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
     const nearestRateDecision = highImpactEvents
       .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate/i.test(item.event.title))
@@ -226,7 +221,8 @@ export async function GET(request: Request) {
       && selectedBias?.biasScore !== null
       && selectedBias?.directionalVerdict !== 'INSUFFICIENT_EVIDENCE'
       && Math.abs(selectedBias?.biasScore ?? 0) >= 20
-      && activeSession !== 'CLOSED' && !newsLockoutActive);
+      && macroConviction.macroConvictionScore !== null && macroConviction.macroConvictionScore >= 65
+      && macroConviction.liquidityWindowActive && !newsLockoutActive);
     const setupReady = selectedSignal?.signalState === 'ACTIVE_SETUP'
       && selectedSignal.direction !== 'NONE' && selectedSignal.executionDataVerified === true;
     const effectiveAllowed = allowedToTrade && setupReady;
@@ -236,8 +232,10 @@ export async function GET(request: Request) {
       : pointInTimeIntegrity.status !== 'VERIFIED' ? pointInTimeIntegrity.blockers[0] ?? 'POINT_IN_TIME_PROVENANCE_NOT_VERIFIED'
         : !validationGate.verified ? validationGate.blockers[0] ?? 'STRATEGY_VALIDATION_NOT_APPROVED'
           : !sovereignShield.governanceVerified ? 'MT5 account governance ledger is not connected and verified'
-          : activeSession === 'CLOSED' ? 'Outside London/New York execution session'
-            : newsLockoutActive ? 'Economic calendar is unavailable, stale, or inside the event-risk lockout window'
+          : macroConviction.macroConvictionScore === null ? (macroConviction.blockers[0] ?? 'MACRO_CONVICTION_INPUTS_INCOMPLETE')
+            : macroConviction.macroConvictionScore < 65 ? 'Macro conviction below the 65/100 institutional threshold'
+              : !macroConviction.liquidityWindowActive ? 'Outside the approved UTC London/New York liquidity windows'
+                : newsLockoutActive ? 'Verified high-impact pair-currency event is inside its blackout window'
               : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
     const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
@@ -266,6 +264,13 @@ export async function GET(request: Request) {
       biasScore: selectedBias?.biasScore ?? null,
       directionalVerdict: selectedBias?.directionalVerdict ?? 'INSUFFICIENT_EVIDENCE',
       newsLockoutActive,
+      macroConvictionScore: macroConviction.macroConvictionScore,
+      regimeAlignment: macroConviction.regimeAlignment,
+      vixRiskMultiplier: macroConviction.vixRiskMultiplier,
+      liquidityWindow: macroConviction.liquidityWindow,
+      liquidityWindowActive: macroConviction.liquidityWindowActive,
+      macroConvictionBlockers: macroConviction.blockers,
+      currencyStrength: macroConviction.currencyStrength,
       activeSession,
       macroRiskRegime: selectedBias?.macroRiskRegime ?? 'INSUFFICIENT_EVIDENCE',
       symbols: symbolBiases,
@@ -336,7 +341,7 @@ export async function GET(request: Request) {
         authority: 'MT5_ACCOUNT_SIDE_ENFORCEMENT_REQUIRED',
       },
       calendar_verified: calendarVerified,
-      event_risk_status: calendarVerified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
+      event_risk_status: !calendarVerified ? 'UNVERIFIED_CALENDAR' : newsLockoutActive ? 'PAIR_EVENT_LOCKOUT' : 'PROVIDER_CALENDAR',
       news_lockout: newsLockoutActive,
       next_catalyst: calendarVerified && dossier.nextCatalyst ? {
         title: dossier.nextCatalyst.title,
@@ -353,9 +358,11 @@ export async function GET(request: Request) {
         calendar_provider: calendarVerified ? snapshot.calendarProvider ?? null : null,
         calendar_retrieved_at_utc: calendarVerified ? snapshot.calendarRetrievedAtUtc ?? null : null,
         calendar_coverage_end_utc: calendarVerified ? snapshot.calendarCoverageEndUtc ?? null : null,
+        calendar_coverage_currencies: calendarVerified ? snapshot.calendarCoverageCurrencies ?? [] : [],
+        calendar_source_latency_ms: calendarVerified ? snapshot.calendarLatencyMs ?? null : null,
         cot_source: snapshot.cotSource ?? 'unavailable',
       },
-      disclaimer: 'Read-only macro research. Confidence denotes evidence completeness, not a win probability. No 60–65% win rate or 1:2 realised reward-to-risk result is claimed. Trade permission remains locked until owner-approved out-of-sample validation, complete point-in-time provenance, verified MT5 account governance and broker-executable market data are present.',
+      disclaimer: 'Read-only macro research. Macro conviction is a deterministic factor-strength score, not a win probability. Confidence denotes evidence completeness, not a win probability. No 60–65% win rate or 1:2 realised reward-to-risk result is claimed. Trade permission remains locked until owner-approved out-of-sample validation, complete point-in-time provenance, verified MT5 account governance and broker-executable market data are present.',
     };
     return NextResponse.json(payload, { status: 200, headers });
   } catch (error) {
