@@ -259,80 +259,6 @@ async function getFredUsdUpdates(apiKey: string) {
   };
 }
 
-async function getFairEconomyCatalysts(): Promise<EconomicCatalyst[]> {
-  // Do not serve stale calendars on refresh failure: a missing event feed must lock out.
-  const response = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
-    cache: 'no-store',
-    headers: {
-      Accept: 'application/json',
-      'User-Agent': 'Mozilla/5.0 (compatible; MacroLync/1.0)',
-    },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) throw new Error(`FairEconomy calendar returned ${response.status}.`);
-  const payload: unknown = await response.json();
-  if (!Array.isArray(payload)) throw new Error('FairEconomy calendar payload is invalid.');
-  const regionMap: Record<string, string> = {
-    USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'JP', CHF: 'CH',
-    CAD: 'CA', AUD: 'AU', NZD: 'NZ', SEK: 'SE', NOK: 'NO',
-  };
-  return payload.flatMap((item, index): EconomicCatalyst[] => {
-    if (!isRecord(item) || typeof item.currency !== 'string'
-      || typeof item.title !== 'string' || typeof item.date !== 'string'
-      || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)) return [];
-    const impact = item.impact === 'High' ? 'High' : item.impact === 'Medium' ? 'Medium' : null;
-    const scheduledAt = new Date(item.date);
-    if (!impact || !regionMap[item.currency] || !Number.isFinite(scheduledAt.getTime())) return [];
-    return [{
-      id: `fair-economy-${scheduledAt.toISOString()}-${index}`,
-      region: regionMap[item.currency],
-      title: item.title,
-      scheduledAt: scheduledAt.toISOString(),
-      impact,
-      consensus: typeof item.forecast === 'string' ? item.forecast : 'Pending',
-      actual: typeof item.actual === 'string' && item.actual ? item.actual : null,
-    }];
-  });
-}
-
-async function getFinnhubCatalysts(apiKey: string): Promise<EconomicCatalyst[]> {
-  const from = new Date().toISOString().slice(0, 10);
-  const to = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const providerUrl = new URL('https://finnhub.io/api/v1/calendar/economic');
-  providerUrl.searchParams.set('from', from);
-  providerUrl.searchParams.set('to', to);
-  providerUrl.searchParams.set('token', apiKey);
-  const response = await fetch(providerUrl, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
-  if (!response.ok) throw new Error(`Finnhub economic calendar returned ${response.status}.`);
-  const payload: unknown = await response.json();
-  if (!isRecord(payload) || !Array.isArray(payload.economicCalendar)) {
-    throw new Error('Finnhub economic calendar payload is invalid.');
-  }
-  const regions: Record<string, string> = {
-    US: 'US', EU: 'EU', GB: 'UK', JP: 'JP', AU: 'AU', CH: 'CH', CA: 'CA', NZ: 'NZ', NO: 'NO', SE: 'SE',
-  };
-  return payload.economicCalendar.flatMap((item, index): EconomicCatalyst[] => {
-    if (!isRecord(item) || typeof item.time !== 'string' || typeof item.country !== 'string'
-      || typeof item.event !== 'string'
-      || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.time)) return [];
-    const impactText = typeof item.impact === 'string' ? item.impact.toLowerCase() : '';
-    const impact = impactText.includes('high') ? 'High' : impactText.includes('medium') ? 'Medium' : null;
-    const scheduledAt = new Date(item.time);
-    if (!impact || !Number.isFinite(scheduledAt.getTime()) || !regions[item.country]) return [];
-    const consensus = item.estimate === null || item.estimate === undefined ? 'Pending' : String(item.estimate);
-    const actual = item.actual === null || item.actual === undefined ? null : String(item.actual);
-    return [{
-      id: `finnhub-${scheduledAt.toISOString()}-${index}`,
-      region: regions[item.country],
-      title: item.event,
-      scheduledAt: scheduledAt.toISOString(),
-      impact,
-      consensus,
-      actual,
-    }];
-  });
-}
-
 async function getAlphaVantageObservations(functionName: 'FEDERAL_FUNDS_RATE' | 'CPI', apiKey: string): Promise<Observation[]> {
   const providerUrl = new URL('https://www.alphavantage.co/query');
   providerUrl.searchParams.set('function', functionName);
@@ -368,46 +294,6 @@ async function getAlphaVantageUsdUpdates(apiKey: string) {
     ? (latestCpi.value / priorCpi.value - 1) * 100
     : undefined;
   return { policyRate, inflation };
-}
-
-async function getFmpCatalysts(apiKey: string): Promise<EconomicCatalyst[]> {
-  const now = new Date();
-  const end = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const providerUrl = new URL('https://financialmodelingprep.com/stable/economic-calendar');
-  providerUrl.searchParams.set('from', now.toISOString().slice(0, 10));
-  providerUrl.searchParams.set('to', end.toISOString().slice(0, 10));
-  providerUrl.searchParams.set('apikey', apiKey);
-  const response = await fetch(providerUrl, {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) throw new Error(`Financial Modeling Prep returned ${response.status}.`);
-  const payload: unknown = await response.json();
-  if (!Array.isArray(payload)) throw new Error('Financial Modeling Prep calendar payload is unavailable.');
-  const regions: Record<string, string> = {
-    US: 'US', 'United States': 'US', 'Euro Area': 'EU', 'United Kingdom': 'UK',
-    Japan: 'JP', Australia: 'AU', Switzerland: 'CH',
-  };
-  return payload.flatMap((item, index): EconomicCatalyst[] => {
-    if (!isRecord(item)) return [];
-    const scheduledAt = typeof item.date === 'string' && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date) ? new Date(item.date) : null;
-    const impactText = typeof item.impact === 'string' ? item.impact.toLowerCase() : '';
-    const impact = impactText.includes('high') ? 'High' : impactText.includes('medium') ? 'Medium' : null;
-    const country = typeof item.country === 'string' ? item.country : '';
-    const title = typeof item.event === 'string' ? item.event : '';
-    if (!scheduledAt || !Number.isFinite(scheduledAt.getTime()) || !impact || !regions[country] || !title) return [];
-    const consensus = item.estimate === null || item.estimate === undefined ? 'Pending' : String(item.estimate);
-    const actual = item.actual === null || item.actual === undefined ? null : String(item.actual);
-    return [{
-      id: `fmp-${scheduledAt.toISOString()}-${index}`,
-      region: regions[country],
-      title,
-      scheduledAt: scheduledAt.toISOString(),
-      impact,
-      consensus,
-      actual,
-    }];
-  });
 }
 
 async function getCotProvider(urlValue: string, token?: string): Promise<CotPosition[]> {
@@ -526,9 +412,7 @@ async function getCftcCot(): Promise<CotPosition[]> {
 async function getLiveProviderSnapshot(): Promise<MacroSnapshot | null> {
   // FRED permits personal, non-commercial research with attribution; FRED-derived inputs are kept out of external AI prompts.
   const fredApiKey = process.env.FRED_API_KEY?.trim();
-  const finnhubApiKey = process.env.FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' ? process.env.FINNHUB_API_KEY?.trim() : undefined;
   const alphaVantageKey = process.env.ALPHA_VANTAGE_PERSONAL_PLAN_ACTIVE === 'true' ? process.env.ALPHA_VANTAGE_API_KEY?.trim() : undefined;
-  const fmpKey = process.env.FMP_PERSONAL_PLAN_ACTIVE === 'true' ? process.env.FMP_API_KEY?.trim() : undefined;
   const cotProviderUrl = process.env.COT_DATA_PROVIDER_PERSONAL_USE_ENABLED === 'true' ? process.env.COT_DATA_PROVIDER_URL?.trim() : undefined;
   const cotProviderToken = process.env.COT_DATA_PROVIDER_TOKEN?.trim();
 
@@ -541,17 +425,13 @@ async function getLiveProviderSnapshot(): Promise<MacroSnapshot | null> {
     cot: [],
     catalysts: [],
     cotSource: 'unavailable',
-    calendarSource: 'reference',
     asOf: new Date().toISOString(),
     source: 'fallback',
   };
-  const [fredResult, finnhubResult, alphaResult, fmpResult, cotResult, calendarResult, ecbResult, bocResult, boeResult, bojResult, rbaResult, rbnzResult, snbResult, usMacroResult] = await Promise.allSettled([
+  const [fredResult, alphaResult, cotResult, ecbResult, bocResult, boeResult, bojResult, rbaResult, rbnzResult, snbResult, usMacroResult] = await Promise.allSettled([
     fredApiKey ? getFredUsdUpdates(fredApiKey) : Promise.resolve(null),
-    finnhubApiKey ? getFinnhubCatalysts(finnhubApiKey) : Promise.resolve(null),
     alphaVantageKey ? getAlphaVantageUsdUpdates(alphaVantageKey) : Promise.resolve(null),
-    fmpKey ? getFmpCatalysts(fmpKey) : Promise.resolve(null),
     cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCachedData('macro:cftc-cot', getCftcCot, 6 * 60 * 60),
-    process.env.FAIRECONOMY_PERSONAL_PLAN_ACTIVE === 'true' ? getFairEconomyCatalysts() : Promise.resolve([]),
     getEcbMacroInputs(),
     getBankOfCanadaMacroInputs(),
     getBankOfEnglandPolicyRate(),
@@ -620,27 +500,8 @@ async function getLiveProviderSnapshot(): Promise<MacroSnapshot | null> {
   } else if (fredResult.status === 'rejected') {
     console.warn('FRED macro series unavailable; USD provider observations are unavailable:', fredResult.reason);
   }
-  if (finnhubResult.status === 'rejected') {
-    console.warn('Finnhub economic calendar unavailable; checking configured calendar adapters:', finnhubResult.reason);
-  }
-  const calendarCandidates = [
-    { provider: 'fair-economy' as const, events: calendarResult.status === 'fulfilled' ? calendarResult.value : [] },
-    { provider: 'finnhub' as const, events: finnhubResult.status === 'fulfilled' ? (finnhubResult.value ?? []) : [] },
-    { provider: 'fmp' as const, events: fmpResult.status === 'fulfilled' ? (fmpResult.value ?? []) : [] },
-  ];
-  const selectedCalendar = calendarCandidates.find((candidate) => candidate.events.length > 0);
-  if (selectedCalendar) {
-    snapshot.catalysts = selectedCalendar.events;
-    snapshot.calendarSource = 'provider';
-    snapshot.calendarProvider = selectedCalendar.provider;
-    snapshot.calendarRetrievedAt = new Date().toISOString();
-    hasLiveData = true;
-  } else {
-    snapshot.catalysts = [];
-    snapshot.calendarSource = 'reference';
-    snapshot.calendarProvider = undefined;
-    if (calendarResult.status === 'rejected') console.warn('FairEconomy calendar unavailable; no synthetic calendar fallback is used:', calendarResult.reason);
-  }
+  // Economic calendar/news monitoring is intentionally owned by the MT5 EAs.
+  snapshot.catalysts = [];
   if (ecbResult.status === 'fulfilled') {
     const eur = snapshot.currencies.find((currency) => currency.code === 'EUR');
     if (eur) {
