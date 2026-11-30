@@ -5,6 +5,7 @@ import type {
   MacroSnapshot,
   PairDossier,
 } from '@/types/macro';
+import { isObservationFresh } from '@/lib/macro/freshness';
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 
@@ -23,10 +24,6 @@ function isFreshObservation(date: string | undefined, maxAgeDays: number): boole
   const timestamp = Date.parse(date);
   const age = Date.now() - timestamp;
   return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
-
-function inflationFreshnessDays(currencyCode: string): number {
-  return 45;
 }
 
 export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): PairDossier {
@@ -60,12 +57,12 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
 
   const quoteVerified = quoteCcy?.policyRateSource === 'provider' && quoteCcy.inflationSource === 'provider'
     && isFreshObservation(quoteCcy.policyRateObservationDate, 180)
-    && isFreshObservation(quoteCcy.inflationObservationDate, inflationFreshnessDays(quoteCcy.code));
+    && isFreshObservation(quoteCcy.inflationObservationDate, 45);
   const baseVerified = isGold
     ? false
     : baseCcy?.policyRateSource === 'provider' && baseCcy.inflationSource === 'provider'
       && isFreshObservation(baseCcy.policyRateObservationDate, 180)
-      && isFreshObservation(baseCcy.inflationObservationDate, inflationFreshnessDays(baseCcy.code));
+      && isFreshObservation(baseCcy.inflationObservationDate, 45);
   const essentialEvidenceVerified = quoteVerified && baseVerified;
   let confidence: ConfidenceLevel = 'INSUFFICIENT_EVIDENCE';
   if (essentialEvidenceVerified && missingComponents === 0) confidence = 'HIGH';
