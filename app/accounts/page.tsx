@@ -156,14 +156,14 @@ export default function AccountsPage() {
       const authorization = { Authorization: 'Bearer ' + credential.trim() };
       const statusResponse = await fetch('/api/v1/mt5-status', { cache: 'no-store', headers: authorization });
       const statusData = await statusResponse.json() as Mt5Status & { error?: string };
+      setAuthStatus(statusData.authStatus);
+      setMt5Status(statusData);
       if (statusResponse.status === 401) {
         setAuthStatus('INVALID TOKEN');
         setMt5Status({ ...statusData, authStatus: 'INVALID TOKEN' });
         throw new Error('Invalid MT5_ACCOUNT_READ_TOKEN. Check the Vercel Production value.');
       }
       if (!statusResponse.ok) throw new Error(statusData.error ?? 'MT5 status handshake unavailable.');
-      setAuthStatus('VERIFIED');
-      setMt5Status(statusData);
       const response = await fetch('/api/v1/accounts', {
         cache: 'no-store',
         headers: authorization,
