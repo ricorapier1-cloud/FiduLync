@@ -17,7 +17,7 @@ export type MacroSymbolBias = {
 };
 
 export type MacroContextPayload = {
-  schema_version: '1.0.0';
+  schema_version: '1.1.0';
   generated_at_utc: string;
   timezone: 'Africa/Lagos';
   allowedToTrade: boolean;
