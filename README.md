@@ -123,3 +123,7 @@ A successful build confirms code compilation and automated tests. It does not by
 ## Research disclaimer
 
 FiduLync provides quantitative research and evidence summaries, not investment guarantees or personalized financial advice. Macro releases can be revised, delayed or misinterpreted. EAs must retain independent technical, execution, exposure and account-level risk controls.
+
+## Release verification
+
+The production gate is `npm run build`, which runs zero-warning ESLint, `tsc --noEmit`, the complete `npm test` suite, and the Next.js production build in sequence. Production deployment is permitted only after all four stages pass.
