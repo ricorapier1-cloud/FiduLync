@@ -11,7 +11,8 @@ import { getLatestMT5Heartbeat } from '@/lib/quant/mt5Heartbeat';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { RESEARCH_OBJECTIVES } from '@/lib/quant/researchObjectives';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
-import { getActiveMarketSession } from '@/lib/marketSessions';
+import { getPairCalendarRisk } from '@/lib/macro/calendarRisk';
+import { getEightCurrencyConviction, getPairMacroConviction, getUtcLiquidityWindow } from '@/lib/macro/convictionEngine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,17 +57,13 @@ async function consumePersistentRateLimit(key: string, limit: number): Promise<{
 }
 
 
-function isFreshCotReport(date: string | undefined, maxAgeDays = 14): boolean {
+function isFreshCotReport(date: string | undefined, maxAgeDays = 10): boolean {
   if (!date) return false;
   const timestamp = Date.parse(date);
   const ageMs = Date.now() - timestamp;
   return Number.isFinite(timestamp) && ageMs >= -5 * 60_000 && ageMs <= maxAgeDays * 86_400_000;
 }
 
-function activeMarketSession(date = new Date()): 'LONDON' | 'NY' | 'CLOSED' {
-  const session = getActiveMarketSession(date);
-  return session === 'NEW_YORK' ? 'NY' : session;
-}
 
 const headers = {
   'Cache-Control': 'no-store, max-age=0',
@@ -129,14 +126,13 @@ export async function GET(request: Request) {
     const goldAvailable = goldContext.overallState === 'AVAILABLE' && goldContext.goldBiasScore !== null;
     const goldBias = goldContext.goldBiasScore;
     const goldVerdict = goldContext.directionalVerdict;
-    const activeSession = activeMarketSession();
-    // MacroLync is not an execution-time calendar authority. The native MT5 calendar
-    // is checked independently by each EA; no external feed can clear or block that gate.
-    const calendarVerified = false;
-    // Legacy clients fail closed until they explicitly understand delegated native-MT5 event risk.
-    const newsLockoutActive = true;
-    const shieldEventMinutesAway: number | null = null;
-    const isRateDecision = false;
+    const activeSession = getUtcLiquidityWindow();
+    const calendarRisk = getPairCalendarRisk(snapshot, symbol);
+    const calendarVerified = calendarRisk.verified;
+    const newsLockoutActive = calendarRisk.lockoutActive;
+    const shieldEventMinutesAway = calendarRisk.minutesAway;
+    const isRateDecision = Boolean(calendarRisk.nextCatalyst
+      && /rate decision|interest rate|monetary policy|policy rate/i.test(calendarRisk.nextCatalyst.title));
     const crowdedPositions = snapshot.cot
       .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
         && position.percentile !== null && isFreshCotReport(position.reportDate))
@@ -209,10 +205,14 @@ export async function GET(request: Request) {
     const hasFreshQuoteCot = snapshot.cotSource === 'provider' && snapshot.cot.some((position) => position.market === dossier.quote
       && position.sampleSize !== undefined && position.sampleSize >= 52 && position.percentile !== null && isFreshCotReport(position.reportDate));
     const selectedBias = symbolBiases[symbol];
+    const currencyConviction = getEightCurrencyConviction(snapshot);
+    const macroConviction = getPairMacroConviction(snapshot, symbol, selectedBias?.biasScore ?? null);
     const allowedToTrade = Boolean(validationGate.verified && pointInTimeIntegrity.status === 'VERIFIED' && sovereignShield.allowedToTrade
       && selectedBias?.biasScore !== null
       && selectedBias?.directionalVerdict !== 'INSUFFICIENT_EVIDENCE'
       && Math.abs(selectedBias?.biasScore ?? 0) >= 20
+      && macroConviction.thresholdMet && macroConviction.regimeAlignment === 'ALIGNED'
+      && !macroConviction.vixLockout && !newsLockoutActive
       && activeSession !== 'CLOSED');
     const setupReady = selectedSignal?.signalState === 'ACTIVE_SETUP'
       && selectedSignal.direction !== 'NONE' && selectedSignal.executionDataVerified === true;
@@ -223,9 +223,13 @@ export async function GET(request: Request) {
       : pointInTimeIntegrity.status !== 'VERIFIED' ? pointInTimeIntegrity.blockers[0] ?? 'POINT_IN_TIME_PROVENANCE_NOT_VERIFIED'
         : !validationGate.verified ? validationGate.blockers[0] ?? 'STRATEGY_VALIDATION_NOT_APPROVED'
           : !sovereignShield.governanceVerified ? 'MT5 account governance ledger is not connected and verified'
-          : activeSession === 'CLOSED' ? 'Outside London/New York execution session'
-            : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
-    const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
+          : !calendarVerified ? 'Forward economic calendar is unverified or has less than 72 hours of coverage'
+            : newsLockoutActive ? 'Verified pair-specific high-impact event is inside its blackout window'
+              : macroConviction.macroConvictionScore === null ? 'Eight-currency macro conviction inputs are incomplete'
+                : !macroConviction.thresholdMet || macroConviction.regimeAlignment !== 'ALIGNED' ? 'Macro conviction threshold or regime alignment is not satisfied'
+                  : activeSession === 'CLOSED' ? 'Outside configured UTC London/New York liquidity windows'
+                    : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
+    const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NEW_YORK' ? 'NEW_YORK'
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
     const payload: MacroContextPayload = {
@@ -252,6 +256,13 @@ export async function GET(request: Request) {
       biasScore: selectedBias?.biasScore ?? null,
       directionalVerdict: selectedBias?.directionalVerdict ?? 'INSUFFICIENT_EVIDENCE',
       newsLockoutActive,
+      macroConvictionScore: macroConviction.macroConvictionScore,
+      regimeAlignment: macroConviction.regimeAlignment,
+      macroConvictionThreshold: 65,
+      macroConvictionBlockers: macroConviction.blockers,
+      currencyConviction: currencyConviction.map((item) => ({ currency: item.currency, normalizedScore: item.normalizedScore, dataCoveragePct: item.dataCoveragePct, status: item.status, blockers: item.blockers })),
+      vixRiskMultiplier: macroConviction.vixRiskMultiplier,
+      activeLiquidityWindow: activeSession,
       activeSession,
       macroRiskRegime: selectedBias?.macroRiskRegime ?? 'INSUFFICIENT_EVIDENCE',
       symbols: symbolBiases,
@@ -321,18 +332,18 @@ export async function GET(request: Request) {
           || (latestHeartbeat?.dailyLosses ?? 0) >= 2,
         authority: 'MT5_ACCOUNT_SIDE_ENFORCEMENT_REQUIRED',
       },
-      calendar_verified: false,
-      event_risk_status: 'DELEGATED_TO_MT5_EA',
-      news_lockout: true,
-      next_catalyst: calendarVerified && dossier.nextCatalyst ? {
-        title: dossier.nextCatalyst.title,
-        scheduled_at_utc: dossier.nextCatalyst.scheduledAt,
-        region: dossier.nextCatalyst.region,
-        impact: dossier.nextCatalyst.impact,
-        lockout_active: dossier.nextCatalyst.lockoutActive,
+      calendar_verified: calendarVerified,
+      event_risk_status: calendarVerified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
+      news_lockout: newsLockoutActive,
+      next_catalyst: calendarRisk.nextCatalyst ? {
+        title: calendarRisk.nextCatalyst.title,
+        scheduled_at_utc: calendarRisk.nextCatalyst.scheduledAt,
+        region: calendarRisk.nextCatalyst.region,
+        impact: calendarRisk.nextCatalyst.impact,
+        lockout_active: newsLockoutActive && calendarRisk.status === 'VERIFIED_EVENT_LOCKOUT',
       } : null,
       invalidation_triggers: symbol === 'XAUUSD' ? (goldContext?.invalidationTriggers ?? []) : dossier.invalidationTriggers,
-      event_risk_authority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
+      event_risk_authority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
       provenance: {
         as_of_utc: snapshot.asOf,
         source_mode: snapshot.source,
