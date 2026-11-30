@@ -14,9 +14,14 @@ import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 import { getActiveMarketSession } from '@/lib/marketSessions';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { calculateMacroConviction } from '@/lib/macro/macroConviction';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+function isFreshCotReport(date: string | undefined): boolean {
+  return isFreshByCadence(date, 'WEEKLY');
+}
 
 function safeEqual(left: string, right: string): boolean {
   const a = Buffer.from(left, 'utf8');
