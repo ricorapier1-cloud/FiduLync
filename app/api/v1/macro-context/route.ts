@@ -14,6 +14,7 @@ import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 import { getActiveMarketSession } from '@/lib/marketSessions';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { calculateMacroConviction } from '@/lib/macro/macroConviction';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,11 +59,8 @@ async function consumePersistentRateLimit(key: string, limit: number): Promise<{
 }
 
 
-function isFreshCotReport(date: string | undefined, maxAgeDays = 14): boolean {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const ageMs = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && ageMs >= -5 * 60_000 && ageMs <= maxAgeDays * 86_400_000;
+function isFreshCotReport(date: string | undefined): boolean {
+  return isFreshByCadence(date, 'WEEKLY');
 }
 
 function activeMarketSession(date = new Date()): 'LONDON' | 'NY' | 'CLOSED' {
