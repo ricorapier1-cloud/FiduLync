@@ -26,7 +26,7 @@ function isFreshObservation(date: string | undefined, maxAgeDays: number): boole
 }
 
 function inflationFreshnessDays(currencyCode: string): number {
-  return currencyCode === 'AUD' ? 180 : 120;
+  return 45;
 }
 
 export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): PairDossier {
@@ -47,9 +47,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const baseCotRaw = snapshot.cot.find((c) => c.market === (isGold ? 'GOLD' : base));
   const quoteCotRaw = snapshot.cot.find((c) => c.market === quote);
   const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
-    && baseCotRaw.percentile !== null && isFreshObservation(baseCotRaw.reportDate, 14) ? baseCotRaw : undefined;
+    && baseCotRaw.percentile !== null && isFreshObservation(baseCotRaw.reportDate, 10) ? baseCotRaw : undefined;
   const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
-    && quoteCotRaw.percentile !== null && isFreshObservation(quoteCotRaw.reportDate, 14) ? quoteCotRaw : undefined;
+    && quoteCotRaw.percentile !== null && isFreshObservation(quoteCotRaw.reportDate, 10) ? quoteCotRaw : undefined;
 
   // Missing data detection and penalty
   let missingComponents = 0;
@@ -85,9 +85,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const realPolicyRateDiffBps = essentialEvidenceVerified && baseRealPolicyRate !== null && quoteRealPolicyRate !== null
     ? Math.round((baseRealPolicyRate - quoteRealPolicyRate) * 100) : null;
 
-  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshObservation(baseCcy.twoYearYieldObservationDate, 14)
+  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshObservation(baseCcy.twoYearYieldObservationDate, 3)
     ? baseCcy.twoYearYield ?? null : null;
-  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isFreshObservation(quoteCcy.twoYearYieldObservationDate, 14)
+  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isFreshObservation(quoteCcy.twoYearYieldObservationDate, 3)
     ? quoteCcy.twoYearYield ?? null : null;
   const twoYearYieldDiffBps = base2Y !== null && quote2Y !== null
     ? Math.round((base2Y - quote2Y) * 100)
