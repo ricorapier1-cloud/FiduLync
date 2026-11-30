@@ -21,8 +21,6 @@ const pairs = G8_PAIRS.map((symbol) => ({
   quote: symbol.slice(3, 6),
 }));
 
-function inflationFreshnessDays(_currencyCode: string) { return 45; }
-
 function isFreshQuarter(period: string | undefined) {
   const match = period?.match(/^(\d{4})Q([1-4])$/);
   if (!match) return false;
@@ -92,7 +90,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
     return currencies
       .map((c) => {
         const verifiedPolicy = c.policyRateSource === 'provider' && isFreshObservation(c.policyRateObservationDate, 180);
-        const verifiedInflation = c.inflationSource === 'provider' && isFreshObservation(c.inflationObservationDate, inflationFreshnessDays(c.code));
+        const verifiedInflation = c.inflationSource === 'provider' && isFreshObservation(c.inflationObservationDate, 45);
         const realRate = verifiedPolicy && verifiedInflation ? c.policyRate - c.inflation : null;
         return {
           code: c.code,
@@ -279,7 +277,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             <tbody>
               {currencies.map((currency) => {
                 const verifiedPolicy = currency.policyRateSource === 'provider' && isFreshObservation(currency.policyRateObservationDate, 180);
-                const verifiedInflation = currency.inflationSource === 'provider' && isFreshObservation(currency.inflationObservationDate, inflationFreshnessDays(currency.code));
+                const verifiedInflation = currency.inflationSource === 'provider' && isFreshObservation(currency.inflationObservationDate, 45);
                 const realRate = verifiedPolicy && verifiedInflation ? currency.policyRate - currency.inflation : null;
                 return (
                   <tr key={currency.code}>
