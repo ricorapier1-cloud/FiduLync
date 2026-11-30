@@ -8,7 +8,6 @@ const validation = read('../lib/macro/validationEngine.ts');
 const dossier = read('../lib/macro/dossierEngine.ts');
 const crossAsset = read('../lib/macro/crossAssetEngine.ts');
 const profiles = read('../lib/macro/countryProfiles.ts');
-const strength = read('../lib/currencyStrength.ts');
 const dashboard = read('../app/components/MacroDashboard.tsx');
 test('validation engine withholds unsupported historical performance claims', () => {
   assert.match(validation, /NOT_VALIDATED/);
@@ -50,6 +49,9 @@ test('G8 relative value uses only fresh provider-sourced sovereign yields, polic
   assert.match(conviction, /forwardPolicyRateSource === 'provider'/);
   assert.match(conviction, /snapshot\.cotSource !== 'provider'/);
   assert.match(conviction, /sampleSize < 52/);
+  assert.match(conviction, /XAU: 'GOLD'/);
+  assert.match(conviction, /if \(COT_MARKET\[currency\] && cot === null\)/);
+  assert.match(conviction, /const baseCotRequired = Boolean\(COT_MARKET\[base\]\)/);
   assert.match(conviction, /INSUFFICIENT_EVIDENCE/);
 });
 test('dashboard marks cross-asset values unavailable until verified feeds exist', () => {
