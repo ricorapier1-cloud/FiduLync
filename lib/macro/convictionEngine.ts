@@ -50,10 +50,12 @@ function vixMultiplier(snapshot: MacroSnapshot): number | null {
 function currencyInput(snapshot: MacroSnapshot, code: CoreCurrency, riskMultiplier: number | null): CurrencyConviction {
   const currency = snapshot.currencies.find((item) => item.code === code);
   const cot = snapshot.cot.find((item) => item.market === code);
-  const twoYear = currency?.twoYearYieldSource === 'provider'
-    && freshYield(currency.twoYearYieldObservationDate) ? currency.twoYearYield ?? null : null;
-  const tenYear = currency?.tenYearYieldSource === 'provider'
-    && freshYield(currency.tenYearYieldObservationDate) ? currency.tenYearYield ?? null : null;
+  const treasury = code === 'USD' && snapshot.usTreasury
+    && isObservationFresh(snapshot.usTreasury.observationDate, 'DAILY') ? snapshot.usTreasury : null;
+  const twoYear = treasury?.nominal2YPct ?? (currency?.twoYearYieldSource === 'provider'
+    && freshYield(currency.twoYearYieldObservationDate) ? currency.twoYearYield ?? null : null);
+  const tenYear = treasury?.nominal10YPct ?? (currency?.tenYearYieldSource === 'provider'
+    && freshYield(currency.tenYearYieldObservationDate) ? currency.tenYearYield ?? null : null);
   const policy = currency?.policyRateSource === 'provider'
     && freshPolicy(currency.policyRateObservationDate) ? currency.policyRate : null;
   const forward = currency?.forwardPolicyRateSource === 'provider'
