@@ -32,6 +32,7 @@ export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnaps
           deleteCachedData('macro:snapshot:v4:fred'),
           deleteCachedData('macro:snapshot:v4:no-fred'),
           deleteCachedData('macro:snapshot:v5:fred'),
+          deleteCachedData('macro:snapshot:v6:fred'),
           ...['DFII10', 'T10YIE', 'DGS2', 'DTB3', 'BAMLH0A0HYM2', 'VIXCLS'].map((seriesId) => deleteCachedData(`xau:fred:${seriesId}:v1`)),
           purgeFREDStorageArtifacts(snapshot),
         ]).then(() => undefined).catch((error) => {
