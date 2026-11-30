@@ -41,7 +41,7 @@ test('macro conviction remains evidence-gated and applies yield, policy path, CO
   assert.match(engine, /vix\.value >= 28/);
   assert.match(engine, /vix\.value >= 20/);
   assert.match(engine, /macroConvictionScore = Math\.round/);
-  assert.match(engine, /7 \\* 60/);
+  assert.match(engine, /7 \* 60/);
   assert.match(engine, /11 \* 60 \+ 30/);
   assert.match(engine, /12 \* 60/);
   assert.match(engine, /16 \* 60 \+ 30/);
