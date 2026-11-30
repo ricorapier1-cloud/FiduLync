@@ -4,6 +4,7 @@ import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { evaluateSovereignShield } from '@/lib/quant/sovereignShield';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
+import { getPairCalendarRisk } from '@/lib/macro/calendarRisk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,7 @@ function safeEqual(candidate: string, expected: string): boolean {
     && timingSafeEqual(candidateBuffer, expectedBuffer);
 }
 
-function isFreshCotReport(date: string | undefined, maxAgeDays = 14): boolean {
+function isFreshCotReport(date: string | undefined, maxAgeDays = 10): boolean {
   if (!date) return false;
   const timestamp = Date.parse(date);
   const ageMs = Date.now() - timestamp;
@@ -58,28 +59,27 @@ export async function GET(request: Request): Promise<NextResponse> {
   try {
     const [snapshot, validationGate] = await Promise.all([getMacroSnapshot(), getStrategyValidationGate()]);
     const context = await buildGoldMacroContext(snapshot);
-    // Calendar data is optional research context only; the MT5 EA owns event lockouts.
-    const eventMinutesAway: number | null = null;
-    const rateDecision = false;
+    const calendarRisk = getPairCalendarRisk(snapshot, 'XAUUSD');
     const shield = evaluateSovereignShield({
       vix: context.drivers.VIXCLS.state === 'HEALTHY' ? context.drivers.VIXCLS.value : null,
-      eventMinutesAway,
-      isCentralBankRateDecision: rateDecision,
+      eventMinutesAway: calendarRisk.minutesAway,
+      eventLockoutWindowMinutes: calendarRisk.lockoutWindowMinutes,
+      isCentralBankRateDecision: false,
       cotPercentiles: snapshot.cot
         .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
           && position.percentile !== null && isFreshCotReport(position.reportDate))
         .map((position) => ({ symbol: position.market, percentile: position.percentile as number })),
       governance: { tradesToday: null, lossesToday: null, rollingSevenDayDrawdownPct: null, ledgerVerified: false },
     });
-    const newsLockoutActive = true;
+    const newsLockoutActive = calendarRisk.lockoutActive;
     const status = context.overallState === 'AVAILABLE' ? 200 : 503;
     return NextResponse.json({
       ...context,
-      calendarVerified: false,
-      eventRiskStatus: 'DELEGATED_TO_MT5_EA',
-      eventRiskAuthority: 'MT5_EA_NATIVE_ECONOMIC_CALENDAR',
-      calendarRetrievedAtUtc: null,
-      calendarCoverageEndUtc: null,
+      calendarVerified: calendarRisk.verified,
+      eventRiskStatus: calendarRisk.verified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
+      eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE',
+      calendarRetrievedAtUtc: calendarRisk.retrievedAtUtc,
+      calendarCoverageEndUtc: calendarRisk.coverageEndUtc,
       newsLockoutActive,
       strategyValidationStatus: validationGate.status,
       strategyValidationBlockers: validationGate.blockers,
