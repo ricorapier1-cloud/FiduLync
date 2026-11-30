@@ -1,10 +1,7 @@
 import { redirect } from 'next/navigation';
 
-export const metadata = {
-  title: 'Portfolio & Accounts | MacroLync',
-  description: 'Read-only MT5 account intelligence and trading history.',
-};
+export const dynamic = 'force-dynamic';
 
-export default function RetiredJournalRoute(): never {
-  redirect('/accounts');
+export default function NotebookRedirectPage(): never {
+  redirect('/research/notebook');
 }
