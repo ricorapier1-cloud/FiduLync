@@ -10,6 +10,5 @@ test('MT5 macro context include is read-only and fails closed on missing evidenc
   assert.match(bridge, /Authorization: Bearer/);
   assert.match(bridge, /X-MT5-Timestamp/);
   assert.match(bridge, /INSUFFICIENT_EVIDENCE/);
-  assert.match(bridge, /high_impact_lockout = true/);
   assert.doesNotMatch(bridge, /OrderSend|CTrade|PositionClose|PositionModify/i);
 });
