@@ -8,6 +8,8 @@ import type { GoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import DeskTerminal from '@/app/components/DeskTerminal';
 import PairOpportunityBoard from '@/app/components/PairOpportunityBoard';
 import EABridgeDiagnostics from '@/app/components/EABridgeDiagnostics';
+import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 type MacroDashboardProps = {
   initialSnapshot: MacroSnapshot;
@@ -20,22 +22,7 @@ const pairs = G8_PAIRS.map((symbol) => ({
   quote: symbol.slice(3, 6),
 }));
 
-function inflationFreshnessDays(currencyCode: string) { return currencyCode === 'AUD' ? 180 : 120; }
 
-function isFreshQuarter(period: string | undefined) {
-  const match = period?.match(/^(\d{4})Q([1-4])$/);
-  if (!match) return false;
-  const quarterEnd = Date.UTC(Number(match[1]), Number(match[2]) * 3, 0);
-  const age = Date.now() - quarterEnd;
-  return age >= -5 * 60_000 && age <= 180 * 86_400_000;
-}
-
-function isFreshObservation(date: string | undefined, maxAgeDays: number) {
-  if (!date) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
-}
 
 function formatRate(value: number) {
   return `${value.toFixed(2)}%`;
@@ -73,25 +60,20 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
 
   const dossier: PairDossier = generatePairDossier(snapshot, pair);
   const currentTimeMs = now ?? Date.parse(snapshot.asOf);
-  const calendarRetrievedAtMs = snapshot.calendarRetrievedAtUtc ? Date.parse(snapshot.calendarRetrievedAtUtc) : NaN;
-  const calendarCoverageEndMs = snapshot.calendarCoverageEndUtc ? Date.parse(snapshot.calendarCoverageEndUtc) : NaN;
-  const calendarVerified = snapshot.calendarSource === 'provider' && Boolean(snapshot.calendarProvider)
-    && Number.isFinite(calendarRetrievedAtMs) && currentTimeMs - calendarRetrievedAtMs <= 60 * 60_000
-    && currentTimeMs - calendarRetrievedAtMs >= -30_000
-    && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= currentTimeMs + 24 * 60 * 60_000;
+  const calendarVerified = isForwardCalendarVerified(snapshot, currentTimeMs);
 
   const sortedCatalysts = (calendarVerified ? snapshot.catalysts : [])
     .filter((catalyst) => now === null || Date.parse(catalyst.scheduledAt) >= now)
     .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt));
   const currencies = snapshot.currencies;
   const eiaFresh = Boolean(snapshot.energyMarkets
-    && isFreshObservation(snapshot.energyMarkets.wti.observationDate, 10)
-    && isFreshObservation(snapshot.energyMarkets.brent.observationDate, 10));
+    && isFreshByCadence(snapshot.energyMarkets.wti.observationDate, 'DAILY')
+    && isFreshByCadence(snapshot.energyMarkets.brent.observationDate, 'DAILY'));
   const divergenceRanked = useMemo(() => {
     return currencies
       .map((c) => {
-        const verifiedPolicy = c.policyRateSource === 'provider' && isFreshObservation(c.policyRateObservationDate, 180);
-        const verifiedInflation = c.inflationSource === 'provider' && isFreshObservation(c.inflationObservationDate, inflationFreshnessDays(c.code));
+        const verifiedPolicy = c.policyRateSource === 'provider' && isFreshByCadence(c.policyRateObservationDate, 'POLICY');
+        const verifiedInflation = c.inflationSource === 'provider' && isFreshByCadence(c.inflationObservationDate, 'MONTHLY');
         const realRate = verifiedPolicy && verifiedInflation ? c.policyRate - c.inflation : null;
         return {
           code: c.code,
@@ -277,8 +259,8 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             </thead>
             <tbody>
               {currencies.map((currency) => {
-                const verifiedPolicy = currency.policyRateSource === 'provider' && isFreshObservation(currency.policyRateObservationDate, 180);
-                const verifiedInflation = currency.inflationSource === 'provider' && isFreshObservation(currency.inflationObservationDate, inflationFreshnessDays(currency.code));
+                const verifiedPolicy = currency.policyRateSource === 'provider' && isFreshByCadence(currency.policyRateObservationDate, 'POLICY');
+                const verifiedInflation = currency.inflationSource === 'provider' && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY');
                 const realRate = verifiedPolicy && verifiedInflation ? currency.policyRate - currency.inflation : null;
                 return (
                   <tr key={currency.code}>
@@ -293,7 +275,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                       <small>{verifiedInflation ? `PROVIDER ${currency.inflationProvider ?? 'UNSPECIFIED'} · OBS ${currency.inflationObservationDate}` : currency.inflationSource === 'provider' ? `STALE / DATE ${currency.inflationObservationDate ?? 'UNKNOWN'}` : 'REFERENCE / NOT SCORED'}</small>
                     </td>
                     <td className="mono">
-                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isFreshObservation(currency.twoYearYieldObservationDate, 60) ? '—' : (
+                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isFreshByCadence(currency.twoYearYieldObservationDate, 'DAILY') ? '—' : (
                         <>
                           {formatRate(currency.twoYearYield)}
                           <small>PROVIDER {currency.twoYearYieldProvider ?? 'UNSPECIFIED'} · OBS {currency.twoYearYieldObservationDate}</small>
@@ -326,9 +308,9 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
         </div>
         {(() => {
           const usd = currencies.find((currency) => currency.code === 'USD');
-          const gdpFresh = usd?.gdpSource === 'provider' && isFreshQuarter(usd.gdpObservationDate);
-          const unemploymentFresh = usd?.unemploymentSource === 'provider' && isFreshObservation(usd.unemploymentObservationDate, 120);
-          const wagesFresh = usd?.wageGrowthSource === 'provider' && isFreshObservation(usd.wageGrowthObservationDate, 120);
+          const gdpFresh = usd?.gdpSource === 'provider' && isFreshByCadence(usd.gdpObservationDate, 'QUARTERLY');
+          const unemploymentFresh = usd?.unemploymentSource === 'provider' && isFreshByCadence(usd.unemploymentObservationDate, 'MONTHLY');
+          const wagesFresh = usd?.wageGrowthSource === 'provider' && isFreshByCadence(usd.wageGrowthObservationDate, 'MONTHLY');
           return (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="macro-panel p-4"><span className="text-[10px] font-mono text-slate-400">REAL GDP GROWTH / YOY</span><strong className="block text-xl mono mt-2">{gdpFresh && usd?.gdpGrowthYoY !== undefined ? `${usd.gdpGrowthYoY.toFixed(2)}%` : 'UNAVAILABLE'}</strong><small className="text-[10px] text-slate-500 font-mono">{gdpFresh ? `BEA · ${usd?.gdpObservationDate}` : 'No verified BEA observation'}</small></div>
@@ -529,7 +511,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
           </div>
 
           <div className="macro-panel macro-catalyst-panel">
-            {sortedCatalysts.length === 0 && <p className="macro-empty">{calendarVerified ? 'No upcoming high-impact events are listed in the verified provider calendar through ' + snapshot.calendarCoverageEndUtc + '.' : 'Economic calendar is unavailable, stale, or lacks verified forward coverage. No-event status cannot be inferred; event lockout remains active.'}</p>}
+            {sortedCatalysts.length === 0 && <p className="macro-empty">{calendarVerified ? 'No upcoming high-impact events are listed in the verified provider calendar through ' + snapshot.calendarCoverageEndUtc + '.' : 'All calendar adapters failed or verified cached forward coverage is under 72 hours. No-event status cannot be inferred; event lockout remains active.'}</p>}
             {sortedCatalysts.map((catalyst) => (
               <article className="macro-event" key={catalyst.id}>
                 <div className="macro-event-time">
@@ -553,7 +535,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             ))}
             <div className="macro-calendar-note">
               <BrandGlyph name="clock" size={14} />
-              <span>{calendarVerified ? 'Provider retrieved at ' + snapshot.calendarRetrievedAtUtc + '; coverage ends ' + snapshot.calendarCoverageEndUtc + '. High-impact releases enforce a 30-minute pre/post lockout.' : 'Calendar verification failed. All execution approval remains locked until a fresh provider calendar with forward coverage is available.'}</span>
+              <span>{calendarVerified ? 'Provider retrieved at ' + snapshot.calendarRetrievedAtUtc + '; coverage ends ' + snapshot.calendarCoverageEndUtc + '. High-impact releases enforce a 30-minute pre/post lockout.' : 'Calendar verification failed. Execution remains locked only until all adapters fail and the verified 72-hour forward cache expires.'}</span>
             </div>
           </div>
         </section>
