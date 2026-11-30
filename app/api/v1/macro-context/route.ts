@@ -126,7 +126,8 @@ export async function GET(request: Request) {
     const goldAvailable = goldContext.overallState === 'AVAILABLE' && goldContext.goldBiasScore !== null;
     const goldBias = goldContext.goldBiasScore;
     const goldVerdict = goldContext.directionalVerdict;
-    const activeSession = getUtcLiquidityWindow();
+    const activeLiquidityWindow = getUtcLiquidityWindow();
+    const activeSession = activeLiquidityWindow === 'NEW_YORK' ? 'NY' : activeLiquidityWindow;
     const calendarRisk = getPairCalendarRisk(snapshot, symbol);
     const calendarVerified = calendarRisk.verified;
     const newsLockoutActive = calendarRisk.lockoutActive;
@@ -262,7 +263,7 @@ export async function GET(request: Request) {
       macroConvictionBlockers: macroConviction.blockers,
       currencyConviction: currencyConviction.map((item) => ({ currency: item.currency, normalizedScore: item.normalizedScore, dataCoveragePct: item.dataCoveragePct, status: item.status, blockers: item.blockers })),
       vixRiskMultiplier: macroConviction.vixRiskMultiplier,
-      activeLiquidityWindow: activeSession,
+      activeLiquidityWindow,
       activeSession,
       macroRiskRegime: selectedBias?.macroRiskRegime ?? 'INSUFFICIENT_EVIDENCE',
       symbols: symbolBiases,
