@@ -968,3 +968,71 @@ test('missing macro differentials and positioning are null, never zero-valued su
   assert.match(types, /realPolicyRateDiffBps: number \| null/);
   assert.match(types, /cotPercentileDiff: number \| null/);
 });
+
+
+test('MT5 Account Link validates the dedicated read token and exposes live heartbeat telemetry', () => {
+  const statusRoute = read('../app/api/v1/mt5-status/route.ts');
+  const accountsPage = read('../app/accounts/page.tsx');
+  assert.match(statusRoute, /MT5_ACCOUNT_READ_TOKEN/);
+  assert.match(statusRoute, /timingSafeEqual/);
+  assert.match(statusRoute, /tokenAuthStatus: 'VERIFIED'/);
+  assert.match(statusRoute, /lastHeartbeatUtc/);
+  assert.match(statusRoute, /heartbeatAgeSeconds/);
+  assert.match(statusRoute, /accountEquity/);
+  assert.match(statusRoute, /accountBalance/);
+  assert.match(statusRoute, /liveSpread/);
+  assert.match(statusRoute, /dailyTradeCount/);
+  assert.match(statusRoute, /dailyLossCount/);
+  assert.match(accountsPage, /token\.trim\(\)\.length < 32/);
+  assert.match(accountsPage, /disabled=\{token\.trim\(\)\.length < 32/);
+  assert.match(accountsPage, /fetch\('\/api\/v1\/mt5-status'/);
+  assert.match(accountsPage, /Token Auth Status|TOKEN AUTH STATUS/);
+  assert.match(accountsPage, /href="\/"[^>]*>\s*Return to Desk/);
+});
+
+test('macro data freshness follows quarterly, monthly, weekly and daily release cadence', () => {
+  const freshness = read('../lib/macro/freshness.ts');
+  const telemetry = read('../lib/macro/providerTelemetry.ts');
+  const dashboard = read('../app/components/MacroDashboard.tsx');
+  assert.match(freshness, /QUARTERLY: 105/);
+  assert.match(freshness, /MONTHLY: 45/);
+  assert.match(freshness, /WEEKLY: 10/);
+  assert.match(freshness, /elapsedBusinessDays/);
+  assert.match(telemetry, /gdpPeriodFresh/);
+  assert.match(telemetry, /105 \* 86_400_000/);
+  assert.match(telemetry, /isFresh\(usd\?\.inflationObservationDate, 45\)/);
+  assert.match(telemetry, /isFresh\(item\.reportDate, 10\)/);
+  assert.match(dashboard, /age <= 105 \* 86_400_000/);
+  assert.match(telemetry, /latencyMs: latency\('BEA'\)/);
+  assert.match(telemetry, /calendarLatency/);
+});
+
+test('eight-currency conviction never fabricates missing sovereign yields or forward policy paths', () => {
+  const engine = read('../lib/macro/convictionEngine.ts');
+  const context = read('../app/api/v1/macro-context/route.ts');
+  const types = read('../types/macro.ts');
+  assert.match(engine, /CORE_CURRENCIES = \['USD', 'EUR', 'JPY', 'GBP', 'CHF', 'AUD', 'CAD', 'NZD'\]/);
+  assert.match(engine, /FRESH_PROVIDER_2Y_YIELD_MISSING/);
+  assert.match(engine, /FRESH_PROVIDER_10Y_YIELD_MISSING/);
+  assert.match(engine, /FRESH_PROVIDER_FORWARD_POLICY_PATH_MISSING/);
+  assert.match(engine, /crowdedPosition \? 0\.5 : 1/);
+  assert.match(engine, /vix\.value >= 28/);
+  assert.match(engine, /vix\.value >= 20/);
+  assert.match(engine, /macroConvictionScore/);
+  assert.match(engine, /getUtcLiquidityWindow/);
+  assert.match(context, /macroConvictionScore: macroConviction\.macroConvictionScore/);
+  assert.match(context, /regimeAlignment: macroConviction\.regimeAlignment/);
+  assert.match(context, /macroConviction\.thresholdMet/);
+  assert.match(types, /tenYearYield\?: number/);
+  assert.match(types, /forwardPolicyRate\?: number/);
+});
+
+test('VIX risk governance uses 1x below 20, half risk from 20 to below 28, and lockout from 28', () => {
+  const shield = read('../lib/quant/sovereignShield.ts');
+  const conviction = read('../lib/macro/convictionEngine.ts');
+  assert.match(shield, /vix >= 28/);
+  assert.match(shield, /vix >= 20/);
+  assert.match(conviction, /if \(vix\.value >= 28\) return 0/);
+  assert.match(conviction, /if \(vix\.value >= 20\) return 0\.5/);
+  assert.match(conviction, /return 1/);
+});
