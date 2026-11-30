@@ -42,7 +42,8 @@ export default async function MacroResearchPage() {
   const cards = [
     { href: '/#regimes', title: 'Cross-Asset & Rates Matrix', description: 'US nominal and real yields, breakevens, broad USD, volatility, energy and credit context with observation provenance.', status: crossAssetCount + ' verified observations in current snapshot' },
     { href: '/research/notebook', title: 'Research Hypothesis Notebook', description: 'Record falsifiable macro theses, null hypotheses, evidence requirements, parameters and explicit invalidation criteria.', status: 'Private browser storage · draft records only' },
-    { href: '/validation', title: 'Strategy Validation Workbench', description: 'Analyse actual closed MT5 outcomes and imported trade records with walk-forward and Monte Carlo diagnostics.', status: 'No sample performance data · evidence-led validation' },
+    { href: '/research/validation', title: 'Strategy Validation Workbench', description: 'Analyse actual imported closed-trade outcomes with net-R metrics, confidence intervals, moving-block bootstrap and chronological walk-forward folds.', status: 'Local-only · actual imported outcomes only' },
+    { href: '/validation', title: 'MT5 Trade History', description: 'Inspect broker-linked closed deals and account history received from the authenticated MT5 connection.', status: 'Requires a live authenticated MT5 account link' },
     { href: '/workbench', title: 'Macro Regime Validation', description: 'Inspect point-in-time data requirements and the release gate for historical macro regime validation.', status: 'Historical performance withheld until verified' },
   ];
 
