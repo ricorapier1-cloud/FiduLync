@@ -16,11 +16,30 @@ export function observationAgeMs(date: string | undefined, nowMs = Date.now()): 
   return nowMs - timestamp;
 }
 
+function elapsedBusinessDays(timestamp: number, nowMs: number): number {
+  const start = new Date(timestamp);
+  const end = new Date(nowMs);
+  let cursor = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
+  const endDay = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+  let days = 0;
+  while (cursor < endDay) {
+    cursor += 86_400_000;
+    const weekday = new Date(cursor).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) days += 1;
+  }
+  return days;
+}
+
 export function isObservationFresh(
   date: string | undefined,
   cadence: ObservationCadence,
   nowMs = Date.now(),
 ): boolean {
   const age = observationAgeMs(date, nowMs);
-  return age !== null && age >= -5 * 60_000 && age <= CADENCE_TTL_DAYS[cadence] * 86_400_000;
+  if (age === null || age < -5 * 60_000) return false;
+  if (cadence === 'DAILY') {
+    const timestamp = Date.parse(date!);
+    return elapsedBusinessDays(timestamp, nowMs) <= 2;
+  }
+  return age <= CADENCE_TTL_DAYS[cadence] * 86_400_000;
 }
