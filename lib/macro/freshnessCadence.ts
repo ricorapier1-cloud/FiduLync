@@ -32,7 +32,7 @@ export function normalizeObservationPeriod(value: string): number | null {
     day = Number(daily[3]);
     dailyObservation = true;
   } else {
-    if (raw.includes('T') && !/(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(raw)) return null;
+    if (raw.includes('T') && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) return null;
     const timestamp = Date.parse(raw);
     return Number.isFinite(timestamp) ? timestamp : null;
   }
