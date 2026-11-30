@@ -1,5 +1,6 @@
 import 'server-only';
 import type { TreasuryYieldData } from '@/types/macro';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 type YieldRow = { date: string; values: Record<string, number> };
 
@@ -78,7 +79,7 @@ export async function getTreasuryYieldData(): Promise<TreasuryYieldData> {
     twoYearTenYearSpreadBps: Math.round((matched.nominal10YPct - matched.nominal2YPct) * 100),
     twoYearThreeMonthSpreadBps: Math.round((matched.nominal2YPct - matched.nominal3MPct) * 100),
     breakevenTenYearPct: matched.breakevenTenYearPct,
-    freshness: ageMs <= 7 * 24 * 60 * 60 * 1000 ? 'LATEST PUBLISHED' : 'STALE',
+    freshness: isFreshByCadence(matched.date, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
     history: history.slice(0, 260),
   };
 }
