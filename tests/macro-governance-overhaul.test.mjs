@@ -79,7 +79,7 @@ test('macro freshness follows quarterly, monthly, weekly and business-day public
   assert.match(freshness, /QUARTERLY: 105/);
   assert.match(freshness, /MONTHLY: 45/);
   assert.match(freshness, /WEEKLY: 10/);
-  assert.match(freshness, /DAILY: 5/);
+  assert.match(freshness, /DAILY: 3/);
   assert.match(telemetry, /isFresh\(usd\?\.gdpObservationDate, 'QUARTERLY'\)/);
   assert.match(telemetry, /isFresh\(usd\?\.inflationObservationDate, 'MONTHLY'\)/);
   assert.match(telemetry, /isFresh\(item\.reportDate, 'WEEKLY'\)/);
