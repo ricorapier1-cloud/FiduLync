@@ -64,6 +64,26 @@ type Payload = {
   error?: string;
 };
 
+type Mt5Status = {
+  authStatus: 'VERIFIED' | 'INVALID TOKEN' | 'UNVERIFIED';
+  status: string;
+  lastHeartbeatUtc: string | null;
+  heartbeatAgeSeconds: number | null;
+  connectedBroker: string | null;
+  connectedBrokerServer: string | null;
+  accountEquity: number | null;
+  accountBalance: number | null;
+  liveSpread: number | null;
+  spreadPoints: number | null;
+  spreadSymbol: string | null;
+  dailyTradeCount: number | null;
+  dailyLossCount: number | null;
+  dailyLossLimit: number;
+  heartbeatFresh: boolean;
+  governanceVerified: boolean;
+  reason?: string | null;
+};
+
 type MarketDataStatus = {
   quoteStatus: string;
   quoteExecutionGrade: boolean;
@@ -123,16 +143,30 @@ export default function AccountsPage() {
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [selectedAccountKey, setSelectedAccountKey] = useState('');
   const [marketData, setMarketData] = useState<MarketDataStatus | null>(null);
+  const [mt5Status, setMt5Status] = useState<Mt5Status | null>(null);
+  const [authStatus, setAuthStatus] = useState<'UNVERIFIED' | 'VERIFIED' | 'INVALID TOKEN'>('UNVERIFIED');
   const [marketDataError, setMarketDataError] = useState<string | null>(null);
   const [now, setNow] = useState(0);
 
   const refresh = useCallback(async (credential: string, preferredAccountKey = '') => {
     if (!credential.trim()) return;
     setStatus((current) => current === 'CONNECTED' ? current : 'CONNECTING');
+    setAuthStatus('UNVERIFIED');
     try {
+      const authorization = { Authorization: 'Bearer ' + credential.trim() };
+      const statusResponse = await fetch('/api/v1/mt5-status', { cache: 'no-store', headers: authorization });
+      const statusData = await statusResponse.json() as Mt5Status & { error?: string };
+      if (statusResponse.status === 401) {
+        setAuthStatus('INVALID TOKEN');
+        setMt5Status({ ...statusData, authStatus: 'INVALID TOKEN' });
+        throw new Error('Invalid MT5_ACCOUNT_READ_TOKEN. Check the Vercel Production value.');
+      }
+      if (!statusResponse.ok) throw new Error(statusData.error ?? 'MT5 status handshake unavailable.');
+      setAuthStatus('VERIFIED');
+      setMt5Status(statusData);
       const response = await fetch('/api/v1/accounts', {
         cache: 'no-store',
-        headers: { Authorization: 'Bearer ' + credential.trim() },
+        headers: authorization,
       });
       const data = await response.json() as Payload;
       if (!response.ok) throw new Error(data.error ?? 'Account service unavailable.');
@@ -148,9 +182,10 @@ export default function AccountsPage() {
         : data.accounts?.length ? '' : 'No MT5 account snapshot has been received yet.');
     } catch (error) {
       setStatus('ERROR');
+      if (authStatus !== 'INVALID TOKEN') setAuthStatus((current) => current === 'VERIFIED' ? current : 'INVALID TOKEN');
       setMessage(error instanceof Error ? error.message : 'Could not retrieve private account data.');
     }
-  }, []);
+  }, [authStatus]);
 
   const refreshMarketData = useCallback(async (credential: string, accountKey: string) => {
     if (!credential || !accountKey) {
@@ -310,6 +345,8 @@ export default function AccountsPage() {
     setPayload(null);
     setSelectedAccountKey('');
     setMarketData(null);
+    setMt5Status(null);
+    setAuthStatus('UNVERIFIED');
     setStatus('DISCONNECTED');
     setMessage('Private account data disconnected from this browser session.');
   };
@@ -323,7 +360,7 @@ export default function AccountsPage() {
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">MT5 Account Link</h1>
             <p className="mt-1 text-sm text-slate-400">Read-only broker snapshots, positions, closed trades and market-data integrity.</p>
           </div>
-          <Link href="/desk" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800">
+          <Link href="/" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800">
             Return to Desk
           </Link>
         </div>
@@ -347,7 +384,7 @@ export default function AccountsPage() {
               placeholder="Paste MT5_ACCOUNT_READ_TOKEN"
               className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-cyan-400"
             />
-            <button onClick={saveToken} className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">
+            <button onClick={saveToken} disabled={token.trim().length < 32 || status === 'CONNECTING'} className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40">
               Save & Connect
             </button>
             <button onClick={disconnect} className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800">
@@ -356,6 +393,32 @@ export default function AccountsPage() {
           </div>
           {message && <p className="mt-3 text-sm text-amber-200">{message}</p>}
           {lastRefresh && <p className="mt-2 text-xs text-slate-500">Account API last refreshed: {utcToWat(lastRefresh)} WAT</p>}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[10px] font-mono text-slate-500">TOKEN AUTHENTICATION</p>
+              <p className={'mt-1 text-sm font-semibold ' + (authStatus === 'VERIFIED' ? 'text-emerald-300' : authStatus === 'INVALID TOKEN' ? 'text-rose-300' : 'text-slate-300')}>{authStatus}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[10px] font-mono text-slate-500">LATEST EA HEARTBEAT</p>
+              <p className="mt-1 text-sm font-semibold text-slate-100">{utcToWat(mt5Status?.lastHeartbeatUtc)} WAT</p>
+              <p className="mt-1 text-[10px] text-slate-500">{mt5Status?.heartbeatAgeSeconds === null || mt5Status?.heartbeatAgeSeconds === undefined ? 'Age unavailable' : mt5Status.heartbeatAgeSeconds + ' seconds old'}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[10px] font-mono text-slate-500">BROKER / SERVER</p>
+              <p className="mt-1 text-sm font-semibold text-slate-100">{mt5Status?.connectedBroker ?? '—'}</p>
+              <p className="mt-1 text-[10px] text-slate-500">{mt5Status?.connectedBrokerServer ?? 'Not connected'}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[10px] font-mono text-slate-500">DAILY LOSS GOVERNANCE</p>
+              <p className="mt-1 text-sm font-semibold text-slate-100">{mt5Status?.dailyLossCount ?? '—'} / {mt5Status?.dailyLossLimit ?? 2} losses</p>
+              <p className="mt-1 text-[10px] text-slate-500">{mt5Status?.dailyTradeCount === null || mt5Status?.dailyTradeCount === undefined ? 'Trade count unavailable' : mt5Status.dailyTradeCount + ' closed trades · broker-server day'}</p>
+            </div>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">HEARTBEAT EQUITY / BALANCE</p><p className="mt-1 text-sm text-slate-100">{mt5Status?.accountEquity === null || mt5Status?.accountEquity === undefined ? '—' : number(mt5Status.accountEquity)} / {mt5Status?.accountBalance === null || mt5Status?.accountBalance === undefined ? '—' : number(mt5Status.accountBalance)}</p></div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">LIVE SPREAD</p><p className="mt-1 text-sm text-slate-100">{mt5Status?.liveSpread === null || mt5Status?.liveSpread === undefined ? '—' : number(mt5Status.liveSpread, 5)} {mt5Status?.spreadSymbol ?? ''}</p><p className="mt-1 text-[10px] text-slate-500">{mt5Status?.spreadPoints === null || mt5Status?.spreadPoints === undefined ? 'No fresh quote' : number(mt5Status.spreadPoints, 1) + ' points'}</p></div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">EA HEARTBEAT STATUS</p><p className={'mt-1 text-sm font-semibold ' + (mt5Status?.heartbeatFresh ? 'text-emerald-300' : 'text-amber-200')}>{mt5Status?.status ?? 'NOT CHECKED'}</p><p className="mt-1 text-[10px] text-slate-500">{mt5Status?.reason ?? (mt5Status?.governanceVerified ? 'Governance verified' : 'Governance evidence incomplete')}</p></div>
+          </div>
         </section>
 
         <section className="mt-6 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.035] p-5">
