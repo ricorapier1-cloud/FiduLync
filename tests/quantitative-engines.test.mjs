@@ -616,7 +616,8 @@ test('Sovereign Shield fails closed when VIX evidence is missing or invalid', ()
   assert.match(shield, /!vixAvailable \? 'DATA_UNAVAILABLE'/);
   assert.match(shield, /status === 'DATA_UNAVAILABLE'/);
   assert.match(shield, /!vixAvailable\) reasons\.push\('VIX_UNAVAILABLE'\)/);
-  assert.match(shield, /vix >= 32/);
+  assert.match(shield, /vix >= 28/);
+  assert.match(shield, /vix >= 20/);
   assert.match(deskTypes, /'DATA_UNAVAILABLE'/);
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const xauContext = read('../app/api/v1/xauusd-context/route.ts');
