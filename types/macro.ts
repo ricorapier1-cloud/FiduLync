@@ -38,6 +38,12 @@ export type MacroCurrency = {
   cpi?: number;
   twoYearYield?: number;
   twoYearYieldSource?: 'provider' | 'reference';
+  tenYearYield?: number;
+  tenYearYieldSource?: 'provider' | 'reference';
+  tenYearYieldObservationDate?: string;
+  forwardPolicyRate?: number;
+  forwardPolicyRateSource?: 'provider' | 'reference';
+  forwardPolicyRateObservationDate?: string;
   twoYearYieldProvider?: string;
   policyRateSource?: 'provider' | 'reference';
   inflationSource?: 'provider' | 'reference';
@@ -48,7 +54,12 @@ export type MacroCurrency = {
   gdpProvider?: string;
   unemploymentProvider?: string;
   wageGrowthProvider?: string;
+  nonfarmPayrollsYoY?: number;
+  nonfarmPayrollsObservationDate?: string;
+  nonfarmPayrollsProvider?: string;
   twoYearYieldObservationDate?: string;
+  tenYearYieldProvider?: string;
+  forwardPolicyRateProvider?: string;
   stance: string;
   gdpGrowthYoY?: number;
   gdpObservationDate?: string;
@@ -220,6 +231,8 @@ export type MacroSnapshot = {
   calendarProvider?: 'FAIRECONOMY_PUBLIC' | 'FINNHUB' | 'FMP' | 'CUSTOM_MACRO_PROVIDER';
   calendarRetrievedAtUtc?: string;
   calendarCoverageEndUtc?: string;
+  providerLatencyMs?: Record<string, number>;
+  providerLatencyCapturedAtUtc?: string;
   ecbRates?: Record<string, number>;
   currencies: MacroCurrency[];
   cot: CotPosition[];

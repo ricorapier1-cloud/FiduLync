@@ -6,6 +6,7 @@ import type { MacroSnapshot } from '@/types/macro';
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { getProviderTelemetry } from '@/lib/macro/providerTelemetry';
+import { isObservationFresh } from '@/lib/macro/freshness';
 
 export type FundamentalSignal = {
   score: number;
@@ -21,7 +22,7 @@ let fredPermissionCleanup: Promise<void> | null = null;
 export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnapshot> {
   let snapshot: MacroSnapshot;
   const fredStorageAllowed = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false';
-  const cacheKey = fredStorageAllowed ? 'macro:snapshot:v5:fred' : 'macro:snapshot:v5:no-fred';
+  const cacheKey = fredStorageAllowed ? 'macro:snapshot:v6:fred' : 'macro:snapshot:v6:no-fred';
   try {
     snapshot = await getCachedData(cacheKey, async () => sanitizeMacroSnapshotPermissions(await loadMacroSnapshot()), 900, forceRefresh);
     if (!fredStorageAllowed) {
@@ -31,6 +32,7 @@ export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnaps
           deleteCachedData('macro:snapshot:v4:fred'),
           deleteCachedData('macro:snapshot:v4:no-fred'),
           deleteCachedData('macro:snapshot:v5:fred'),
+          deleteCachedData('macro:snapshot:v6:fred'),
           ...['DFII10', 'T10YIE', 'DGS2', 'DTB3', 'BAMLH0A0HYM2', 'VIXCLS'].map((seriesId) => deleteCachedData(`xau:fred:${seriesId}:v1`)),
           purgeFREDStorageArtifacts(snapshot),
         ]).then(() => undefined).catch((error) => {
@@ -78,14 +80,14 @@ export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): Fun
   const verified = (currency: NonNullable<typeof base>) => currency.policyRateSource === 'provider'
     && currency.inflationSource === 'provider'
     && isFreshMacroObservation(currency.policyRateObservationDate, 180)
-    && isFreshMacroObservation(currency.inflationObservationDate, currency.code === 'AUD' ? 180 : 120);
+    && isFreshMacroObservation(currency.inflationObservationDate, 45);
   if (!verified(base) || !verified(quote)) return null;
   const baseCotRaw = snapshot.cot.find((position) => position.market === baseCode);
   const quoteCotRaw = snapshot.cot.find((position) => position.market === quoteCode);
   const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
-    && baseCotRaw.percentile !== null && isFreshMacroObservation(baseCotRaw.reportDate, 14) ? baseCotRaw : undefined;
+    && baseCotRaw.percentile !== null && isFreshMacroObservation(baseCotRaw.reportDate, 10) ? baseCotRaw : undefined;
   const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
-    && quoteCotRaw.percentile !== null && isFreshMacroObservation(quoteCotRaw.reportDate, 14) ? quoteCotRaw : undefined;
+    && quoteCotRaw.percentile !== null && isFreshMacroObservation(quoteCotRaw.reportDate, 10) ? quoteCotRaw : undefined;
   const policyDiffBps = base
     ? Math.round((base.policyRate - quote.policyRate) * 100)
     : Math.round(-quote.policyRate * 100);
@@ -95,8 +97,8 @@ export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): Fun
   const cotPositionDiff = baseCot && quoteCot && baseCot.percentile !== null && quoteCot.percentile !== null
     ? Math.round(baseCot.percentile - quoteCot.percentile) : null;
   const twoYearDiffBps = base.twoYearYieldSource === 'provider' && quote.twoYearYieldSource === 'provider'
-    && isFreshMacroObservation(base.twoYearYieldObservationDate, 60)
-    && isFreshMacroObservation(quote.twoYearYieldObservationDate, 60)
+    && isObservationFresh(base.twoYearYieldObservationDate, 'DAILY')
+    && isObservationFresh(quote.twoYearYieldObservationDate, 'DAILY')
     && base.twoYearYield !== undefined && quote.twoYearYield !== undefined
       ? Math.round((base.twoYearYield - quote.twoYearYield) * 100) : null;
   // Cross-asset risk appetite remains unavailable until synchronized market feeds exist.

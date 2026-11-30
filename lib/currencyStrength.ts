@@ -1,70 +1,32 @@
 import type { MacroSnapshot } from '@/types/macro';
+import { getEightCurrencyConviction } from '@/lib/macro/convictionEngine';
 
 export const MAJOR_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK'] as const;
 export type MajorCurrency = (typeof MAJOR_CURRENCIES)[number];
 export type CurrencyStrength = { currency: MajorCurrency; score: number };
 
-const CORE_FX_UNIVERSE: readonly MajorCurrency[] = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
-
-function inflationFreshnessDays(currencyCode: string): number {
-  return currencyCode === 'AUD' ? 180 : 120;
-}
-
-function isFreshObservation(date: string | undefined, maxAgeDays: number): boolean {
-  if (!date || !/(?:Z|[+-]\d{2}:?\d{2})$|^\d{4}-\d{2}(?:-\d{2})?$/.test(date)) return false;
-  const timestamp = Date.parse(date);
-  const age = Date.now() - timestamp;
-  return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
+/**
+ * UI-compatible projection of the institutional conviction engine.
+ * Incomplete currencies are omitted here rather than assigned neutral or fabricated scores.
+ * The API's detailed currencyConviction array retains all eight currencies and their blockers.
+ */
+export function getCurrencyStrengthIndex(snapshot: MacroSnapshot): CurrencyStrength[] {
+  return getEightCurrencyConviction(snapshot)
+    .flatMap((item) => item.normalizedScore === null
+      ? []
+      : [{ currency: item.currency, score: item.normalizedScore }])
+    .sort((left, right) => right.score - left.score || left.currency.localeCompare(right.currency));
 }
 
 function hourInZone(date: Date, timeZone: string): number {
   const part = new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date).find((part) => part.type === 'hour')?.value;
+    timeZone, hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date).find((item) => item.type === 'hour')?.value;
   return part ? Number(part) : NaN;
 }
 
-/**
- * Cross-sectional macro strength is unavailable unless every core traded FX
- * currency has a fresh policy-rate and monthly inflation observation.
- * This is a descriptive factor score, not a probability of winning a trade.
- */
-export function getCurrencyStrengthIndex(snapshot: MacroSnapshot): CurrencyStrength[] {
-  const byCode = new Map<string, MacroSnapshot['currencies'][number]>();
-  for (const item of snapshot.currencies) {
-    if (byCode.has(item.code)) return [];
-    byCode.set(item.code, item);
-  }
-
-  const currencies = CORE_FX_UNIVERSE.map((code) => byCode.get(code));
-  if (currencies.some((item) => !item
-    || item.policyRateSource !== 'provider'
-    || item.inflationSource !== 'provider'
-    || !isFreshObservation(item.policyRateObservationDate, 180)
-    || !isFreshObservation(item.inflationObservationDate, inflationFreshnessDays(item.code)))) {
-    return [];
-  }
-
-  const rawScores = currencies.map((currency) => ({
-    currency: currency!.code as MajorCurrency,
-    raw: currency!.policyRate * 0.5
-      + (currency!.policyRate - currency!.inflation) * 0.5,
-  }));
-  const mean = rawScores.reduce((total, item) => total + item.raw, 0) / rawScores.length;
-  const maxDeviation = Math.max(...rawScores.map((item) => Math.abs(item.raw - mean)), 0.01);
-  return rawScores
-    .map(({ currency, raw }) => ({
-      currency,
-      score: Math.round(Math.max(-100, Math.min(100, ((raw - mean) / maxDeviation) * 100))),
-    }))
-    .sort((left, right) => right.score - left.score || left.currency.localeCompare(right.currency));
-}
-
+/** Liquidity labels are descriptive; execution eligibility is evaluated in UTC by convictionEngine. */
 export function getLiquiditySession(date = new Date()): 'ASIAN_RANGE' | 'LONDON_KILLZONE' | 'NY_OVERLAP' | 'OFF_HOURS' {
-  // Session windows use IANA zones so US/UK daylight-saving changes do not
-  // shift the displayed market session by an hour.
   const watHour = hourInZone(date, 'Africa/Lagos');
   const newYorkHour = hourInZone(date, 'America/New_York');
   const tokyoHour = hourInZone(date, 'Asia/Tokyo');

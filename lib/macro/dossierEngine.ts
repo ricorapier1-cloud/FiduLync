@@ -5,6 +5,7 @@ import type {
   MacroSnapshot,
   PairDossier,
 } from '@/types/macro';
+import { isObservationFresh } from '@/lib/macro/freshness';
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 
@@ -25,10 +26,6 @@ function isFreshObservation(date: string | undefined, maxAgeDays: number): boole
   return Number.isFinite(timestamp) && age >= -5 * 60_000 && age <= maxAgeDays * 86_400_000;
 }
 
-function inflationFreshnessDays(currencyCode: string): number {
-  return currencyCode === 'AUD' ? 180 : 120;
-}
-
 export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): PairDossier {
   const normSymbol = symbol.trim().toUpperCase();
   const isGold = normSymbol === 'XAUUSD';
@@ -47,9 +44,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const baseCotRaw = snapshot.cot.find((c) => c.market === (isGold ? 'GOLD' : base));
   const quoteCotRaw = snapshot.cot.find((c) => c.market === quote);
   const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
-    && baseCotRaw.percentile !== null && isFreshObservation(baseCotRaw.reportDate, 14) ? baseCotRaw : undefined;
+    && baseCotRaw.percentile !== null && isFreshObservation(baseCotRaw.reportDate, 10) ? baseCotRaw : undefined;
   const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
-    && quoteCotRaw.percentile !== null && isFreshObservation(quoteCotRaw.reportDate, 14) ? quoteCotRaw : undefined;
+    && quoteCotRaw.percentile !== null && isFreshObservation(quoteCotRaw.reportDate, 10) ? quoteCotRaw : undefined;
 
   // Missing data detection and penalty
   let missingComponents = 0;
@@ -60,12 +57,12 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
 
   const quoteVerified = quoteCcy?.policyRateSource === 'provider' && quoteCcy.inflationSource === 'provider'
     && isFreshObservation(quoteCcy.policyRateObservationDate, 180)
-    && isFreshObservation(quoteCcy.inflationObservationDate, inflationFreshnessDays(quoteCcy.code));
+    && isFreshObservation(quoteCcy.inflationObservationDate, 45);
   const baseVerified = isGold
     ? false
     : baseCcy?.policyRateSource === 'provider' && baseCcy.inflationSource === 'provider'
       && isFreshObservation(baseCcy.policyRateObservationDate, 180)
-      && isFreshObservation(baseCcy.inflationObservationDate, inflationFreshnessDays(baseCcy.code));
+      && isFreshObservation(baseCcy.inflationObservationDate, 45);
   const essentialEvidenceVerified = quoteVerified && baseVerified;
   let confidence: ConfidenceLevel = 'INSUFFICIENT_EVIDENCE';
   if (essentialEvidenceVerified && missingComponents === 0) confidence = 'HIGH';
@@ -85,9 +82,9 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const realPolicyRateDiffBps = essentialEvidenceVerified && baseRealPolicyRate !== null && quoteRealPolicyRate !== null
     ? Math.round((baseRealPolicyRate - quoteRealPolicyRate) * 100) : null;
 
-  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isFreshObservation(baseCcy.twoYearYieldObservationDate, 14)
+  const base2Y = !isGold && baseCcy?.twoYearYieldSource === 'provider' && isObservationFresh(baseCcy.twoYearYieldObservationDate, 'DAILY')
     ? baseCcy.twoYearYield ?? null : null;
-  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isFreshObservation(quoteCcy.twoYearYieldObservationDate, 14)
+  const quote2Y = quoteCcy?.twoYearYieldSource === 'provider' && isObservationFresh(quoteCcy.twoYearYieldObservationDate, 'DAILY')
     ? quoteCcy.twoYearYield ?? null : null;
   const twoYearYieldDiffBps = base2Y !== null && quote2Y !== null
     ? Math.round((base2Y - quote2Y) * 100)
@@ -177,23 +174,23 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
     && calendarCoverageEndMs >= now + 24 * 60 * 60_000;
   const relevantEvents = calendarVerified
     ? snapshot.catalysts.filter((event) => relevantRegions.has(event.region)) : [];
-  const activeHighImpactLockout = !calendarVerified || relevantEvents.some((event) => event.impact === 'High'
-    && Math.abs(Date.parse(event.scheduledAt) - now) <= 30 * 60 * 1000);
+  // Calendar events may be shown as informational catalysts, but event-risk authority belongs to MT5.
+  const activeHighImpactLockout = false;
   const upcoming = relevantEvents.filter((event) => Date.parse(event.scheduledAt) >= now)
     .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt));
   const nextCatalyst = calendarVerified && upcoming[0] ? {
     title: upcoming[0].title, scheduledAt: upcoming[0].scheduledAt, region: upcoming[0].region,
     impact: upcoming[0].impact, lockoutActive: activeHighImpactLockout,
   } : null;
-  // Calendar uncertainty itself is a lockout; absence of events is not proof of no event risk.
-  const eventRiskLockout = activeHighImpactLockout;
+  // Preserve the legacy field for consumers; false means MacroLync does not assert an event lockout.
+  // It is not evidence that the event window is clear. EAs must query native MT5 calendar data.
+  const eventRiskLockout = false;
 
   // Invalidation triggers
   const riskRegimeInvalidation = crossAsset.globalRiskAppetite === 'UNAVAILABLE'
     ? 'Cross-asset risk-regime invalidation cannot be assessed until a verified risk feed is connected.'
     : `Global risk sentiment regime flipping to ${crossAsset.globalRiskAppetite === 'RISK_ON' ? 'STRESS / RISK-OFF' : 'RISK-ON'}.`;
   const invalidationTriggers: string[] = [
-    ...(!calendarVerified ? ['Economic calendar is unavailable, stale, or lacks verified forward coverage.'] : []),
     `Unexpected central bank policy rate change or forward guidance shift by ${baseProfile?.centralBank ?? base}.`,
     `Tier-1 inflation print diverging more than 40 bps from consensus for ${quoteProfile?.country ?? quote}.`,
     policyDiffBps === null ? 'Policy differential is unavailable; no numerical invalidation threshold is inferred.'

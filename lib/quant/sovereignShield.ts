@@ -11,6 +11,7 @@ export type SovereignShieldInput = {
   spreadMultipleOfSessionBaseline?: number | null;
   eventMinutesAway?: number | null;
   isCentralBankRateDecision?: boolean;
+  eventLockoutWindowMinutes?: number | null;
   cotPercentiles?: Array<{ symbol: string; percentile: number | null }>;
   governance: GovernanceState;
 };
@@ -32,10 +33,10 @@ export function evaluateMarketRiskShield(input: MarketRiskShieldInput): MarketRi
   const reasons: string[] = [];
   const vix = input.vix;
   const vixAvailable = typeof vix === 'number' && Number.isFinite(vix);
-  const volatilityLock = (vixAvailable && vix >= 32)
+  const volatilityLock = (vixAvailable && vix >= 28)
     || (typeof input.intradayRangeAtrMultiple === 'number'
       && Number.isFinite(input.intradayRangeAtrMultiple) && input.intradayRangeAtrMultiple > 2.5);
-  const elevated = !volatilityLock && vixAvailable && vix >= 25;
+  const elevated = !volatilityLock && vixAvailable && vix >= 20;
   const status: SovereignShieldStatus = volatilityLock ? 'BLACK_SWAN_LOCKOUT'
     : !vixAvailable ? 'DATA_UNAVAILABLE'
       : elevated ? 'ELEVATED_VOLATILITY_HALF_RISK' : 'NORMAL';
@@ -52,7 +53,7 @@ export function evaluateMarketRiskShield(input: MarketRiskShieldInput): MarketRi
   if (spreadBlowoutBlock) reasons.push('SPREAD_BLOWOUT_BLOCK');
 
   const eventWindow = input.eventMinutesAway !== null && input.eventMinutesAway !== undefined
-    && Math.abs(input.eventMinutesAway) <= (input.isCentralBankRateDecision ? 60 : 30);
+    && Math.abs(input.eventMinutesAway) <= Math.max(0, input.eventLockoutWindowMinutes ?? (input.isCentralBankRateDecision ? 30 : 30));
   if (eventWindow) reasons.push(input.isCentralBankRateDecision
     ? 'CENTRAL_BANK_RATE_DECISION_LOCKOUT' : 'TIER_ONE_EVENT_LOCKOUT');
 

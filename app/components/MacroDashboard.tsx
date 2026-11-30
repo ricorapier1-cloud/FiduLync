@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import BrandGlyph from '@/components/BrandGlyph';
 import { generatePairDossier, G8_PAIRS } from '@/lib/macro/dossierEngine';
 import type { MacroSnapshot, PairDossier } from '@/types/macro';
+import { isObservationFresh } from '@/lib/macro/freshness';
 import type { GoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import DeskTerminal from '@/app/components/DeskTerminal';
 import PairOpportunityBoard from '@/app/components/PairOpportunityBoard';
@@ -20,14 +21,12 @@ const pairs = G8_PAIRS.map((symbol) => ({
   quote: symbol.slice(3, 6),
 }));
 
-function inflationFreshnessDays(currencyCode: string) { return currencyCode === 'AUD' ? 180 : 120; }
-
 function isFreshQuarter(period: string | undefined) {
   const match = period?.match(/^(\d{4})Q([1-4])$/);
   if (!match) return false;
   const quarterEnd = Date.UTC(Number(match[1]), Number(match[2]) * 3, 0);
   const age = Date.now() - quarterEnd;
-  return age >= -5 * 60_000 && age <= 180 * 86_400_000;
+  return age >= -5 * 60_000 && age <= 105 * 86_400_000;
 }
 
 function isFreshObservation(date: string | undefined, maxAgeDays: number) {
@@ -91,7 +90,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
     return currencies
       .map((c) => {
         const verifiedPolicy = c.policyRateSource === 'provider' && isFreshObservation(c.policyRateObservationDate, 180);
-        const verifiedInflation = c.inflationSource === 'provider' && isFreshObservation(c.inflationObservationDate, inflationFreshnessDays(c.code));
+        const verifiedInflation = c.inflationSource === 'provider' && isFreshObservation(c.inflationObservationDate, 45);
         const realRate = verifiedPolicy && verifiedInflation ? c.policyRate - c.inflation : null;
         return {
           code: c.code,
@@ -278,7 +277,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             <tbody>
               {currencies.map((currency) => {
                 const verifiedPolicy = currency.policyRateSource === 'provider' && isFreshObservation(currency.policyRateObservationDate, 180);
-                const verifiedInflation = currency.inflationSource === 'provider' && isFreshObservation(currency.inflationObservationDate, inflationFreshnessDays(currency.code));
+                const verifiedInflation = currency.inflationSource === 'provider' && isFreshObservation(currency.inflationObservationDate, 45);
                 const realRate = verifiedPolicy && verifiedInflation ? currency.policyRate - currency.inflation : null;
                 return (
                   <tr key={currency.code}>
@@ -293,7 +292,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                       <small>{verifiedInflation ? `PROVIDER ${currency.inflationProvider ?? 'UNSPECIFIED'} · OBS ${currency.inflationObservationDate}` : currency.inflationSource === 'provider' ? `STALE / DATE ${currency.inflationObservationDate ?? 'UNKNOWN'}` : 'REFERENCE / NOT SCORED'}</small>
                     </td>
                     <td className="mono">
-                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isFreshObservation(currency.twoYearYieldObservationDate, 60) ? '—' : (
+                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isObservationFresh(currency.twoYearYieldObservationDate, 'DAILY') ? '—' : (
                         <>
                           {formatRate(currency.twoYearYield)}
                           <small>PROVIDER {currency.twoYearYieldProvider ?? 'UNSPECIFIED'} · OBS {currency.twoYearYieldObservationDate}</small>
@@ -529,7 +528,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
           </div>
 
           <div className="macro-panel macro-catalyst-panel">
-            {sortedCatalysts.length === 0 && <p className="macro-empty">{calendarVerified ? 'No upcoming high-impact events are listed in the verified provider calendar through ' + snapshot.calendarCoverageEndUtc + '.' : 'Economic calendar is unavailable, stale, or lacks verified forward coverage. No-event status cannot be inferred; event lockout remains active.'}</p>}
+            {sortedCatalysts.length === 0 && <p className="macro-empty">{calendarVerified ? 'No upcoming high-impact events are listed in the verified provider calendar through ' + snapshot.calendarCoverageEndUtc + '.' : 'All adapters and cached forward coverage are unavailable or expire before the required 72-hour horizon. No-event status cannot be inferred; event lockout remains active.'}</p>}
             {sortedCatalysts.map((catalyst) => (
               <article className="macro-event" key={catalyst.id}>
                 <div className="macro-event-time">
@@ -553,7 +552,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             ))}
             <div className="macro-calendar-note">
               <BrandGlyph name="clock" size={14} />
-              <span>{calendarVerified ? 'Provider retrieved at ' + snapshot.calendarRetrievedAtUtc + '; coverage ends ' + snapshot.calendarCoverageEndUtc + '. High-impact releases enforce a 30-minute pre/post lockout.' : 'Calendar verification failed. All execution approval remains locked until a fresh provider calendar with forward coverage is available.'}</span>
+              <span>{calendarVerified ? 'Provider retrieved at ' + snapshot.calendarRetrievedAtUtc + '; coverage ends ' + snapshot.calendarCoverageEndUtc + '. High-impact releases enforce 30-minute pre/post lockouts; FOMC, NFP and CPI use 45 minutes.' : 'Calendar verification failed. All execution approval remains locked until a fresh provider calendar with forward coverage is available.'}</span>
             </div>
           </div>
         </section>
@@ -755,7 +754,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                     <span className="text-slate-300">{provider.name}</span>
                     <span className={provider.status === 'HEALTHY' ? 'text-emerald-400' : provider.status === 'STANDBY' ? 'text-slate-400' : provider.status === 'UNCONFIGURED' || provider.status === 'OFFLINE' ? 'text-rose-400' : 'text-amber-300'}>{provider.status === 'STANDBY' ? provider.detail?.startsWith('STANDBY • BIS ACTIVE') ? 'STANDBY • BIS ACTIVE' : provider.detail?.startsWith('STANDBY • ECB POLICY ACTIVE') ? 'STANDBY • ECB POLICY ACTIVE' : 'STANDBY' : provider.status}</span>
                   </div>
-                  <div className="text-[11px] text-slate-500 font-mono mt-1">{provider.freshness} · {provider.latencyMs === null ? 'Latency unmeasured' : `${provider.latencyMs} ms`}</div>
+                  <div className="text-[11px] text-slate-500 font-mono mt-1">{provider.freshness} · {provider.latencyMs === null ? 'Adapter latency unavailable' : `Adapter latency ${provider.latencyMs} ms`}</div>
                   <div className="text-[10px] text-slate-600 font-mono mt-1">{provider.latestObservationDate ? provider.name.startsWith('Economic Calendar') ? `Latest scheduled event ${provider.latestObservationDate} · UTC` : `Latest observation ${provider.latestObservationDate}` : provider.name.startsWith('Economic Calendar') && provider.status === 'HEALTHY' ? 'Active weekly event window · UTC' : 'Observation date not recorded'}{provider.lastSuccessfulSyncUtc ? ` · Retrieved ${provider.lastSuccessfulSyncUtc}` : ''}</div>
                   {provider.detail && <p className="text-[10px] text-slate-400 mt-2 leading-relaxed">{provider.detail}</p>}
                   {provider.nextAction && <p className="text-[10px] text-amber-300 mt-2 leading-relaxed">ACTION: {provider.nextAction}</p>}

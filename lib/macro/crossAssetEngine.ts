@@ -1,4 +1,5 @@
 import type { CrossAssetTelemetry, MacroRegime, MacroSnapshot } from '@/types/macro';
+import { isObservationFresh } from '@/lib/macro/freshness';
 
 /**
  * Populate only independently sourced observations attached to the snapshot.
@@ -7,9 +8,9 @@ import type { CrossAssetTelemetry, MacroRegime, MacroSnapshot } from '@/types/ma
 export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelemetry {
   const usd = snapshot.currencies.find((currency) => currency.code === 'USD');
   const verifiedTwoYear = usd?.twoYearYieldSource === 'provider'
-    && isFreshObservation(usd.twoYearYieldObservationDate, 14) ? usd.twoYearYield : null;
-  const treasury = snapshot.usTreasury?.freshness === 'LATEST PUBLISHED' ? snapshot.usTreasury : undefined;
-  const vixObservation = snapshot.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix : undefined;
+    && isObservationFresh(usd.twoYearYieldObservationDate, 'DAILY') ? usd.twoYearYield : null;
+  const treasury = snapshot.usTreasury && isObservationFresh(snapshot.usTreasury.observationDate, 'DAILY') ? snapshot.usTreasury : undefined;
+  const vixObservation = snapshot.vix && isObservationFresh(snapshot.vix.observationDate, 'DAILY') ? snapshot.vix : undefined;
   const wti = snapshot.energyMarkets?.wti.freshness === 'LATEST PUBLISHED' ? snapshot.energyMarkets.wti.valueUsdPerBarrel : null;
   const brent = snapshot.energyMarkets?.brent.freshness === 'LATEST PUBLISHED' ? snapshot.energyMarkets.brent.valueUsdPerBarrel : null;
   const latestObservationDate = [treasury?.observationDate, vixObservation?.observationDate, snapshot.energyMarkets?.wti.observationDate, snapshot.energyMarkets?.brent.observationDate]
@@ -23,7 +24,7 @@ export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelem
     usBreakevenTenYear: treasury?.breakevenTenYearPct ?? null,
     broadTradeWeightedUsd: null,
     vix: vixObservation?.value ?? null,
-    vixRegime: vixObservation ? vixObservation.value < 20 ? 'LOW' : vixObservation.value < 30 ? 'ELEVATED' : 'STRESS' : 'UNAVAILABLE',
+    vixRegime: vixObservation ? vixObservation.value < 20 ? 'LOW' : vixObservation.value < 28 ? 'ELEVATED' : 'STRESS' : 'UNAVAILABLE',
     goldUsd: null,
     crudeWti: wti,
     brentCrude: brent,
@@ -33,10 +34,6 @@ export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelem
     timestampUtc: latestObservationDate ?? snapshot.asOf ?? '',
     freshness: treasury || vixObservation || wti !== null || brent !== null ? 'LATEST PUBLISHED' : 'UNAVAILABLE',
   };
-}
-
-function inflationFreshnessDays(currencyCode: string): number {
-  return currencyCode === 'AUD' ? 180 : 120;
 }
 
 function isFreshObservation(date: string | undefined, maxAgeDays: number): boolean {
@@ -58,7 +55,7 @@ export function classifyMacroRegime(snapshot: MacroSnapshot): MacroRegime {
   const verified = g8.map((code) => snapshot.currencies.find((currency) => currency.code === code))
     .filter((currency) => currency?.policyRateSource === 'provider' && currency.inflationSource === 'provider'
       && isFreshObservation(currency.policyRateObservationDate, 180)
-      && isFreshObservation(currency.inflationObservationDate, inflationFreshnessDays(currency.code)));
+      && isFreshObservation(currency.inflationObservationDate, 45));
   if (verified.length < 4) return 'INSUFFICIENT_EVIDENCE';
 
   const rates = verified.map((currency) => currency!.policyRate);

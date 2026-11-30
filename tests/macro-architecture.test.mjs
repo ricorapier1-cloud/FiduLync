@@ -77,9 +77,12 @@ test('architecture: macro context API is read-only and contains no order executi
   assert.doesNotMatch(macroContextRoute, /OrderSend|executeOrder|brokerPassword|tradeLot/i);
   assert.match(macroContextRoute, /consume_api_rate_limit/);
   assert.match(macroContextRoute, /decision_status/);
-  assert.match(macroContextRoute, /UNVERIFIED_CALENDAR/);
+  assert.match(macroContextRoute, /getPairCalendarRisk\(snapshot, symbol\)/);
+  assert.match(macroContextRoute, /event_risk_status: calendarVerified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
   assert.match(macroContextRoute, /news_lockout: newsLockoutActive/);
-  assert.match(macroContextRoute, /const newsLockoutActive = !calendarVerified/);
+  assert.match(macroContextRoute, /event_risk_authority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE'/);
+  assert.match(macroContextRoute, /getPairMacroConviction/);
+  assert.match(macroContextRoute, /macroConviction\.thresholdMet/);
   assert.match(macroContextRoute, /pointInTimeIntegrity\.status === 'VERIFIED'/);
   assert.match(macroContextRoute, /Retry-After/);
 });
@@ -97,11 +100,29 @@ test('architecture: manual journal is retired and legacy route redirects to acco
 
 test('public MT5 bridge is read-only macro context with no licensing, heartbeat or synthetic tester path', () => {
   const bridge = read('../public/mql5/MacroLyncBridge.mqh');
+  const eventCalendar = read('../public/mql5/QuantCoreEconomicCalendar.mqh');
   assert.match(bridge, /api\/v1\/macro-context/);
   assert.match(bridge, /x-macro-key/);
   assert.match(bridge, /safe_to_trade = false/);
   assert.match(bridge, /allowedToTrade/);
   assert.match(bridge, /newsLockoutActive/);
+  assert.match(bridge, /DELEGATED_TO_MT5_EA/);
+  assert.match(bridge, /delegated_event_risk \? false : news_active == \"true\"/);
+  assert.match(bridge, /delegated_event_risk \? decision == \"INSUFFICIENT_EVIDENCE\"/);
+  assert.match(eventCalendar, /CalendarValueHistory/);
+  assert.match(eventCalendar, /CalendarEventById/);
+  assert.match(eventCalendar, /QCIsEconomicEventLocked/);
+  assert.match(eventCalendar, /InpQCTierOnePreMinutes = 45/);
+  assert.match(eventCalendar, /InpQCTierOnePostMinutes = 45/);
+  assert.match(eventCalendar, /InpQCEventForwardHours = 72/);
+  assert.match(eventCalendar, /TIER_ONE_RELEASE_BLACKOUT/);
+  assert.match(eventCalendar, /NATIVE_CALENDAR_UNSUPPORTED_IN_STRATEGY_TESTER/);
+  assert.match(eventCalendar, /QCSetCalendarFailure/);
+  assert.match(bridge, /#include \"QuantCoreEconomicCalendar\.mqh\"/);
+  assert.match(bridge, /QCIsEconomicEventLocked\(normalized_symbol\)/);
+  assert.match(bridge, /context\.native_calendar_verified = QCEconomicCalendarVerified\(\)/);
+  assert.equal(read('../public/QuantCoreEconomicCalendar.mqh'), eventCalendar);
+  assert.equal(read('../mql5/QuantCoreEconomicCalendar.mqh'), eventCalendar);
   assert.match(bridge, /activeSession/);
   assert.match(bridge, /macroRiskRegime/);
   assert.match(bridge, /directionalVerdict/);

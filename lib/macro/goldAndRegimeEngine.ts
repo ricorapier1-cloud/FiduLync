@@ -4,6 +4,7 @@ import { getCachedData } from '@/lib/redisCache';
 import { getCboeVixHistory } from '@/lib/cboeVix';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import type { MacroSnapshot } from '@/types/macro';
+import { isObservationFresh } from '@/lib/macro/freshness';
 
 type Observation = {
   date: string;
@@ -132,8 +133,7 @@ const FRED_SERIES = [
 ] as const;
 
 const QUOTE_MAX_AGE_MS = 60 * 60 * 1000;
-const FRED_MAX_AGE_MS = 10 * 24 * 60 * 60 * 1000;
-const CFTC_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const CFTC_MAX_AGE_MS = 10 * 24 * 60 * 60 * 1000;
 const FRED_WINDOW = 65;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -264,7 +264,7 @@ function makeDriver(
   if (!result) return makeUnavailableDriver(seriesId);
   const latest = result.value[0];
   if (!latest) return makeUnavailableDriver(seriesId);
-  const state = stateForObservation(latest.date, FRED_MAX_AGE_MS);
+  const state: FeedState = isObservationFresh(latest.date, 'DAILY') ? 'HEALTHY' : 'STALE';
   return {
     seriesId,
     value: latest.value,

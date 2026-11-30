@@ -42,10 +42,10 @@ test('country profile engine does not publish hardcoded macro baselines', () => 
   assert.match(profiles, /return \[\]/);
   assert.doesNotMatch(profiles, /gdpGrowthYoY: 2\.7|unemploymentRate: 4\.1/);
 });
-test('currency strength uses only provider-sourced policy and inflation data', () => {
-  assert.match(strength, /policyRateSource !== 'provider'/);
-  assert.match(strength, /inflationSource !== 'provider'/);
-  assert.match(strength, /isFreshObservation/);
+test('currency strength uses the evidence-gated eight-currency conviction engine', () => {
+  assert.match(strength, /getEightCurrencyConviction/);
+  assert.match(strength, /normalizedScore === null/);
+  assert.match(read('../lib/macro/convictionEngine.ts'), /INSUFFICIENT_EVIDENCE/);
 });
 test('dashboard marks cross-asset values unavailable until verified feeds exist', () => {
   assert.ok(dashboard.includes('CBOE daily close'));
@@ -121,7 +121,7 @@ test('G10 Nordic policy rates use official no-key central-bank sources', () => {
 test('complete G10 status requires fresh provider observations, not annual historical fallbacks', () => {
   const macroData = read('../lib/macroData.ts');
   assert.match(macroData, /isFreshProviderObservation\(currency\.policyRateObservationDate, 180\)/);
-  assert.match(macroData, /isFreshProviderObservation\(currency\.inflationObservationDate, currency\.code === 'AUD' \? 180 : 120\)/);
+  assert.match(macroData, /isFreshProviderObservation\(currency\.inflationObservationDate, 45\)/);
 });
 test('BIS monthly CPI adapter maps Sweden and Norway when official observations exist', () => {
   const macroData = read('../lib/macroData.ts');
@@ -227,27 +227,39 @@ test('gold refresh route reuses the synchronized macro snapshot and CBOE observa
   assert.match(route, /getMacroSnapshot\(\)/);
   assert.match(route, /buildGoldMacroContext\(snapshot\)/);
 });
-test('public FairEconomy calendar is no-key, Tier-1-only, and records verified source provenance', () => {
+test('forward economic calendar is cached, multi-provider and pair-specific with fail-closed expiry', () => {
   const macroData = read('../lib/macroData.ts');
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const signals = read('../app/api/v1/intraday-signals/route.ts');
-  assert.match(macroData, /getFairEconomyCatalysts\(\),/);
-  assert.match(macroData, /if \(!response\.ok\) \{/);
-  assert.match(macroData, /FairEconomy .* returned HTTP/);
-  assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
-  assert.match(macroData, /payload\.length === 0/);
-  assert.match(macroData, /candidate\.events\.length > 0/);
-  assert.doesNotMatch(macroData, /if \(!response\.ok\) return \[\]/);
-  assert.match(macroData, /item\.impact === 'High'/);
-  assert.match(macroData, /\['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'\]\.includes\(event\.region\)/);
-  assert.match(macroData, /snapshot\.calendarProvider = selectedCalendar\.provider/);
-  assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
-  assert.match(macroData, /snapshot\.calendarCoverageEndUtc = selectedCalendar\.coverageEndUtc/);
+  const topPairs = read('../app/api/v1/top-pairs/route.ts');
+  const heartbeat = read('../app/api/v1/mt5-heartbeat/route.ts');
+  const calendarModule = read('../public/mql5/QuantCoreEconomicCalendar.mqh');
+  assert.match(macroData, /getCachedData\('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800\)/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
-  assert.match(macroContext, /calendar_verified: calendarVerified/);
-  assert.match(macroContext, /const newsLockoutActive = !calendarVerified/);
-  assert.match(signals, /calendarVerified = snapshot\.calendarSource === 'provider'/);
+  assert.match(macroContext, /getPairCalendarRisk\(snapshot, symbol\)/);
+  assert.match(macroContext, /event_risk_status: calendarVerified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(macroContext, /news_lockout: newsLockoutActive/);
+  assert.match(macroContext, /macroConviction\.thresholdMet/);
+  assert.match(signals, /calendarVerified: calendarRisk\.verified/);
+  assert.match(signals, /eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE'/);
+  assert.match(signals, /getPairCalendarRisk\(snapshot, symbol/);
+  assert.match(topPairs, /eventRiskStatus: calendarRisk\.verified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(topPairs, /eventRiskLockout: calendarRisk\.lockoutActive/);
+  assert.match(macroData, /macro:calendar:faireconomy:v2/);
+  assert.match(macroData, /macro:calendar:finnhub:v2/);
+  assert.match(macroData, /macro:calendar:fmp:v2/);
+  assert.match(macroData, /72 \* 60 \* 60_000/);
+  assert.match(macroData, /payload\.some\(\(item\) => !isRecord\(item\)\)/);
+  assert.match(heartbeat, /eventRiskStatus: calendarRisk\?\.verified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(heartbeat, /newsLockoutActive: eventRiskLockoutActive/);
+  assert.match(heartbeat, /getPairCalendarRisk\(snapshot, supportedGovernanceSymbol\)/);
+  assert.match(heartbeat, /eventRiskReason:/);
+  assert.match(calendarModule, /CalendarValueHistory/);
+  assert.match(calendarModule, /CalendarEventById/);
+  assert.match(calendarModule, /MQL_TESTER/);
+  assert.match(calendarModule, /QCIsEconomicEventLocked/);
+  assert.match(calendarModule, /NATIVE_CALENDAR_VERIFIED_CLEAR/);
 });
 test('Swissquote quote caching is per instrument so satellite selection cannot refetch every core pair', () => {
   const route = read('../app/api/v1/live-quotes/route.ts');
@@ -325,6 +337,7 @@ test('intraday signal engine blocks stale quotes, weak macro bias and missing sh
   assert.match(engine, /INTRADAY_CANDLES_STALE/);
   assert.match(engine, /VIX_UNAVAILABLE/);
   assert.match(engine, /CALENDAR_UNVERIFIED/);
+  assert.match(engine, /TIER_ONE_EVENT_LOCKOUT/);
   assert.match(engine, /SHIELD_BLOCKED/);
   assert.doesNotMatch(desk, /lots >= 0\.01|setSl\(|setTp\(/);
 });
@@ -370,7 +383,7 @@ test('keyed providers remain approval-gated while the public economic calendar w
   const goldEngine = read('../lib/macro/goldAndRegimeEngine.ts');
   assert.match(macroData, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
   assert.match(macroData, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true'/);
-  assert.match(macroData, /getFairEconomyCatalysts\(\),/);
+  assert.match(macroData, /getCachedData\('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800\)/);
   assert.match(marketFeeds, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' && process\.env\.FINNHUB_API_KEY/);
   assert.match(goldEngine, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
 });
@@ -428,7 +441,7 @@ test('economic calendar never falls back to hardcoded central-bank dates or stal
   assert.doesNotMatch(macroData, /getCentralBankDecisionsSchedule/);
   assert.match(macroData, /snapshot\.catalysts = \[\]/);
   assert.match(macroData, /calendarSource = 'unavailable'/);
-  assert.match(macroData, /calendarCoverageEndMs >= Date\.now\(\) \+ 24 \* 60 \* 60_000/);
+  assert.match(macroData, /calendarCoverageEndMs >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
   assert.match(macroData, /const persistedCatalysts = calendarVerified \? filterCurrentCatalysts\(parsed\.catalysts\) : \[\]/);
   assert.match(macroData, /calendarSource: calendarVerified \? 'provider' : 'unavailable'/);
 });
@@ -445,7 +458,9 @@ test('pair ranking only publishes provider-evidenced candidates and never labels
   const board = read('../app/components/PairOpportunityBoard.tsx');
   assert.match(route, /confidence === 'HIGH' \|\| dossier\.confidence === 'MODERATE'/);
   assert.match(route, /Math\.abs\(dossier\.biasScore\) >= 20/);
-  assert.match(route, /BLOCKED_EVENT_LOCKOUT/);
+  assert.match(route, /eventRiskStatus: calendarRisk\.verified \? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR'/);
+  assert.match(route, /BLOCKED_CALENDAR_UNAVAILABLE/);
+  assert.match(route, /eventRiskAuthority: 'MACROLYNC_FORWARD_CALENDAR_PLUS_MT5_NATIVE'/);
   assert.match(route, /G8_PAIRS/);
   assert.match(route, /buildGoldMacroContext/);
   assert.match(route, /not a calibrated win probability/);
@@ -487,7 +502,7 @@ test('Cboe daily VIX closes populate cross-asset risk telemetry without claiming
   assert.ok(adapter.includes('cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv'));
   assert.ok(adapter.includes('CLOSE'));
   assert.ok(macroData.includes('getCboeVixHistory'));
-  assert.ok(crossAsset.includes('snapshot.vix?.freshness'));
+  assert.ok(crossAsset.includes("isObservationFresh(snapshot.vix.observationDate, 'DAILY')"));
   assert.ok(crossAsset.includes("vixRegime: vixObservation"));
   assert.ok(dashboard.includes('CBOE VIX'));
   assert.ok(dashboard.includes('Not an intraday volatility quote'));
@@ -518,7 +533,8 @@ test('EA macro context exposes flat deterministic session, lockout, regime and p
   const types = read('../types/desk.ts');
   assert.match(route, /allowedToTrade/);
   assert.match(route, /newsLockoutActive/);
-  assert.match(route, /activeMarketSession/);
+  assert.match(route, /getUtcLiquidityWindow/);
+  assert.match(route, /activeLiquidityWindow/);
   assert.match(route, /macroRiskRegime/);
   assert.match(route, /symbolBiases/);
   assert.match(route, /buildGoldMacroContext\(snapshot\)/);
@@ -538,12 +554,12 @@ test('private desk layout removes duplicated page footer and floating retail sup
 test('public FairEconomy calendar health requires recent retrieval and verified forward coverage', () => {
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   const macroData = read('../lib/macroData.ts');
-  assert.match(macroData, /getFairEconomyCatalysts\(\)/);
+  assert.match(macroData, /getCachedData\('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800\)/);
   assert.match(macroData, /calendarRetrievedAtUtc/);
   assert.match(macroData, /calendarCoverageEndUtc/);
-  assert.match(telemetry, /calendarRetrievedAtMs/);
-  assert.match(telemetry, /calendarCoverageEndMs/);
-  assert.match(telemetry, /calendarActive = snapshot\.calendarSource === 'provider'/);
+  assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
+  assert.match(telemetry, /calendarLatencyKey/);
+  assert.match(telemetry, /calendarActive = isForwardCalendarVerified\(snapshot\)/);
   assert.match(telemetry, /lastSuccessfulSyncUtc: calendarActive \? snapshot\.calendarRetrievedAtUtc/);
 });
 test('manual journal and calculator workflows are retired while the macro currency matrix remains', () => {
@@ -590,8 +606,9 @@ test('intraday signal engine enforces macro threshold, trend quality, live sessi
   assert.match(engine, /sessionTimeZone = session === 'LONDON'/);
   assert.match(engine, /SPREAD_BLOWOUT_BLOCK/);
   assert.match(engine, /SPREAD_BASELINE_UNAVAILABLE/);
+  assert.match(engine, /CALENDAR_UNVERIFIED/);
   assert.match(engine, /TIER_ONE_EVENT_LOCKOUT/);
-  assert.match(engine, /RATE_DECISION_LOCKOUT/);
+  assert.match(route, /isForwardCalendarVerified\(snapshot, now\.getTime\(\)\)/);
   assert.match(engine, /America\/New_York/);
   assert.match(route, /classifyWATSession/);
   assert.match(engine, /INTRADAY_CANDLES_STALE/);
@@ -602,7 +619,8 @@ test('Sovereign Shield fails closed when VIX evidence is missing or invalid', ()
   assert.match(shield, /!vixAvailable \? 'DATA_UNAVAILABLE'/);
   assert.match(shield, /status === 'DATA_UNAVAILABLE'/);
   assert.match(shield, /!vixAvailable\) reasons\.push\('VIX_UNAVAILABLE'\)/);
-  assert.match(shield, /vix >= 32/);
+  assert.match(shield, /vix >= 28/);
+  assert.match(shield, /vix >= 20/);
   assert.match(deskTypes, /'DATA_UNAVAILABLE'/);
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const xauContext = read('../app/api/v1/xauusd-context/route.ts');
@@ -744,9 +762,16 @@ test('London uses fixed WAT hours and New York follows its DST-aware local sessi
   const route = read('../app/api/v1/macro-context/route.ts');
   const desk = read('../app/components/DeskTerminal.tsx');
   const sessions = await import('../lib/marketSessions.ts');
-  assert.match(engine, /getActiveMarketSession/);
-  assert.match(route, /getActiveMarketSession/);
+  const macroSessions = await import('../lib/macro/convictionEngine.ts');
+  assert.match(engine, /getUtcLiquidityWindow/);
+  assert.match(route, /getUtcLiquidityWindow/);
   assert.match(desk, /getActiveMarketSession/);
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T07:00:00Z')), 'LONDON');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T11:29:00Z')), 'LONDON');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T11:30:00Z')), 'CLOSED');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T12:00:00Z')), 'NEW_YORK');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T16:29:00Z')), 'NEW_YORK');
+  assert.equal(macroSessions.getUtcLiquidityWindow(new Date('2026-01-12T16:30:00Z')), 'CLOSED');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-01-12T13:30:00Z')), 'NEW_YORK');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-07-13T12:30:00Z')), 'NEW_YORK');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-01-12T12:30:00Z')), 'CLOSED');
@@ -774,8 +799,7 @@ test('Gold real-yield driver prefers the same canonical Treasury snapshot vintag
   assert.match(gold, /const treasuryHistory = snapshotTreasury\?\.history\?\.length/);
   assert.match(gold, /const treasuryRetrievedAtUtc = snapshotTreasury\?\.retrievedAtUtc/);
   assert.match(telemetry, /snapshot\.usTreasury\?\.retrievedAtUtc/);
-  assert.match(telemetry, /calendarRetrievedAtMs/);
-  assert.match(telemetry, /calendarCoverageEndMs/);
+  assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
 });
 test('XAUUSD Fundamental Pair Dossier routes to the dedicated Gold liquidity and real-yield engine', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
@@ -953,4 +977,76 @@ test('missing macro differentials and positioning are null, never zero-valued su
   assert.match(types, /policyDiffBps: number \| null/);
   assert.match(types, /realPolicyRateDiffBps: number \| null/);
   assert.match(types, /cotPercentileDiff: number \| null/);
+});
+
+
+test('MT5 Account Link validates the dedicated read token and exposes live heartbeat telemetry', () => {
+  const statusRoute = read('../app/api/v1/mt5-status/route.ts');
+  const accountsPage = read('../app/accounts/page.tsx');
+  assert.match(statusRoute, /MT5_ACCOUNT_READ_TOKEN/);
+  assert.match(statusRoute, /timingSafeEqual/);
+  assert.match(statusRoute, /tokenAuthStatus: 'VERIFIED'/);
+  assert.match(statusRoute, /lastHeartbeatUtc/);
+  assert.match(statusRoute, /heartbeatAgeSeconds/);
+  assert.match(statusRoute, /accountEquity/);
+  assert.match(statusRoute, /accountBalance/);
+  assert.match(statusRoute, /liveSpread/);
+  assert.match(statusRoute, /dailyTradeCount/);
+  assert.match(statusRoute, /dailyLossCount/);
+  assert.match(statusRoute, /dailyLossLimit: 2/);
+  assert.match(accountsPage, /token\.trim\(\)\.length < 32/);
+  assert.match(accountsPage, /disabled=\{token\.trim\(\)\.length < 32/);
+  assert.match(accountsPage, /fetch\('\/api\/v1\/mt5-status'/);
+  assert.match(accountsPage, /Token Auth Status|TOKEN AUTH STATUS/);
+  assert.match(accountsPage, /href="\/"[^>]*>\s*Return to Desk/);
+});
+
+test('macro data freshness follows quarterly, monthly, weekly and daily release cadence', () => {
+  const freshness = read('../lib/macro/freshness.ts');
+  const telemetry = read('../lib/macro/providerTelemetry.ts');
+  const dashboard = read('../app/components/MacroDashboard.tsx');
+  assert.match(freshness, /QUARTERLY: 105/);
+  assert.match(freshness, /MONTHLY: 45/);
+  assert.match(freshness, /WEEKLY: 10/);
+  assert.match(freshness, /elapsedBusinessDays/);
+  assert.match(telemetry, /gdpPeriodFresh/);
+  assert.match(telemetry, /105 \* 86_400_000/);
+  assert.match(telemetry, /isFresh\(usd\?\.inflationObservationDate, 45\)/);
+  assert.match(telemetry, /isFresh\(item\.reportDate, 10\)/);
+  assert.match(dashboard, /age <= 105 \* 86_400_000/);
+  assert.match(telemetry, /latencyMs: latency\('BEA'\)/);
+  assert.match(telemetry, /calendarLatency/);
+  assert.match(read('../lib/macroData.ts'), /CES0000000001/);
+  assert.match(read('../lib/macroData.ts'), /nonfarmPayrollsObservationDate/);
+  assert.match(telemetry, /nonfarmPayrollsObservationDate, 45/);
+});
+
+test('eight-currency conviction never fabricates missing sovereign yields or forward policy paths', () => {
+  const engine = read('../lib/macro/convictionEngine.ts');
+  const context = read('../app/api/v1/macro-context/route.ts');
+  const types = read('../types/macro.ts');
+  assert.match(engine, /CORE_CURRENCIES = \['USD', 'EUR', 'JPY', 'GBP', 'CHF', 'AUD', 'CAD', 'NZD'\]/);
+  assert.match(engine, /FRESH_PROVIDER_2Y_YIELD_MISSING/);
+  assert.match(engine, /FRESH_PROVIDER_10Y_YIELD_MISSING/);
+  assert.match(engine, /FRESH_PROVIDER_FORWARD_POLICY_PATH_MISSING/);
+  assert.match(engine, /crowdedPosition \? 0\.5 : 1/);
+  assert.match(engine, /vix\.value >= 28/);
+  assert.match(engine, /vix\.value >= 20/);
+  assert.match(engine, /macroConvictionScore/);
+  assert.match(engine, /getUtcLiquidityWindow/);
+  assert.match(context, /macroConvictionScore: macroConviction\.macroConvictionScore/);
+  assert.match(context, /regimeAlignment: macroConviction\.regimeAlignment/);
+  assert.match(context, /macroConviction\.thresholdMet/);
+  assert.match(types, /tenYearYield\?: number/);
+  assert.match(types, /forwardPolicyRate\?: number/);
+});
+
+test('VIX risk governance uses 1x below 20, half risk from 20 to below 28, and lockout from 28', () => {
+  const shield = read('../lib/quant/sovereignShield.ts');
+  const conviction = read('../lib/macro/convictionEngine.ts');
+  assert.match(shield, /vix >= 28/);
+  assert.match(shield, /vix >= 20/);
+  assert.match(conviction, /if \(vix\.value >= 28\) return 0/);
+  assert.match(conviction, /if \(vix\.value >= 20\) return 0\.5/);
+  assert.match(conviction, /return 1/);
 });

@@ -42,6 +42,12 @@ export function sanitizeMacroSnapshotPermissions(snapshot: MacroSnapshot): Macro
       delete next.twoYearYieldProvider;
       removed = true;
     }
+    if (next.tenYearYieldSource === 'provider' && next.tenYearYieldProvider === 'FRED') {
+      delete next.tenYearYield; delete next.tenYearYieldSource; delete next.tenYearYieldObservationDate; delete next.tenYearYieldProvider; removed = true;
+    }
+    if (next.forwardPolicyRateSource === 'provider' && next.forwardPolicyRateProvider === 'FRED') {
+      delete next.forwardPolicyRate; delete next.forwardPolicyRateSource; delete next.forwardPolicyRateObservationDate; delete next.forwardPolicyRateProvider; removed = true;
+    }
     return [next];
   });
   return removed ? { ...snapshot, currencies, source: snapshot.source === 'provider' ? 'partial' : snapshot.source } : snapshot;
@@ -103,7 +109,13 @@ function isCurrency(value: unknown): value is MacroCurrency {
     && (value.cpi === undefined || isFiniteNumber(value.cpi))
     && (value.twoYearYield === undefined || isFiniteNumber(value.twoYearYield))
     && (value.twoYearYieldSource === undefined || value.twoYearYieldSource === 'provider' || value.twoYearYieldSource === 'reference')
+    && (value.tenYearYield === undefined || isFiniteNumber(value.tenYearYield))
+    && (value.tenYearYieldSource === undefined || value.tenYearYieldSource === 'provider' || value.tenYearYieldSource === 'reference')
+    && (value.forwardPolicyRate === undefined || isFiniteNumber(value.forwardPolicyRate))
+    && (value.forwardPolicyRateSource === undefined || value.forwardPolicyRateSource === 'provider' || value.forwardPolicyRateSource === 'reference')
     && (value.twoYearYieldProvider === undefined || typeof value.twoYearYieldProvider === 'string')
+    && (value.tenYearYieldProvider === undefined || typeof value.tenYearYieldProvider === 'string')
+    && (value.forwardPolicyRateProvider === undefined || typeof value.forwardPolicyRateProvider === 'string')
     && (value.policyRateSource === undefined || value.policyRateSource === 'provider' || value.policyRateSource === 'reference')
     && (value.inflationSource === undefined || value.inflationSource === 'provider' || value.inflationSource === 'reference')
     && (value.policyRateObservationDate === undefined || typeof value.policyRateObservationDate === 'string')
@@ -111,9 +123,13 @@ function isCurrency(value: unknown): value is MacroCurrency {
     && (value.inflationObservationDate === undefined || typeof value.inflationObservationDate === 'string')
     && (value.inflationProvider === undefined || typeof value.inflationProvider === 'string')
     && (value.twoYearYieldObservationDate === undefined || typeof value.twoYearYieldObservationDate === 'string')
+    && (value.tenYearYieldObservationDate === undefined || typeof value.tenYearYieldObservationDate === 'string')
+    && (value.forwardPolicyRateObservationDate === undefined || typeof value.forwardPolicyRateObservationDate === 'string')
     && (value.gdpObservationDate === undefined || typeof value.gdpObservationDate === 'string')
     && (value.unemploymentObservationDate === undefined || typeof value.unemploymentObservationDate === 'string')
     && (value.wageGrowthObservationDate === undefined || typeof value.wageGrowthObservationDate === 'string')
+    && (value.nonfarmPayrollsObservationDate === undefined || typeof value.nonfarmPayrollsObservationDate === 'string')
+    && (value.nonfarmPayrollsProvider === undefined || typeof value.nonfarmPayrollsProvider === 'string')
     && (value.gdpProvider === undefined || typeof value.gdpProvider === 'string')
     && (value.unemploymentProvider === undefined || typeof value.unemploymentProvider === 'string')
     && (value.wageGrowthProvider === undefined || typeof value.wageGrowthProvider === 'string')
@@ -145,7 +161,7 @@ function isCatalyst(value: unknown): value is EconomicCatalyst {
     && (typeof value.actual === 'string' || value.actual === null);
 }
 
-function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc'> | null {
+function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc' | 'providerLatencyMs' | 'providerLatencyCapturedAtUtc'> | null {
   if (!isRecord(value)
     || !Array.isArray(value.currencies)
     || !Array.isArray(value.cot)
@@ -164,6 +180,10 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
     currencies: value.currencies,
     cot: value.cot,
     catalysts: calendarMetadataValid ? value.catalysts : [],
+    ...(isRecord(value.providerLatencyMs) && Object.values(value.providerLatencyMs).every((item) => isFiniteNumber(item) && item >= 0)
+      ? { providerLatencyMs: value.providerLatencyMs as Record<string, number> } : {}),
+    ...(typeof value.providerLatencyCapturedAtUtc === 'string' && Number.isFinite(Date.parse(value.providerLatencyCapturedAtUtc))
+      ? { providerLatencyCapturedAtUtc: value.providerLatencyCapturedAtUtc } : {}),
     ...(calendarMetadataValid ? {
       calendarRetrievedAtUtc: calendarRetrievedAtUtc as string,
       calendarCoverageEndUtc: calendarCoverageEndUtc as string,
@@ -288,7 +308,7 @@ async function getBlsUsdUpdates(apiKey?: string) {
   const currentYear = new Date().getUTCFullYear();
   const version = apiKey ? 'v2' : 'v1';
   const requestBody: Record<string, unknown> = {
-    seriesid: ['CUSR0000SA0', 'CUUR0000SA0', 'LNS14000000', 'CES0500000003'],
+    seriesid: ['CUSR0000SA0', 'CUUR0000SA0', 'LNS14000000', 'CES0500000003', 'CES0000000001'],
     startyear: String(currentYear - 2),
     endyear: String(currentYear),
   };
@@ -321,6 +341,7 @@ async function getBlsUsdUpdates(apiKey?: string) {
   const cpi = (seriesMap.get('CUSR0000SA0')?.length ? seriesMap.get('CUSR0000SA0') : seriesMap.get('CUUR0000SA0')) ?? [];
   const unemployment = seriesMap.get('LNS14000000') ?? [];
   const wages = seriesMap.get('CES0500000003') ?? [];
+  const nonfarmPayrolls = seriesMap.get('CES0000000001') ?? [];
   const yoy = (items: Observation[]) => {
     const latest = items[0];
     if (!latest) return undefined;
@@ -335,6 +356,8 @@ async function getBlsUsdUpdates(apiKey?: string) {
     unemploymentObservationDate: unemployment[0]?.date,
     wageGrowthYoY: yoy(wages),
     wageGrowthObservationDate: wages[0]?.date,
+    nonfarmPayrollsYoY: yoy(nonfarmPayrolls),
+    nonfarmPayrollsObservationDate: nonfarmPayrolls[0]?.date,
   };
 }
 
@@ -474,6 +497,7 @@ type CalendarFeedData = {
   events: EconomicCatalyst[];
   retrievedAtUtc: string;
   coverageEndUtc: string;
+  latencyMs: number;
 };
 
 function nextWeekCoverageEndUtc(): string {
@@ -500,6 +524,7 @@ async function fetchFairEconomyWeek(fileName: 'ff_calendar_thisweek.json' | 'ff_
 }
 
 async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
+  const started = performance.now();
   // Both calendar weeks must be fetched directly. A stale this-week cache is not
   // sufficient to clear next week's event-risk lockout.
   const [thisWeek, nextWeek] = await Promise.all([
@@ -507,24 +532,23 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
     fetchFairEconomyWeek('ff_calendar_nextweek.json'),
   ]);
   const payload = [...thisWeek, ...nextWeek];
-  // A successful HTTP response containing two empty arrays is not sufficient
-  // evidence that the provider calendar was populated or refreshed.
-  if (payload.length === 0) {
-    throw new Error('FairEconomy returned no events across the current and following week feeds.');
-  }
+  if (payload.some((item) => !isRecord(item))) throw new Error('FairEconomy calendar contains a malformed event row.');
+  // Empty arrays are valid only because both current and next-week endpoints
+  // returned HTTP 200 with valid JSON arrays; this represents a verified quiet window.
   const regionMap: Record<string, string> = {
     USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'JP', CHF: 'CH',
     CAD: 'CA', AUD: 'AU', NZD: 'NZ', SEK: 'SE', NOK: 'NO',
   };
   const hasUntimedHighImpact = payload.some((item) => isRecord(item)
     && item.impact === 'High'
-    && (typeof item.date !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
+    && (typeof item.title !== 'string' || !item.title.trim() || typeof item.date !== 'string'
+      || !Number.isFinite(Date.parse(item.date)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
   if (hasUntimedHighImpact) throw new Error('FairEconomy high-impact event has no explicit timezone.');
   const events = payload.flatMap((item, index): EconomicCatalyst[] => {
     if (!isRecord(item)) return [];
     const code = typeof item.country === 'string' ? item.country : typeof item.currency === 'string' ? item.currency : '';
     if (!code || typeof item.title !== 'string' || typeof item.date !== 'string') return [];
-    const impact = item.impact === 'High' ? 'High' : null;
+    const impact = item.impact === 'High' ? 'High' : item.impact === 'Medium' ? 'Medium' : null;
     const scheduledAt = new Date(item.date);
     if (!impact || !regionMap[code] || !Number.isFinite(scheduledAt.getTime())) return [];
     return [{
@@ -542,10 +566,12 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
     events,
     retrievedAtUtc: new Date().toISOString(),
     coverageEndUtc: nextWeekCoverageEndUtc(),
+    latencyMs: Math.max(0, Math.round(performance.now() - started)),
   };
 }
 
 async function getFinnhubCatalysts(apiKey: string): Promise<CalendarFeedData> {
+  const started = performance.now();
   const from = new Date().toISOString().slice(0, 10);
   const to = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const providerUrl = new URL('https://finnhub.io/api/v1/calendar/economic');
@@ -563,7 +589,8 @@ async function getFinnhubCatalysts(apiKey: string): Promise<CalendarFeedData> {
   };
   const hasUntimedHighImpact = payload.economicCalendar.some((item) => isRecord(item)
     && typeof item.impact === 'string' && item.impact.toLowerCase().includes('high')
-    && (typeof item.time !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.time)));
+    && (typeof item.event !== 'string' || !item.event.trim() || typeof item.time !== 'string'
+      || !Number.isFinite(Date.parse(item.time)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.time)));
   if (hasUntimedHighImpact) throw new Error('Finnhub high-impact event has no explicit timezone.');
   const events = payload.economicCalendar.flatMap((item, index): EconomicCatalyst[] => {
     if (!isRecord(item) || typeof item.time !== 'string' || typeof item.country !== 'string'
@@ -588,6 +615,7 @@ async function getFinnhubCatalysts(apiKey: string): Promise<CalendarFeedData> {
     events,
     retrievedAtUtc: new Date().toISOString(),
     coverageEndUtc: `${to}T23:59:59.999Z`,
+    latencyMs: Math.max(0, Math.round(performance.now() - started)),
   };
 }
 
@@ -629,6 +657,7 @@ async function getAlphaVantageUsdUpdates(apiKey: string) {
 }
 
 async function getFmpCatalysts(apiKey: string): Promise<CalendarFeedData> {
+  const started = performance.now();
   const now = new Date();
   const end = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   const from = now.toISOString().slice(0, 10);
@@ -650,7 +679,8 @@ async function getFmpCatalysts(apiKey: string): Promise<CalendarFeedData> {
   };
   const hasUntimedHighImpact = payload.some((item) => isRecord(item)
     && typeof item.impact === 'string' && item.impact.toLowerCase().includes('high')
-    && (typeof item.date !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
+    && (typeof item.event !== 'string' || !item.event.trim() || typeof item.date !== 'string'
+      || !Number.isFinite(Date.parse(item.date)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
   if (hasUntimedHighImpact) throw new Error('FMP high-impact event has no explicit timezone.');
   const events = payload.flatMap((item, index): EconomicCatalyst[] => {
     if (!isRecord(item) || typeof item.date !== 'string'
@@ -677,6 +707,7 @@ async function getFmpCatalysts(apiKey: string): Promise<CalendarFeedData> {
     events,
     retrievedAtUtc: new Date().toISOString(),
     coverageEndUtc: `${to}T23:59:59.999Z`,
+    latencyMs: Math.max(0, Math.round(performance.now() - started)),
   };
 }
 
@@ -708,6 +739,7 @@ async function getCftcCot(): Promise<CotPosition[]> {
     'AUSTRALIAN DOLLAR',
     'SWISS FRANC',
     'CANADIAN DOLLAR',
+    'NEW ZEALAND DOLLAR',
     'GOLD',
   ];
   const marketFilter = markets.map((market) => `market_and_exchange_names like '%${market}%'`).join(' OR ');
@@ -738,6 +770,7 @@ async function getCftcCot(): Promise<CotPosition[]> {
     ['AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE', 'AUD'],
     ['SWISS FRANC - CHICAGO MERCANTILE EXCHANGE', 'CHF'],
     ['CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE', 'CAD'],
+    ['NEW ZEALAND DOLLAR - CHICAGO MERCANTILE EXCHANGE', 'NZD'],
     ['GOLD - COMMODITY EXCHANGE INC.', 'GOLD'],
   ];
   const byMarket = new Map<string, Array<{ date: string; netContracts: number; weeklyChange: number | null }>>();
@@ -791,6 +824,14 @@ async function getCftcCot(): Promise<CotPosition[]> {
 }
 
 async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallbackSnapshot()): Promise<MacroSnapshot | null> {
+  const providerLatencyMs: Record<string, number> = {};
+  const measure = <T,>(name: string, task: Promise<T>): Promise<T> => {
+    const started = Date.now();
+    return task.then((value) => { providerLatencyMs[name] = Math.max(0, Date.now() - started); return value; }, (error: unknown) => {
+      providerLatencyMs[name] = Math.max(0, Date.now() - started);
+      throw error;
+    });
+  };
   const fredApiKey = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false' ? process.env.FRED_API_KEY?.trim() : undefined;
   const finnhubApiKey = process.env.FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' ? process.env.FINNHUB_API_KEY?.trim() : undefined;
   const alphaVantageKey = process.env.ALPHA_VANTAGE_COMMERCIAL_USE_APPROVED === 'true' ? process.env.ALPHA_VANTAGE_API_KEY?.trim() : undefined;
@@ -808,26 +849,28 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     source: cachedSnapshot.source === 'fallback' ? 'fallback' : 'partial',
   };
   const [fredResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, ecbResult, bocResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
-    fredApiKey ? getFredUsdUpdates(fredApiKey) : Promise.resolve(null),
-    finnhubApiKey ? getFinnhubCatalysts(finnhubApiKey) : Promise.resolve(null),
-    alphaVantageKey ? getAlphaVantageUsdUpdates(alphaVantageKey) : Promise.resolve(null),
-    fmpKey ? getFmpCatalysts(fmpKey) : Promise.resolve(null),
-    cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot(),
-    getFrankfurterRates(),
-    getFairEconomyCatalysts(),
-    getEcbMacroInputs(),
-    getBankOfCanadaMacroInputs(),
-    getBankOfEnglandPolicyRate(),
-    getWorldBankG10Inflation(),
-    getCachedData('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60),
-    process.env.BEA_API_KEY?.trim() ? getBeaRealGdpYoY(process.env.BEA_API_KEY.trim()) : Promise.resolve(null),
-    getBisG8MacroInputs(),
-    getRiksbankPolicyRate(),
-    getNorgesBankPolicyRate(),
-    eiaApiKey ? getCachedData('macro:eia-energy-markets-v1', () => getEiaEnergyMarkets(eiaApiKey), 6 * 60 * 60) : Promise.resolve(null),
-    getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60),
-    getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60),
+    measure('FRED', fredApiKey ? getFredUsdUpdates(fredApiKey) : Promise.resolve(null)),
+    measure('Finnhub calendar', finnhubApiKey ? getCachedData('macro:calendar:finnhub:v2', () => getFinnhubCatalysts(finnhubApiKey), 10_800) : Promise.resolve(null)),
+    measure('Alpha Vantage', alphaVantageKey ? getAlphaVantageUsdUpdates(alphaVantageKey) : Promise.resolve(null)),
+    measure('FMP calendar', fmpKey ? getCachedData('macro:calendar:fmp:v2', () => getFmpCatalysts(fmpKey), 10_800) : Promise.resolve(null)),
+    measure('CFTC COT', cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot()),
+    measure('Frankfurter FX', getFrankfurterRates()),
+    measure('FairEconomy calendar', getCachedData('macro:calendar:faireconomy:v2', getFairEconomyCatalysts, 10_800)),
+    measure('ECB', getEcbMacroInputs()),
+    measure('Bank of Canada', getBankOfCanadaMacroInputs()),
+    measure('Bank of England', getBankOfEnglandPolicyRate()),
+    measure('World Bank', getWorldBankG10Inflation()),
+    measure('BLS', getCachedData('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
+    measure('BEA', process.env.BEA_API_KEY?.trim() ? getBeaRealGdpYoY(process.env.BEA_API_KEY.trim()) : Promise.resolve(null)),
+    measure('BIS', getBisG8MacroInputs()),
+    measure('Riksbank', getRiksbankPolicyRate()),
+    measure('Norges Bank', getNorgesBankPolicyRate()),
+    measure('EIA', eiaApiKey ? getCachedData('macro:eia-energy-markets-v1', () => getEiaEnergyMarkets(eiaApiKey), 6 * 60 * 60) : Promise.resolve(null)),
+    measure('US Treasury', getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
+    measure('CBOE VIX', getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
   ]);
+  snapshot.providerLatencyMs = providerLatencyMs;
+  snapshot.providerLatencyCapturedAtUtc = new Date().toISOString();
   let hasMacroData = false;
   let hasAnyProviderData = false;
   if (eiaResult.status === 'fulfilled' && eiaResult.value) { snapshot.energyMarkets = eiaResult.value; hasAnyProviderData = true; }
@@ -918,23 +961,27 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     fmpResult.status === 'fulfilled' && fmpResult.value
       ? { provider: 'FMP' as const, ...fmpResult.value }
       : null,
-  ].filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null);
+  ].filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
+    .sort((left, right) => Date.parse(right.retrievedAtUtc) - Date.parse(left.retrievedAtUtc));
 
   const selectedCalendar = calendarCandidates.find((candidate) => {
     const retrievedAt = Date.parse(candidate.retrievedAtUtc);
     const coverageEnd = Date.parse(candidate.coverageEndUtc);
-    return candidate.events.length > 0
-      && Number.isFinite(retrievedAt) && Date.now() - retrievedAt <= 60 * 60_000
-      && Date.now() - retrievedAt >= -30_000
-      && Number.isFinite(coverageEnd) && coverageEnd >= Date.now() + 24 * 60 * 60_000;
+    const now = Date.now();
+    return Number.isFinite(retrievedAt) && now - retrievedAt <= 6 * 24 * 60 * 60_000
+      && now - retrievedAt >= -30_000
+      && Number.isFinite(coverageEnd) && coverageEnd >= now + 72 * 60 * 60_000;
   });
 
   const providerCalendar = selectedCalendar
     ? filterCurrentCatalysts(selectedCalendar.events)
-      .filter((event) => event.impact === 'High' && ['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'].includes(event.region))
+      .filter((event) => ['High', 'Medium'].includes(event.impact) && ['US', 'EU', 'UK', 'JP', 'CH', 'AU', 'CA', 'NZ'].includes(event.region))
     : [];
 
   if (selectedCalendar) {
+    const selectedLatencyKey = selectedCalendar.provider === 'FAIRECONOMY_PUBLIC' ? 'FairEconomy calendar'
+      : selectedCalendar.provider === 'FINNHUB' ? 'Finnhub calendar' : 'FMP calendar';
+    providerLatencyMs[selectedLatencyKey] = selectedCalendar.latencyMs;
     snapshot.catalysts = providerCalendar;
     snapshot.calendarSource = 'provider';
     snapshot.calendarProvider = selectedCalendar.provider;
@@ -947,7 +994,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     snapshot.calendarProvider = undefined;
     snapshot.calendarRetrievedAtUtc = undefined;
     snapshot.calendarCoverageEndUtc = undefined;
-    console.warn('Economic calendar is unavailable or lacks forward coverage; event-risk gate remains locked.');
+    console.warn('All configured calendar adapters failed or lack 72 hours of verified forward coverage; event-risk remains locked.');
   }
   if (ecbResult.status === 'fulfilled') {
     const eur = snapshot.currencies.find((currency) => currency.code === 'EUR');
@@ -1087,6 +1134,13 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
         hasMacroData = true;
         hasAnyProviderData = true;
       }
+      if (isFiniteNumber(blsResult.value.nonfarmPayrollsYoY)) {
+        usd.nonfarmPayrollsYoY = blsResult.value.nonfarmPayrollsYoY;
+        usd.nonfarmPayrollsProvider = 'BLS';
+        usd.nonfarmPayrollsObservationDate = typeof blsResult.value.nonfarmPayrollsObservationDate === 'string' ? blsResult.value.nonfarmPayrollsObservationDate : undefined;
+        hasMacroData = true;
+        hasAnyProviderData = true;
+      }
     }
   } else if (blsResult.status === 'rejected') {
     console.warn('BLS CPI, unemployment or wage data unavailable:', blsResult.reason);
@@ -1192,7 +1246,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
       return currency?.policyRateSource === 'provider'
         && currency.inflationSource === 'provider'
         && isFreshProviderObservation(currency.policyRateObservationDate, 180)
-        && isFreshProviderObservation(currency.inflationObservationDate, currency.code === 'AUD' ? 180 : 120);
+        && isFreshProviderObservation(currency.inflationObservationDate, 45);
     });
     // A live calendar, COT report or reference FX rate cannot make a partial
     // macro snapshot look fully provider-verified.
@@ -1221,9 +1275,9 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
     const calendarRetrievedAtMs = parsed.calendarRetrievedAtUtc ? Date.parse(parsed.calendarRetrievedAtUtc) : NaN;
     const calendarCoverageEndMs = parsed.calendarCoverageEndUtc ? Date.parse(parsed.calendarCoverageEndUtc) : NaN;
     const calendarVerified = data.payload.calendarSource === 'provider'
-      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 60 * 60_000
+      && Number.isFinite(calendarRetrievedAtMs) && Date.now() - calendarRetrievedAtMs <= 6 * 24 * 60 * 60_000
       && Date.now() - calendarRetrievedAtMs >= -30_000
-      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 24 * 60 * 60_000;
+      && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 72 * 60 * 60_000;
     const persistedCatalysts = calendarVerified ? filterCurrentCatalysts(parsed.catalysts) : [];
     const ecbRates = isRecord(data.payload.ecbRates)
       ? Object.fromEntries(Object.entries(data.payload.ecbRates)

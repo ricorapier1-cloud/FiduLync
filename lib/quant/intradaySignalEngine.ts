@@ -5,7 +5,7 @@ import {
   type OhlcvBar,
 } from '@/lib/quant/technicalConfluence';
 import type { MarketRiskShieldResult } from '@/lib/quant/sovereignShield';
-import { getActiveMarketSession } from '@/lib/marketSessions';
+import { getUtcLiquidityWindow } from '@/lib/macro/convictionEngine';
 
 export type IntradaySignalState = 'ACTIVE_SETUP' | 'FORMING_PULLBACK' | 'WAIT_NO_SETUP' | 'SHIELD_BLOCKED';
 export type SignalDirection = 'BUY' | 'SELL' | 'NONE';
@@ -55,8 +55,9 @@ export type IntradaySignalInput = {
   quoteMid: number | null;
   quoteTimestampUtc: string | null;
   vix: number | null;
-  calendarVerified: boolean;
   eventMinutesAway: number | null;
+  eventLockoutWindowMinutes?: number | null;
+  calendarVerified: boolean;
   rateDecision: boolean;
   spreadMultipleOfBaseline: number | null;
   candleSource: string;
@@ -105,7 +106,7 @@ function hourInZone(date: Date, timeZone: string): number {
 }
 
 export function classifyWATSession(now = new Date()): 'LONDON' | 'NEW_YORK' | 'CLOSED' {
-  return getActiveMarketSession(now);
+  return getUtcLiquidityWindow(now);
 }
 
 export function buildIntradaySignal(input: IntradaySignalInput): IntradaySignal {
@@ -156,10 +157,12 @@ export function buildIntradaySignal(input: IntradaySignalInput): IntradaySignal 
   if (!input.candleSourceVerified) blockers.push('BROKER_CANDLE_SOURCE_NOT_VERIFIED');
   if (!input.brokerQuoteVerified) blockers.push('BROKER_EXECUTION_QUOTE_NOT_VERIFIED');
   if (input.vix === null) blockers.push('VIX_UNAVAILABLE');
-  if (input.marketShield && !input.marketShield.marketConditionsClear) blockers.push(...input.marketShield.blockReasons);
-  else if (input.vix >= 32) blockers.push('VIX_BLACK_SWAN_LOCKOUT');
   if (!input.calendarVerified) blockers.push('CALENDAR_UNVERIFIED');
-  if (input.eventMinutesAway !== null && Math.abs(input.eventMinutesAway) <= (input.rateDecision ? 60 : 30)) blockers.push(input.rateDecision ? 'RATE_DECISION_LOCKOUT' : 'TIER_ONE_EVENT_LOCKOUT');
+  if (input.eventMinutesAway !== null && input.eventMinutesAway !== undefined
+    && Math.abs(input.eventMinutesAway) <= (input.eventLockoutWindowMinutes ?? 30)) blockers.push('TIER_ONE_EVENT_LOCKOUT');
+  if (input.marketShield && !input.marketShield.marketConditionsClear) blockers.push(...input.marketShield.blockReasons);
+  else if (input.vix >= 28) blockers.push('VIX_BLACK_SWAN_LOCKOUT');
+// Economic-event lockouts are intentionally enforced by the MT5 EA using the terminal-native calendar.
   if (session === 'CLOSED') blockers.push('OUTSIDE_LONDON_NEW_YORK_WAT_WINDOWS');
   if (input.spreadMultipleOfBaseline === null) blockers.push('SPREAD_BASELINE_UNAVAILABLE');
   else if (input.spreadMultipleOfBaseline > 2) blockers.push('SPREAD_BLOWOUT_BLOCK');
@@ -192,7 +195,7 @@ export function buildIntradaySignal(input: IntradaySignalInput): IntradaySignal 
     pdh: priorDay?.high ?? null, pdl: priorDay?.low ?? null, asianRangeHigh, asianRangeLow,
   });
   if (input.marketShield && !input.marketShield.marketConditionsClear) return empty('SHIELD_BLOCKED', 'Sovereign market-risk shield is blocking this setup.');
-  if (blockers.some((item) => ['VIX_UNAVAILABLE', 'VIX_BLACK_SWAN_LOCKOUT', 'CALENDAR_UNVERIFIED', 'RATE_DECISION_LOCKOUT', 'TIER_ONE_EVENT_LOCKOUT', 'OUTSIDE_LONDON_NEW_YORK_WAT_WINDOWS', 'SPREAD_BASELINE_UNAVAILABLE', 'SPREAD_BLOWOUT_BLOCK', 'LIVE_BBO_UNAVAILABLE_OR_STALE', 'INTRADAY_CANDLES_STALE', 'BROKER_CANDLE_SOURCE_NOT_VERIFIED', 'BROKER_EXECUTION_QUOTE_NOT_VERIFIED'].includes(item))) {
+  if (blockers.some((item) => ['VIX_UNAVAILABLE', 'VIX_BLACK_SWAN_LOCKOUT', 'CALENDAR_UNVERIFIED', 'TIER_ONE_EVENT_LOCKOUT', 'OUTSIDE_LONDON_NEW_YORK_WAT_WINDOWS', 'SPREAD_BASELINE_UNAVAILABLE', 'SPREAD_BLOWOUT_BLOCK', 'LIVE_BBO_UNAVAILABLE_OR_STALE', 'INTRADAY_CANDLES_STALE', 'BROKER_CANDLE_SOURCE_NOT_VERIFIED', 'BROKER_EXECUTION_QUOTE_NOT_VERIFIED'].includes(item))) {
     return empty('SHIELD_BLOCKED', 'Sovereign Shield or live market-data gate is not clear.');
   }
   if (blockers.length) return empty('WAIT_NO_SETUP', 'Macro, OHLCV history or trend-quality confirmation is insufficient.');

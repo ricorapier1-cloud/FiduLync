@@ -4,6 +4,7 @@
 //+------------------------------------------------------------------+
 #ifndef MACRO_LYNC_BRIDGE_MQH
 #define MACRO_LYNC_BRIDGE_MQH
+#include "QuantCoreEconomicCalendar.mqh"
 #property strict
 #property version "2.00"
 
@@ -46,6 +47,9 @@ struct MacroLyncMacroContext
    double sovereign_max_risk_pct;
    bool   sovereign_shield_blocked;
    bool   calendar_verified;
+   bool   native_calendar_verified;
+   bool   native_event_lockout;
+   string native_calendar_status;
    string event_risk_status;
    bool   news_lockout;
    string next_catalyst_title;
@@ -270,7 +274,7 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
       || (active_session != "LONDON" && active_session != "NY" && active_session != "CLOSED")
       || (directional != "BULLISH" && directional != "BEARISH" && directional != "NEUTRAL" && directional != "INSUFFICIENT_EVIDENCE")
       || macro_risk_regime == ""
-      || (event_status != "PROVIDER_CALENDAR" && event_status != "UNVERIFIED_CALENDAR")
+      || (event_status != "PROVIDER_CALENDAR" && event_status != "UNVERIFIED_CALENDAR" && event_status != "DELEGATED_TO_MT5_EA")
       || (source_mode != "fallback" && source_mode != "provider" && source_mode != "partial")
       || (calendar_source != "unavailable" && calendar_source != "reference" && calendar_source != "provider")
       || (cot_source != "unavailable" && cot_source != "provider") || as_of == "")
@@ -288,12 +292,14 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.bias_score = context.has_bias_score ? (int)StringToInteger(score) : 0;
    if(context.has_bias_score && (context.bias_score < -100 || context.bias_score > 100)) return false;
    context.directional_verdict = directional;
-   context.news_lockout_active = news_active == "true";
+   bool delegated_event_risk = event_status == "DELEGATED_TO_MT5_EA";
+   context.news_lockout_active = delegated_event_risk ? false : news_active == "true";
    context.active_session = active_session;
    context.macro_risk_regime = macro_risk_regime;
    context.calendar_verified = calendar == "true";
    context.event_risk_status = event_status;
-   context.news_lockout = context.news_lockout_active || news == "true" || !context.calendar_verified || decision == "INSUFFICIENT_EVIDENCE";
+   context.news_lockout = delegated_event_risk ? decision == "INSUFFICIENT_EVIDENCE"
+      : context.news_lockout_active || news == "true" || !context.calendar_verified || decision == "INSUFFICIENT_EVIDENCE";
    context.desk_status = ML_JsonString(response, "deskStatus");
    context.max_risk_pct = StringToDouble(ML_JsonScalar(response, "maxRiskPct"));
    context.active_session_wat = ML_JsonString(response, "activeSessionWat");
@@ -355,6 +361,19 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    }
    if(context.intraday_signal_state == "") context.intraday_signal_state = "WAIT_NO_SETUP";
    if(context.intraday_signal_direction == "") context.intraday_signal_direction = "NONE";
+
+   // Enforce the terminal-native calendar on every bridge read, before an EA can use this context.
+   // The helper caches successful responses and throttles failed retries; an unverified feed locks.
+   context.native_event_lockout = QCIsEconomicEventLocked(normalized_symbol);
+   context.native_calendar_verified = QCEconomicCalendarVerified();
+   context.native_calendar_status = QCEventCalendarStatus();
+   context.news_lockout_active = !context.native_calendar_verified || context.native_event_lockout;
+   context.news_lockout = context.news_lockout_active;
+   if(context.news_lockout)
+   {
+      context.allowed_to_trade = false;
+      context.desk_lockout_reason = "MT5 native economic calendar: " + context.native_calendar_status;
+   }
    return true;
 }
 
