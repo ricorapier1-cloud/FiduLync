@@ -229,7 +229,7 @@ export async function GET(request: Request) {
                 : !macroConviction.thresholdMet || macroConviction.regimeAlignment !== 'ALIGNED' ? 'Macro conviction threshold or regime alignment is not satisfied'
                   : activeSession === 'CLOSED' ? 'Outside configured UTC London/New York liquidity windows'
                     : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
-    const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NEW_YORK' ? 'NEW_YORK'
+    const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
     const payload: MacroContextPayload = {
