@@ -156,7 +156,7 @@ test('annual World Bank inflation cannot enter current monthly relative-strength
 test('market quote aggregation never substitutes daily reference rates or mixes installations', () => {
   assert.doesNotMatch(marketFeeds, /getFrankfurterQuotes|getExchangeRateQuotes|getGoldQuote/);
   assert.doesNotMatch(marketFeeds, /getCachedData|market:live-quotes/);
-  assert.match(marketFeeds, /installationId\\s*\\?/);
+  assert.match(marketFeeds, /fetchMarketQuotes\(installationId\?: string\)/);
   assert.match(marketFeeds, /installation\.status/);
   assert.match(marketFeeds, /now - quoteTime > 30_000/);
 });
