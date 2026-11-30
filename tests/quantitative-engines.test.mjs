@@ -984,6 +984,7 @@ test('MT5 Account Link validates the dedicated read token and exposes live heart
   assert.match(statusRoute, /liveSpread/);
   assert.match(statusRoute, /dailyTradeCount/);
   assert.match(statusRoute, /dailyLossCount/);
+  assert.match(statusRoute, /dailyLossLimit: 2/);
   assert.match(accountsPage, /token\.trim\(\)\.length < 32/);
   assert.match(accountsPage, /disabled=\{token\.trim\(\)\.length < 32/);
   assert.match(accountsPage, /fetch\('\/api\/v1\/mt5-status'/);
@@ -1006,6 +1007,9 @@ test('macro data freshness follows quarterly, monthly, weekly and daily release 
   assert.match(dashboard, /age <= 105 \* 86_400_000/);
   assert.match(telemetry, /latencyMs: latency\('BEA'\)/);
   assert.match(telemetry, /calendarLatency/);
+  assert.match(read('../lib/macroData.ts'), /CES0000000001/);
+  assert.match(read('../lib/macroData.ts'), /nonfarmPayrollsObservationDate/);
+  assert.match(telemetry, /nonfarmPayrollsObservationDate, 45/);
 });
 
 test('eight-currency conviction never fabricates missing sovereign yields or forward policy paths', () => {
