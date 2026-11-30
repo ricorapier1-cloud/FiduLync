@@ -39,8 +39,11 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   const bls = feedStatus(usd?.unemploymentProvider === 'BLS' && usd.wageGrowthProvider === 'BLS',
     isFresh(usd?.unemploymentObservationDate, 45) && isFresh(usd?.wageGrowthObservationDate, 45), true);
   const gdpPeriodFresh = (period?: string) => {
-    if (!period || !/^\\d{4}Q[1-4]$/.test(period)) return false;
-    const periodEnd = Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5)) * 3, 0);
+    if (!period || period.length !== 6 || period[4] !== 'Q') return false;
+    const year = Number(period.slice(0, 4));
+    const quarter = Number(period.slice(5));
+    if (!Number.isInteger(year) || String(year) !== period.slice(0, 4) || ![1, 2, 3, 4].includes(quarter)) return false;
+    const periodEnd = Date.UTC(year, quarter * 3, 0);
     const age = Date.now() - periodEnd;
     return age >= -5 * 60_000 && age <= 105 * 86_400_000;
   };
