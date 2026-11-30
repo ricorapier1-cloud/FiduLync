@@ -849,10 +849,10 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   };
   const providerLatencyMs: Record<string, number> = {};
   const [fredResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, ecbResult, bocResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
-    measureProvider(providerLatencyMs, 'FRED', fredApiKey ? getFredUsdUpdates(fredApiKey) : Promise.resolve(null)),
-    measureProvider(providerLatencyMs, 'FINNHUB', finnhubApiKey ? getFinnhubCatalysts(finnhubApiKey) : Promise.resolve(null)),
-    measureProvider(providerLatencyMs, 'ALPHA_VANTAGE', alphaVantageKey ? getAlphaVantageUsdUpdates(alphaVantageKey) : Promise.resolve(null)),
-    measureProvider(providerLatencyMs, 'FMP', fmpKey ? getFmpCatalysts(fmpKey) : Promise.resolve(null)),
+    fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredUsdUpdates(fredApiKey)) : Promise.resolve(null),
+    finnhubApiKey ? measureProvider(providerLatencyMs, 'FINNHUB', getFinnhubCatalysts(finnhubApiKey)) : Promise.resolve(null),
+    alphaVantageKey ? measureProvider(providerLatencyMs, 'ALPHA_VANTAGE', getAlphaVantageUsdUpdates(alphaVantageKey)) : Promise.resolve(null),
+    fmpKey ? measureProvider(providerLatencyMs, 'FMP', getFmpCatalysts(fmpKey)) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'CFTC', cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot()),
     measureProvider(providerLatencyMs, 'FRANKFURTER', getFrankfurterRates()),
     measureProvider(providerLatencyMs, 'CALENDAR', getFairEconomyCatalysts()),
@@ -861,11 +861,11 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     measureProvider(providerLatencyMs, 'BOE', getBankOfEnglandPolicyRate()),
     measureProvider(providerLatencyMs, 'WORLD_BANK', getWorldBankG10Inflation()),
     measureProvider(providerLatencyMs, 'BLS', getCachedData('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
-    measureProvider(providerLatencyMs, 'BEA', process.env.BEA_API_KEY?.trim() ? getBeaRealGdpYoY(process.env.BEA_API_KEY.trim()) : Promise.resolve(null)),
+    process.env.BEA_API_KEY?.trim() ? measureProvider(providerLatencyMs, 'BEA', getBeaRealGdpYoY(process.env.BEA_API_KEY.trim())) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'BIS', getBisG8MacroInputs()),
     measureProvider(providerLatencyMs, 'RIKSBANK', getRiksbankPolicyRate()),
     measureProvider(providerLatencyMs, 'NORGES_BANK', getNorgesBankPolicyRate()),
-    measureProvider(providerLatencyMs, 'EIA', eiaApiKey ? getCachedData('macro:eia-energy-markets-v1', () => getEiaEnergyMarkets(eiaApiKey), 6 * 60 * 60) : Promise.resolve(null)),
+    eiaApiKey ? measureProvider(providerLatencyMs, 'EIA', getCachedData('macro:eia-energy-markets-v1', () => getEiaEnergyMarkets(eiaApiKey), 6 * 60 * 60)) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'TREASURY', getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
     measureProvider(providerLatencyMs, 'CBOE', getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
   ]);
