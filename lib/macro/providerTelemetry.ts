@@ -73,7 +73,8 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     && Number.isFinite(calendarCoverageEndMs) && calendarCoverageEndMs >= Date.now() + 72 * 60 * 60_000
     && requiredCalendarCurrencies.every((code) => snapshot.calendarCoverageCurrencies?.includes(code));
   const calendar = feedStatus(calendarActive, calendarActive, calendarConfigured);
-  const bisCoverage = snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' && item.inflationProvider === 'BIS').length;
+  const bisCoverage = snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' && item.inflationProvider === 'BIS'
+    && isFresh(item.policyRateObservationDate, 'POLICY') && isFresh(item.inflationObservationDate, 'MONTHLY')).length;
   const bis = feedStatus(bisCoverage >= 4, bisCoverage >= 4, true);
   const riksbank = feedStatus(sek?.policyRateProvider === 'Sveriges Riksbank',
     isFresh(sek?.policyRateObservationDate, 'POLICY'), true);
