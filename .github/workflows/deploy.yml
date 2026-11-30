@@ -20,7 +20,13 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Verify TypeScript, Lint, Tests and Production Build
+      - name: TypeScript verification
+        run: npx tsc --noEmit
+      - name: ESLint verification (zero warnings)
+        run: npm run lint
+      - name: Automated tests
+        run: npm test
+      - name: Production build
         run: npm run build
 
       - name: Deploy Production Build to Vercel
