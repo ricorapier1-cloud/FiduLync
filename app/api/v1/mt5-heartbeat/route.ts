@@ -184,6 +184,9 @@ export async function POST(request: Request) {
     stopLossDistance: null,
     newsLockoutActive: eventRiskLockoutActive,
     eventRiskLockoutActive,
+    eventRiskReason: !supportedGovernanceSymbol ? 'UNSUPPORTED_OR_MISSING_CHART_SYMBOL'
+      : !calendarRisk?.verified ? 'CALENDAR_UNVERIFIED_OR_FORWARD_COVERAGE_EXPIRED'
+        : calendarRisk.lockoutActive ? 'HIGH_IMPACT_EVENT_INSIDE_BLACKOUT_WINDOW' : null,
     eventRiskSymbol: supportedGovernanceSymbol,
     calendarVerified: calendarRisk?.verified ?? false,
     eventRiskStatus: calendarRisk?.verified ? 'PROVIDER_CALENDAR' : 'UNVERIFIED_CALENDAR',
