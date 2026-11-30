@@ -21,7 +21,7 @@ let fredPermissionCleanup: Promise<void> | null = null;
 export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnapshot> {
   let snapshot: MacroSnapshot;
   const fredStorageAllowed = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false';
-  const cacheKey = fredStorageAllowed ? 'macro:snapshot:v5:fred' : 'macro:snapshot:v5:no-fred';
+  const cacheKey = fredStorageAllowed ? 'macro:snapshot:v6:fred' : 'macro:snapshot:v6:no-fred';
   try {
     snapshot = await getCachedData(cacheKey, async () => sanitizeMacroSnapshotPermissions(await loadMacroSnapshot()), 900, forceRefresh);
     if (!fredStorageAllowed) {
