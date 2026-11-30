@@ -12,17 +12,7 @@ type Installation = { id: string; status: string };
 const CURRENCIES = new Set(['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD']);
 const SUPPORTED_NON_FX_SYMBOLS = new Set(['XAUUSD']);
 const NO_STORE = { 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache' };
-const REGION_ALIASES: Record<string, string[]> = {
-  USD: ['USD', 'US', 'USA', 'UNITED STATES', 'FEDERAL RESERVE'],
-  XAU: ['XAU', 'GOLD'],
-  EUR: ['EUR', 'EU', 'EURO AREA', 'EUROZONE', 'EUROPEAN CENTRAL BANK'],
-  GBP: ['GBP', 'UK', 'UNITED KINGDOM', 'BRITAIN', 'BANK OF ENGLAND'],
-  JPY: ['JPY', 'JP', 'JAPAN', 'BANK OF JAPAN'],
-  CHF: ['CHF', 'CH', 'SWITZERLAND', 'SWISS NATIONAL BANK'],
-  CAD: ['CAD', 'CA', 'CANADA', 'BANK OF CANADA'],
-  AUD: ['AUD', 'AU', 'AUSTRALIA', 'RESERVE BANK OF AUSTRALIA'],
-  NZD: ['NZD', 'NZ', 'NEW ZEALAND', 'RESERVE BANK OF NEW ZEALAND'],
-};
+
 
 function response(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
@@ -111,35 +101,6 @@ export async function GET(request: Request) {
     const assessment = compositeEvidenceVerified ? getFundamentalSignal(snapshot, symbol) : null;
     const evidenceVerified = compositeEvidenceVerified && assessment !== null;
 
-    const highImpactEvents = snapshot.catalysts
-      .filter((event) => {
-        if (event.impact !== 'High' || !hasTimezone(event.scheduledAt)) return false;
-        const eventTime = Date.parse(event.scheduledAt);
-        if (!Number.isFinite(eventTime)) return false;
-        const region = event.region.toUpperCase();
-        const baseAliases = REGION_ALIASES[baseCode] ?? [baseCode];
-        const quoteAliases = REGION_ALIASES[quoteCode] ?? [quoteCode];
-        const relevantRegion = region === 'GLOBAL'
-          || [...baseAliases, ...quoteAliases].some((alias) => region.includes(alias));
-        return relevantRegion && eventTime >= now - 15 * 60_000 && eventTime <= now + 24 * 60 * 60_000;
-      })
-      .map((event) => {
-        const eventTime = Date.parse(event.scheduledAt);
-        return {
-          id: event.id,
-          currency_or_region: event.region,
-          title: event.title,
-          scheduled_at_utc: new Date(eventTime).toISOString(),
-          minutes_until: Math.round((eventTime - now) / 60_000),
-          impact: event.impact,
-          actual: event.actual,
-          consensus: event.consensus,
-        };
-      });
-
-    const activeLockout = highImpactEvents.find((event) =>
-      event.minutes_until >= -15 && event.minutes_until <= 30);
-    const calendarVerified = snapshot.calendarSource === 'provider';
     const policyDiffBps = base && quote
       ? Math.round((base.policyRate - quote.policyRate) * 100)
       : null;
@@ -173,14 +134,6 @@ export async function GET(request: Request) {
         ? 'POLICY_DIVERGENCE' : pairRatesVerified ? 'MIXED_OR_UNCONFIRMED' : 'INSUFFICIENT_EVIDENCE',
       policy_rate_differential_bps: pairRatesVerified ? policyDiffBps : null,
       policy_real_rate_proxy_differential_bps: pairRatesVerified ? realRateDiffBps : null,
-      event_risk: {
-        high_impact_lockout: !calendarVerified || Boolean(activeLockout),
-        lockout_rule: '30 minutes before through 15 minutes after scheduled high-impact events',
-        active_event: activeLockout ?? null,
-        upcoming_high_impact_events: highImpactEvents,
-        calendar_status: calendarVerified ? 'PROVIDER' : 'UNAVAILABLE',
-        calendar_retrieved_at_utc: snapshot.calendarRetrievedAt ?? null,
-      },
       provenance: {
         snapshot_as_of: snapshot.asOf || null,
         snapshot_source: snapshot.source,
@@ -211,7 +164,6 @@ export async function GET(request: Request) {
         'Research context only; this endpoint never authorizes or executes a broker order.',
         'An absent, stale, partial or unverified input produces INSUFFICIENT_EVIDENCE.',
         'COT position dates are not publication timestamps; no composite bias is emitted without a timezone-aware release timestamp and at least 52 observations for both sides.',
-        'Event lockout is contextual information; each EA must enforce its own local trading and position-protection rules.',
         'This feed does not contain technical entries, stop-losses, take-profits, lot sizes or order instructions.',
         ...(symbol === 'XAUUSD' ? ['Gold-specific real-yield, official-sector demand and positioning model is not validated; no XAUUSD fundamental bias is emitted.'] : []),
       ],
