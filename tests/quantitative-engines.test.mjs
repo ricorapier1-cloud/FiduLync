@@ -236,8 +236,10 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   assert.match(macroData, /if \(!response\.ok\) \{/);
   assert.match(macroData, /FairEconomy .* returned HTTP/);
   assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
-  assert.match(macroData, /payload\.length === 0/);
-  assert.match(macroData, /candidate\.events\.length > 0/);
+  assert.match(macroData, /Both endpoints returned schema-valid weekly arrays/);
+  assert.doesNotMatch(macroData, /candidate\.events\.length > 0/);
+  assert.match(macroData, /coverageEnd >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
+  assert.match(macroData, /coverageCurrencies: \['USD', 'EUR', 'JPY', 'GBP', 'CHF'\]/);
   assert.doesNotMatch(macroData, /if \(!response\.ok\) return \[\]/);
   assert.match(macroData, /item\.impact === 'High'/);
   assert.match(macroData, /\['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'\]\.includes\(event\.region\)/);
@@ -246,8 +248,9 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   assert.match(macroData, /snapshot\.calendarCoverageEndUtc = selectedCalendar\.coverageEndUtc/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
   assert.match(macroContext, /calendar_verified: calendarVerified/);
-  assert.match(macroContext, /const newsLockoutActive = !calendarVerified/);
-  assert.match(signals, /calendarVerified = snapshot\.calendarSource === 'provider'/);
+  assert.match(macroContext, /evaluatePairEventRisk\(snapshot, symbol/);
+  assert.match(macroContext, /const newsLockoutActive = pairEventRisk\.lockoutActive/);
+  assert.match(signals, /evaluatePairEventRisk\(snapshot, symbol/);
 });
 test('Swissquote quote caching is per instrument so satellite selection cannot refetch every core pair', () => {
   const route = read('../app/api/v1/live-quotes/route.ts');
@@ -428,7 +431,7 @@ test('economic calendar never falls back to hardcoded central-bank dates or stal
   assert.doesNotMatch(macroData, /getCentralBankDecisionsSchedule/);
   assert.match(macroData, /snapshot\.catalysts = \[\]/);
   assert.match(macroData, /calendarSource = 'unavailable'/);
-  assert.match(macroData, /calendarCoverageEndMs >= Date\.now\(\) \+ 24 \* 60 \* 60_000/);
+  assert.match(macroData, /calendarCoverageEndMs >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
   assert.match(macroData, /const persistedCatalysts = calendarVerified \? filterCurrentCatalysts\(parsed\.catalysts\) : \[\]/);
   assert.match(macroData, /calendarSource: calendarVerified \? 'provider' : 'unavailable'/);
 });
