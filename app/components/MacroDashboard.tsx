@@ -20,14 +20,14 @@ const pairs = G8_PAIRS.map((symbol) => ({
   quote: symbol.slice(3, 6),
 }));
 
-function inflationFreshnessDays(currencyCode: string) { return currencyCode === 'AUD' ? 180 : 120; }
+function inflationFreshnessDays(_currencyCode: string) { return 45; }
 
 function isFreshQuarter(period: string | undefined) {
   const match = period?.match(/^(\d{4})Q([1-4])$/);
   if (!match) return false;
   const quarterEnd = Date.UTC(Number(match[1]), Number(match[2]) * 3, 0);
   const age = Date.now() - quarterEnd;
-  return age >= -5 * 60_000 && age <= 180 * 86_400_000;
+  return age >= -5 * 60_000 && age <= 105 * 86_400_000;
 }
 
 function isFreshObservation(date: string | undefined, maxAgeDays: number) {
@@ -293,7 +293,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                       <small>{verifiedInflation ? `PROVIDER ${currency.inflationProvider ?? 'UNSPECIFIED'} · OBS ${currency.inflationObservationDate}` : currency.inflationSource === 'provider' ? `STALE / DATE ${currency.inflationObservationDate ?? 'UNKNOWN'}` : 'REFERENCE / NOT SCORED'}</small>
                     </td>
                     <td className="mono">
-                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isFreshObservation(currency.twoYearYieldObservationDate, 60) ? '—' : (
+                      {currency.twoYearYield === undefined || currency.twoYearYieldSource !== 'provider' || !isFreshObservation(currency.twoYearYieldObservationDate, 3) ? '—' : (
                         <>
                           {formatRate(currency.twoYearYield)}
                           <small>PROVIDER {currency.twoYearYieldProvider ?? 'UNSPECIFIED'} · OBS {currency.twoYearYieldObservationDate}</small>
@@ -755,7 +755,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                     <span className="text-slate-300">{provider.name}</span>
                     <span className={provider.status === 'HEALTHY' ? 'text-emerald-400' : provider.status === 'STANDBY' ? 'text-slate-400' : provider.status === 'UNCONFIGURED' || provider.status === 'OFFLINE' ? 'text-rose-400' : 'text-amber-300'}>{provider.status === 'STANDBY' ? provider.detail?.startsWith('STANDBY • BIS ACTIVE') ? 'STANDBY • BIS ACTIVE' : provider.detail?.startsWith('STANDBY • ECB POLICY ACTIVE') ? 'STANDBY • ECB POLICY ACTIVE' : 'STANDBY' : provider.status}</span>
                   </div>
-                  <div className="text-[11px] text-slate-500 font-mono mt-1">{provider.freshness} · {provider.latencyMs === null ? 'Latency unmeasured' : `${provider.latencyMs} ms`}</div>
+                  <div className="text-[11px] text-slate-500 font-mono mt-1">{provider.freshness} · {provider.latencyMs === null ? 'Latency unavailable' : `${provider.latencyMs} ms`}</div>
                   <div className="text-[10px] text-slate-600 font-mono mt-1">{provider.latestObservationDate ? provider.name.startsWith('Economic Calendar') ? `Latest scheduled event ${provider.latestObservationDate} · UTC` : `Latest observation ${provider.latestObservationDate}` : provider.name.startsWith('Economic Calendar') && provider.status === 'HEALTHY' ? 'Active weekly event window · UTC' : 'Observation date not recorded'}{provider.lastSuccessfulSyncUtc ? ` · Retrieved ${provider.lastSuccessfulSyncUtc}` : ''}</div>
                   {provider.detail && <p className="text-[10px] text-slate-400 mt-2 leading-relaxed">{provider.detail}</p>}
                   {provider.nextAction && <p className="text-[10px] text-amber-300 mt-2 leading-relaxed">ACTION: {provider.nextAction}</p>}
