@@ -112,9 +112,10 @@ test('public MT5 bridge is read-only macro context with no licensing, heartbeat 
   assert.match(eventCalendar, /CalendarValueHistory/);
   assert.match(eventCalendar, /CalendarEventById/);
   assert.match(eventCalendar, /QCIsEconomicEventLocked/);
-  assert.match(eventCalendar, /InpQCRateDecisionPreMinutes = 60/);
-  assert.match(eventCalendar, /InpQCRateDecisionPostMinutes = 60/);
-  assert.match(eventCalendar, /RATE_DECISION_BLACKOUT/);
+  assert.match(eventCalendar, /InpQCTierOnePreMinutes = 45/);
+  assert.match(eventCalendar, /InpQCTierOnePostMinutes = 45/);
+  assert.match(eventCalendar, /InpQCEventForwardHours = 72/);
+  assert.match(eventCalendar, /TIER_ONE_RELEASE_BLACKOUT/);
   assert.match(eventCalendar, /NATIVE_CALENDAR_UNSUPPORTED_IN_STRATEGY_TESTER/);
   assert.match(eventCalendar, /QCSetCalendarFailure/);
   assert.match(bridge, /#include \"QuantCoreEconomicCalendar\.mqh\"/);
