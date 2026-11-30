@@ -21,8 +21,8 @@ function feedStatus(available: boolean, fresh: boolean, configured: boolean) {
 
 /**
  * Health is derived from actual observations in the snapshot, never from the
- * mere presence of a key. Request latency is left null until measured by the
- * ingestion adapter itself.
+ * mere presence of a key. Adapter latency is supplied by timed ingestion calls;
+ * calendar latency is retained with the cached successful upstream response.
  */
 export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] {
   const usd = snapshot.currencies.find((item) => item.code === 'USD');
@@ -36,8 +36,8 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   const fredStorageAllowed = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false';
   // The public FairEconomy adapter requires no API key; health depends on
   // observed retrieval freshness and verified forward coverage below.
-  const bls = feedStatus(usd?.unemploymentProvider === 'BLS' && usd.wageGrowthProvider === 'BLS',
-    isFresh(usd?.unemploymentObservationDate, 45) && isFresh(usd?.wageGrowthObservationDate, 45), true);
+  const bls = feedStatus(usd?.nonfarmPayrollsProvider === 'BLS' && usd.unemploymentProvider === 'BLS',
+    isFresh(usd?.nonfarmPayrollsObservationDate, 45) && isFresh(usd?.unemploymentObservationDate, 45), true);
   const gdpPeriodFresh = (period?: string) => {
     if (!period || period.length !== 6 || period[4] !== 'Q') return false;
     const year = Number(period.slice(0, 4));
@@ -119,7 +119,7 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     { name: 'Cboe VIX daily closing history', endpoint: 'https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv', ...cboeVix, latencyMs: latency('CBOE VIX'), lastSuccessfulSyncUtc: snapshot.vix?.retrievedAtUtc ?? null, latestObservationDate: snapshot.vix?.observationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Sveriges Riksbank policy rate', endpoint: 'https://api.riksbank.se/swea/v1/Observations/Latest/SECBREPOEFF', ...riksbank, latencyMs: latency('Riksbank'), lastSuccessfulSyncUtc: null, latestObservationDate: sek?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Norges Bank policy rate', endpoint: 'https://data.norges-bank.no/api/data/IR/B.KPRA.SD.R', ...norgesBank, latencyMs: latency('Norges Bank'), lastSuccessfulSyncUtc: null, latestObservationDate: nok?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
-    { name: 'US Bureau of Labor Statistics', endpoint: 'https://api.bls.gov/publicAPI/v2/timeseries/data/', ...bls, latencyMs: latency('BLS'), lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(usd?.unemploymentObservationDate, usd?.wageGrowthObservationDate), rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'US Bureau of Labor Statistics', endpoint: 'https://api.bls.gov/publicAPI/v2/timeseries/data/', ...bls, latencyMs: latency('BLS'), lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(usd?.nonfarmPayrollsObservationDate, usd?.unemploymentObservationDate, usd?.wageGrowthObservationDate), rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'US Bureau of Economic Analysis', endpoint: 'https://apps.bea.gov/api/data/', ...bea, latencyMs: latency('BEA'), lastSuccessfulSyncUtc: null, latestObservationDate: usd?.gdpObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Economic Calendar' + (snapshot.calendarProvider ? ' · ' + snapshot.calendarProvider : ''), endpoint: snapshot.calendarProvider === 'FAIRECONOMY_PUBLIC' ? 'https://nfs.faireconomy.media/ff_calendar_thisweek.json + ff_calendar_nextweek.json' : 'Provider calendar adapter', ...calendar, latencyMs: calendarLatency, lastSuccessfulSyncUtc: calendarActive ? snapshot.calendarRetrievedAtUtc ?? null : null, latestObservationDate: calendarActive ? snapshot.calendarCoverageEndUtc?.slice(0, 10) ?? null : null, detail: calendarActive ? 'Verified ' + snapshot.calendarProvider + ' feed retrieved at ' + snapshot.calendarRetrievedAtUtc + '; forward coverage through ' + snapshot.calendarCoverageEndUtc + '. High-impact event timestamps are timezone-aware UTC.' : 'All calendar adapters and the cached forward calendar are unavailable or lack 72 hours of verified coverage. A successfully fetched empty event list is a verified quiet window, not a feed failure.', nextAction: calendarActive ? undefined : 'Restore an approved calendar adapter or allow the cached verified forward window to refresh; event risk remains blocked until 72-hour coverage is verified.', rateLimitRemaining: null, circuitBreakerTripped: false },
   ];
