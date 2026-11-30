@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const ownerPage = read('../app/owner/page.tsx');
-const storePage = read('../app/store/page.tsx');
+const storePageExists = existsSync(new URL('../app/store/page.tsx', import.meta.url));
 const accountPage = read('../app/account/page.tsx');
 const analyticsPage = read('../app/analytics/page.tsx');
 const macroContextRoute = read('../app/api/v1/macro-context/route.ts');
@@ -37,9 +37,9 @@ test('security: owner login and control-console implementation is absent; /owner
 });
 
 test('security: commercial account/store surfaces redirect and retired storefront components are absent', () => {
-  assert.match(storePage, /redirect\('\/'\)/);
+  assert.equal(storePageExists, false, 'retired commercial store route must not exist');
   assert.match(accountPage, /redirect\('\/'\)/);
-  assert.doesNotMatch(storePage, /PaystackCheckout|paystack/i);
+  assert.doesNotMatch(accountPage, /PaystackCheckout|paystack/i);
   assert.doesNotMatch(accountPage, /PaystackCheckout|paystack/i);
   for (const retiredPath of [
     '../components/CustomerLicensePortal.tsx',
@@ -57,8 +57,8 @@ test('architecture: quote display and polling are consolidated into the Swissquo
   assert.match(desk, /BROKER-VERIFIED MT5 QUOTES/);
 });
 
-test('architecture: /analytics redirects to /workbench', () => {
-  assert.match(analyticsPage, /redirect\('\/workbench'\)/);
+test('architecture: /analytics routes to the live cross-asset matrix', () => {
+  assert.match(analyticsPage, /redirect\('\/#regimes'\)/);
 });
 
 test('security: macro context API accepts only the private read-only service credential and fails closed', () => {
@@ -86,7 +86,7 @@ test('architecture: macro context API is read-only and contains no order executi
   assert.match(macroContextRoute, /Retry-After/);
 });
 test('architecture: manual journal is retired and legacy route redirects to account intelligence', () => {
-  assert.match(notebookPage, /redirect\('\/accounts'\)/);
+  assert.match(notebookPage, /redirect\('\/research\/notebook'\)/);
   const shell = read('../components/PlatformShell.tsx');
   const footer = read('../components/PlatformFooter.tsx');
   const desk = read('../app/components/DeskTerminal.tsx');
@@ -123,6 +123,10 @@ test('public MT5 bridge is read-only macro context with no licensing, heartbeat 
 
 test('research pages exist', () => {
   assert.ok(existsSync(new URL('../app/notebook/page.tsx', import.meta.url)));
+  assert.ok(existsSync(new URL('../app/research/page.tsx', import.meta.url)));
+  assert.ok(existsSync(new URL('../app/research/notebook/page.tsx', import.meta.url)));
+  assert.ok(existsSync(new URL('../app/components/ResearchNotebook.tsx', import.meta.url)));
+  assert.ok(existsSync(new URL('../app/validation/page.tsx', import.meta.url)));
   assert.ok(existsSync(new URL('../app/workbench/page.tsx', import.meta.url)));
 });
 
