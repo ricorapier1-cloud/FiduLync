@@ -534,10 +534,15 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
   const startedAt = performance.now();
   // Both calendar weeks must be fetched directly. A stale this-week cache is not
   // sufficient to clear next week's event-risk lockout.
-  const [thisWeek, nextWeek] = await Promise.all([
+  const [thisWeekRes, nextWeekRes] = await Promise.allSettled([
     fetchFairEconomyWeek('ff_calendar_thisweek.json'),
     fetchFairEconomyWeek('ff_calendar_nextweek.json'),
   ]);
+  if (thisWeekRes.status === 'rejected') {
+    throw thisWeekRes.reason;
+  }
+  const thisWeek = thisWeekRes.value;
+  const nextWeek = nextWeekRes.status === 'fulfilled' ? nextWeekRes.value : [];
   const payload = [...thisWeek, ...nextWeek];
   // Both endpoints returned schema-valid weekly arrays. An empty event array is
   // a valid zero-event schedule, not evidence of an outage; coverage is bounded

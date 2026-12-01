@@ -24,7 +24,7 @@ type YahooChart = {
 };
 
 function yahooTicker(symbol: string): string {
-  return symbol === 'XAUUSD' ? 'XAUUSD=X' : symbol + '=X';
+  return symbol === 'XAUUSD' ? 'GC=F' : symbol + '=X';
 }
 
 async function loadBars(symbol: string, interval: '5m' | '1d', range: '5d' | '1mo'): Promise<OhlcvBar[]> {
