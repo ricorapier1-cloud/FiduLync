@@ -211,6 +211,14 @@ export type TreasuryYieldData = {
   history?: TreasuryYieldObservation[];
 };
 
+export type UsdBroadIndexData = {
+  source: 'FRED';
+  value: number;
+  observationDate: string;
+  retrievedAtUtc: string;
+  freshness: 'LATEST PUBLISHED' | 'STALE';
+};
+
 export type CboeVixData = {
   source: 'CBOE';
   value: number;
@@ -240,6 +248,7 @@ export type MacroSnapshot = {
   countryProfiles?: CountryFundamentalProfile[];
   providerStatus?: ProviderStatus[];
   energyMarkets?: EnergyMarkets;
+  usdBroadIndex?: UsdBroadIndexData;
   usTreasury?: TreasuryYieldData;
   vix?: CboeVixData;
 };

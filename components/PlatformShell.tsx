@@ -32,7 +32,7 @@ export default function PlatformShell({ children }: { children: React.ReactNode 
             <span className="brand-mark"><BrandGlyph name="shield" size={19} strokeWidth={2.2} /></span>
             <span className="brand-copy">
               <span className="brand-name">Macro<span>Lync</span></span>
-              <span className="brand-caption">INSTITUTIONAL MACRO INTELLIGENCE</span>
+              <span className="brand-caption">AKINSOOTOFX QUANTITATIVE DESK</span>
             </span>
           </Link>
 

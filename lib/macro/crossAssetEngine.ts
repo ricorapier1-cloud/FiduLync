@@ -22,7 +22,7 @@ export function getCrossAssetTelemetry(snapshot: MacroSnapshot): CrossAssetTelem
     usTenYearYield: treasury?.nominal10YPct ?? null,
     usTenYearRealYield: treasury?.real10YPct ?? null,
     usBreakevenTenYear: treasury?.breakevenTenYearPct ?? null,
-    broadTradeWeightedUsd: null,
+    broadTradeWeightedUsd: snapshot.usdBroadIndex?.value ?? null,
     vix: vixObservation?.value ?? null,
     vixRegime: vixObservation ? vixObservation.value < 20 ? 'LOW' : vixObservation.value < 28 ? 'ELEVATED' : 'STRESS' : 'UNAVAILABLE',
     goldUsd: null,

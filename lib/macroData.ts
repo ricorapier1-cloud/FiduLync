@@ -147,7 +147,7 @@ function isCatalyst(value: unknown): value is EconomicCatalyst {
     && (typeof value.actual === 'string' || value.actual === null);
 }
 
-function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc' | 'calendarCoverageCurrencies' | 'calendarLatencyMs' | 'providerLatencyMs'> | null {
+function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies' | 'cot' | 'catalysts' | 'energyMarkets' | 'usTreasury' | 'vix' | 'usdBroadIndex' | 'calendarRetrievedAtUtc' | 'calendarCoverageEndUtc' | 'calendarCoverageCurrencies' | 'calendarLatencyMs' | 'providerLatencyMs'> | null {
   if (!isRecord(value)
     || !Array.isArray(value.currencies)
     || !Array.isArray(value.cot)
@@ -202,6 +202,12 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
       && Array.isArray(value.vix.history)
       && value.vix.history.every((item) => isRecord(item) && typeof item.date === 'string' && isFiniteNumber(item.value))
       ? { vix: value.vix as unknown as CboeVixData } : {}),
+    ...(isRecord(value.usdBroadIndex)
+      && value.usdBroadIndex.source === 'FRED'
+      && isFiniteNumber(value.usdBroadIndex.value)
+      && typeof value.usdBroadIndex.observationDate === 'string'
+      && (value.usdBroadIndex.freshness === 'LATEST PUBLISHED' || value.usdBroadIndex.freshness === 'STALE')
+      ? { usdBroadIndex: value.usdBroadIndex as unknown as MacroSnapshot['usdBroadIndex'] } : {}),
   };
 }
 
@@ -265,9 +271,10 @@ async function getFredObservations(seriesId: string, apiKey: string): Promise<Ob
 }
 
 async function getFredUsdUpdates(apiKey: string) {
-  const [rateResult, pceResult, cpiResult, twoYearResult] = await Promise.allSettled([
+  const [rateResult, pceResult, cpiResult, twoYearResult, broadUsdResult] = await Promise.allSettled([
     getFredObservations('DFF', apiKey), getFredObservations('PCEPILFE', apiKey),
     getFredObservations('CPIAUCSL', apiKey), getFredObservations('DGS2', apiKey),
+    getFredObservations('DTWEXBGS', apiKey),
   ]);
   const latestYearOverYear = (observations: Observation[]) => {
     const latest = observations[0];
@@ -279,6 +286,7 @@ async function getFredUsdUpdates(apiKey: string) {
   if (pceResult.status === 'rejected') console.warn('FRED Core PCE is unavailable:', pceResult.reason);
   if (cpiResult.status === 'rejected') console.warn('FRED CPI is unavailable:', cpiResult.reason);
   if (twoYearResult.status === 'rejected') console.warn('FRED 2-Year Treasury yield is unavailable:', twoYearResult.reason);
+  if (broadUsdResult.status === 'rejected') console.warn('FRED broad trade-weighted USD is unavailable:', broadUsdResult.reason);
   return {
     policyRate: rateResult.status === 'fulfilled' ? rateResult.value[0]?.value : undefined,
     policyRateObservationDate: rateResult.status === 'fulfilled' ? rateResult.value[0]?.date : undefined,
@@ -288,6 +296,8 @@ async function getFredUsdUpdates(apiKey: string) {
     cpiObservationDate: cpiResult.status === 'fulfilled' ? cpiResult.value[0]?.date : undefined,
     twoYearYield: twoYearResult.status === 'fulfilled' ? twoYearResult.value[0]?.value : undefined,
     twoYearYieldObservationDate: twoYearResult.status === 'fulfilled' ? twoYearResult.value[0]?.date : undefined,
+    usdBroadIndex: broadUsdResult.status === 'fulfilled' ? broadUsdResult.value[0]?.value : undefined,
+    usdBroadIndexObservationDate: broadUsdResult.status === 'fulfilled' ? broadUsdResult.value[0]?.date : undefined,
   };
 }
 
@@ -830,6 +840,35 @@ async function measureProvider<T>(latencies: Record<string, number>, name: strin
   }
 }
 
+const G8_CENTRAL_BANKS: Record<string, string> = {
+  USD: 'Federal Reserve',
+  EUR: 'European Central Bank',
+  GBP: 'Bank of England',
+  JPY: 'Bank of Japan',
+  CHF: 'Swiss National Bank',
+  CAD: 'Bank of Canada',
+  AUD: 'Reserve Bank of Australia',
+  NZD: 'Reserve Bank of New Zealand',
+  SEK: 'Sveriges Riksbank',
+  NOK: 'Norges Bank',
+};
+
+function upsertCurrency(snapshot: MacroSnapshot, code: string): MacroCurrency {
+  let currency = snapshot.currencies.find((item) => item.code === code);
+  if (!currency) {
+    currency = {
+      code,
+      centralBank: G8_CENTRAL_BANKS[code] ?? (code + " Central Bank"),
+      policyRate: Number.NaN,
+      inflation: Number.NaN,
+      inflationLabel: 'CPI',
+      stance: 'Live observations',
+    };
+    snapshot.currencies.push(currency);
+  }
+  return currency;
+}
+
 async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallbackSnapshot()): Promise<MacroSnapshot | null> {
   const fredApiKey = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false' ? process.env.FRED_API_KEY?.trim() : undefined;
   const finnhubApiKey = process.env.FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' ? process.env.FINNHUB_API_KEY?.trim() : undefined;
@@ -880,17 +919,15 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   else if (eiaResult.status === 'rejected') console.warn('EIA crude oil spot observations are unavailable:', eiaResult.reason);
   if (treasuryResult.status === 'fulfilled') {
     snapshot.usTreasury = treasuryResult.value;
-    const usd = snapshot.currencies.find((currency) => currency.code === 'USD');
-    if (usd) {
-      usd.twoYearYield = treasuryResult.value.nominal2YPct;
-      usd.twoYearYieldSource = 'provider';
-      usd.twoYearYieldProvider = 'US TREASURY';
-      usd.twoYearYieldObservationDate = treasuryResult.value.observationDate;
-      usd.tenYearYield = treasuryResult.value.nominal10YPct;
-      usd.tenYearYieldSource = 'provider';
-      usd.tenYearYieldProvider = 'US TREASURY';
-      usd.tenYearYieldObservationDate = treasuryResult.value.observationDate;
-    }
+    const usd = upsertCurrency(snapshot, 'USD');
+    usd.twoYearYield = treasuryResult.value.nominal2YPct;
+    usd.twoYearYieldSource = 'provider';
+    usd.twoYearYieldProvider = 'US TREASURY';
+    usd.twoYearYieldObservationDate = treasuryResult.value.observationDate;
+    usd.tenYearYield = treasuryResult.value.nominal10YPct;
+    usd.tenYearYieldSource = 'provider';
+    usd.tenYearYieldProvider = 'US TREASURY';
+    usd.tenYearYieldObservationDate = treasuryResult.value.observationDate;
     hasAnyProviderData = true;
   }
   else if (treasuryResult.status === 'rejected') console.warn('Official U.S. Treasury yield observations are unavailable:', treasuryResult.reason);
@@ -1033,7 +1070,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     console.warn('All forward calendar adapters failed and verified cached coverage has expired; event-risk remains locked.');
   }
   if (ecbResult.status === 'fulfilled') {
-    const eur = snapshot.currencies.find((currency) => currency.code === 'EUR');
+    const eur = upsertCurrency(snapshot, 'EUR');
     if (eur) {
       if (isFiniteNumber(ecbResult.value.policyRate)) {
         eur.policyRate = ecbResult.value.policyRate;
@@ -1065,7 +1102,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     console.warn('ECB policy, HICP, or yield series is unavailable:', ecbResult.reason);
   }
   if (bocResult.status === 'fulfilled') {
-    const cad = snapshot.currencies.find((currency) => currency.code === 'CAD');
+    const cad = upsertCurrency(snapshot, 'CAD');
     if (cad) {
       if (isFiniteNumber(bocResult.value.policyRate)) {
         cad.policyRate = bocResult.value.policyRate;
@@ -1089,7 +1126,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     console.warn('Bank of Canada Valet policy or inflation series is unavailable:', bocResult.reason);
   }
   if (boeResult.status === 'fulfilled') {
-    const gbp = snapshot.currencies.find((currency) => currency.code === 'GBP');
+    const gbp = upsertCurrency(snapshot, 'GBP');
     if (gbp) {
       gbp.policyRate = boeResult.value.value;
       gbp.policyRateSource = 'provider';
@@ -1189,8 +1226,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   }
   if (bisResult.status === 'fulfilled') {
     for (const observation of bisResult.value) {
-      const currency = snapshot.currencies.find((item) => item.code === observation.code);
-      if (!currency) continue;
+      const currency = upsertCurrency(snapshot, observation.code);
       if (isFiniteNumber(observation.policyRate)
         && observation.policyDate
         && (!currency.policyRateObservationDate || Date.parse(observation.policyDate) > Date.parse(currency.policyRateObservationDate))) {
@@ -1268,6 +1304,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   } else if (cotResult.status === 'rejected') {
     console.error('COT provider unavailable; retaining cached positioning:', cotResult.reason);
   }
+  snapshot.currencies = snapshot.currencies.filter((c) => Number.isFinite(c.policyRate) && Number.isFinite(c.inflation));
   if (hasMacroData) {
     const coreG10 = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK'];
     const completeG10MacroCoverage = coreG10.every((code) => {
@@ -1333,6 +1370,7 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
       calendarLatencyMs: parsed.calendarLatencyMs ?? null,
       providerLatencyMs: parsed.providerLatencyMs,
       ...(parsed.energyMarkets ? { energyMarkets: parsed.energyMarkets } : {}),
+      ...(parsed.usdBroadIndex ? { usdBroadIndex: parsed.usdBroadIndex } : {}),
       asOf: data.refreshed_at,
       ...(ecbRates && Object.keys(ecbRates).length > 0 ? { ecbRates } : {}),
     });

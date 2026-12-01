@@ -9,10 +9,10 @@ const jetBrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jet
 
 export const metadata: Metadata = {
   metadataBase: getAppBaseUrl(),
-  applicationName: 'MacroLync Institutional Terminal',
+  applicationName: 'MacroLync · AkinsootoFx Quantitative Desk',
   title: {
-    default: 'MacroLync | Institutional Macro & Fundamental Intelligence Center',
-    template: '%s | MacroLync',
+    default: 'MacroLync · AkinsootoFx Quantitative Desk | Institutional Macro & Fundamental Intelligence',
+    template: '%s | MacroLync · AkinsootoFx Desk',
   },
   description: 'Institutional macroeconomic intelligence platform, central-bank divergence tracking, real-yield differentials, and read-only MT5 fundamental context.',
   openGraph: {
