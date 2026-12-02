@@ -534,37 +534,43 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
   const startedAt = performance.now();
   // Both calendar weeks must be fetched directly. A stale this-week cache is not
   // sufficient to clear next week's event-risk lockout.
-  const [thisWeekRes, nextWeekRes] = await Promise.allSettled([
+  const [thisWeek, nextWeek] = await Promise.all([
     fetchFairEconomyWeek('ff_calendar_thisweek.json'),
     fetchFairEconomyWeek('ff_calendar_nextweek.json'),
   ]);
-  if (thisWeekRes.status === 'rejected') {
-    throw thisWeekRes.reason;
-  }
-  const thisWeek = thisWeekRes.value;
-  const nextWeek = nextWeekRes.status === 'fulfilled' ? nextWeekRes.value : [];
   const payload = [...thisWeek, ...nextWeek];
-  // Both endpoints returned schema-valid weekly arrays. An empty event array is
-  // a valid zero-event schedule, not evidence of an outage; coverage is bounded
-  // by the provider's current/next-week feed windows below.
+  // An empty event array is valid, but coverage is verified only when both
+  // current- and next-week endpoints returned schema-valid schedules.
   const regionMap: Record<string, string> = {
-    USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'JP', CHF: 'CH',
-    CAD: 'CA', AUD: 'AU', NZD: 'NZ', SEK: 'SE', NOK: 'NO',
+    USD: 'US', US: 'US', USA: 'US', 'UNITED STATES': 'US',
+    EUR: 'EU', EU: 'EU', 'EURO AREA': 'EU', EUROZONE: 'EU',
+    GBP: 'UK', UK: 'UK', GB: 'UK', 'UNITED KINGDOM': 'UK',
+    JPY: 'JP', JP: 'JP', JAPAN: 'JP', CHF: 'CH', CH: 'CH', SWITZERLAND: 'CH',
+    CAD: 'CA', CA: 'CA', CANADA: 'CA', AUD: 'AU', AU: 'AU', AUSTRALIA: 'AU',
+    NZD: 'NZ', NZ: 'NZ', 'NEW ZEALAND': 'NZ', SEK: 'SE', SE: 'SE', SWEDEN: 'SE',
+    NOK: 'NO', NO: 'NO', NORWAY: 'NO',
   };
-  const hasUntimedHighImpact = payload.some((item) => isRecord(item)
-    && item.impact === 'High'
-    && (typeof item.date !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)));
-  if (hasUntimedHighImpact) throw new Error('FairEconomy high-impact event has no explicit timezone.');
+  if (!payload.every(isRecord)) throw new Error('FairEconomy returned a malformed event record.');
+  const highImpactEvents = payload.filter((item) => item.impact === 'High');
+  const hasInvalidHighImpact = highImpactEvents.some((item) => {
+    const region = typeof item.country === 'string' ? item.country.toUpperCase()
+      : typeof item.currency === 'string' ? item.currency.toUpperCase() : '';
+    return typeof item.title !== 'string' || !item.title.trim()
+      || typeof item.date !== 'string'
+      || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)
+      || !Number.isFinite(Date.parse(item.date))
+      || !regionMap[region];
+  });
+  if (hasInvalidHighImpact) throw new Error('FairEconomy high-impact event lacks a valid time zone, title, or supported region.');
   const events = payload.flatMap((item, index): EconomicCatalyst[] => {
-    if (!isRecord(item)) return [];
     const code = typeof item.country === 'string' ? item.country : typeof item.currency === 'string' ? item.currency : '';
     if (!code || typeof item.title !== 'string' || typeof item.date !== 'string') return [];
     const impact = item.impact === 'High' ? 'High' : null;
     const scheduledAt = new Date(item.date);
-    if (!impact || !regionMap[code] || !Number.isFinite(scheduledAt.getTime())) return [];
+    if (!impact || !regionMap[code.toUpperCase()] || !Number.isFinite(scheduledAt.getTime())) return [];
     return [{
       id: `fair-economy-${scheduledAt.toISOString()}-${index}`,
-      region: regionMap[code],
+      region: regionMap[code.toUpperCase()],
       title: item.title,
       scheduledAt: scheduledAt.toISOString(),
       impact,
@@ -1042,6 +1048,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   const cachedCalendarCoverageEnd = cachedSnapshot.calendarCoverageEndUtc ? Date.parse(cachedSnapshot.calendarCoverageEndUtc) : NaN;
   const cachedCalendarVerified = cachedSnapshot.calendarSource === 'provider'
     && Number.isFinite(cachedCalendarRetrievedAt) && cachedCalendarRetrievedAt <= Date.now() + 30_000
+    && Date.now() - cachedCalendarRetrievedAt <= 10 * 24 * 60 * 60_000
     && Number.isFinite(cachedCalendarCoverageEnd) && cachedCalendarCoverageEnd >= Date.now() + 72 * 60 * 60_000
     && requiredCalendarCurrencies.every((code) => cachedSnapshot.calendarCoverageCurrencies?.includes(code));
 

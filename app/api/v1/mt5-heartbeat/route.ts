@@ -8,6 +8,7 @@ import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
+import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,15 +25,17 @@ function authenticate(request: Request): boolean {
   const candidate = (request.headers.get('x-macro-key')?.trim() || bearer).trim();
   if (!candidate) return false;
 
-  const validTokens = [
-    process.env.MACRO_API_TOKEN?.trim(),
-    process.env.MT5_ACCOUNT_INGEST_TOKEN?.trim(),
-    process.env.MACROLYNC_API_SECRET?.trim(),
-    process.env.ALGO_PRIVATE_API_KEY?.trim(),
-  ].filter((token): token is string => Boolean(token && token.length >= 32));
+  const dedicatedIngestToken = process.env.MT5_ACCOUNT_INGEST_TOKEN?.trim();
+  const validTokens = dedicatedIngestToken
+    ? [dedicatedIngestToken]
+    : [
+      process.env.MACRO_API_TOKEN?.trim(),
+      process.env.MACROLYNC_API_SECRET?.trim(),
+      process.env.ALGO_PRIVATE_API_KEY?.trim(),
+    ].filter((token): token is string => Boolean(token && token.length >= 32));
 
-  // Production must never accept an arbitrary length-only token.
-  return validTokens.some((valid) => safeEqual(candidate, valid));
+  // A configured ingest token takes exclusive precedence over legacy shared credentials.
+  return validTokens.reduce((matched, valid) => safeEqual(candidate, valid) || matched, false);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -67,9 +70,12 @@ export async function POST(request: Request) {
   const dailyLosses = typeof body.dailyLosses === 'number'
     && Number.isSafeInteger(body.dailyLosses) ? body.dailyLosses : null;
   const dailyStatsTimeBasis = body.dailyStatsTimeBasis;
+  const hasSpread = body.liveBrokerSpread !== undefined && body.liveBrokerSpread !== null;
   const liveBrokerSpread = typeof body.liveBrokerSpread === 'number'
     && Number.isFinite(body.liveBrokerSpread) && body.liveBrokerSpread >= 0
     ? body.liveBrokerSpread : null;
+  const liveBrokerSpreadUnit = body.liveBrokerSpreadUnit === 'PRICE' || body.liveBrokerSpreadUnit === 'POINTS'
+    ? body.liveBrokerSpreadUnit : null;
   const spreadSymbol = typeof body.spreadSymbol === 'string' ? body.spreadSymbol.trim().toUpperCase() : null;
 
   let openCurrencyLegs: string[] | null = null;
@@ -88,9 +94,12 @@ export async function POST(request: Request) {
     || dailyLosses === null || dailyLosses < 0 || dailyLosses > dailyClosedTrades
     || dailyStatsTimeBasis !== 'BROKER_SERVER_DAY'
     || !timestampUtc || !isFreshMT5Timestamp(timestampUtc)
+    || (hasSpread && (liveBrokerSpread === null || liveBrokerSpreadUnit === null))
+    || (hasSpread && (!spreadSymbol || !/^[A-Z0-9._-]{3,16}$/.test(spreadSymbol)))
+    || (!hasSpread && body.liveBrokerSpreadUnit !== undefined && body.liveBrokerSpreadUnit !== null)
     || (spreadSymbol !== null && !/^[A-Z0-9._-]{3,16}$/.test(spreadSymbol))) {
     return NextResponse.json({
-      error: 'Incomplete or invalid MT5 heartbeat. Require broker identity, positive equity/balance, explicit daily counts, broker-day basis and a fresh timezone-aware UTC timestamp.',
+      error: 'Incomplete or invalid MT5 heartbeat. Require broker identity, positive equity/balance, explicit daily counts, broker-day basis and a fresh timezone-aware UTC timestamp. A supplied spread requires an explicit PRICE or POINTS unit.',
     }, { status: 422 });
   }
 
@@ -118,6 +127,7 @@ export async function POST(request: Request) {
       dailyStatsTimeBasis: 'BROKER_SERVER_DAY',
       openCurrencyLegs,
       liveBrokerSpread,
+      liveBrokerSpreadUnit,
       spreadSymbol,
       timestampUtc,
       accountKey: typeof body.accountKey === 'string' ? body.accountKey : undefined,
@@ -126,6 +136,16 @@ export async function POST(request: Request) {
     console.error('MT5 heartbeat persistence rejected:', error);
     return NextResponse.json({
       error: 'MT5 heartbeat could not be durably verified. Governance remains locked.',
+    }, { status: 503 });
+  }
+
+  let globalKillSwitch: Awaited<ReturnType<typeof getGlobalKillSwitchState>>;
+  try {
+    globalKillSwitch = await getGlobalKillSwitchState();
+  } catch (error) {
+    console.error('Global kill-switch state unavailable during MT5 heartbeat:', error);
+    return NextResponse.json({
+      error: 'Global governance control is unavailable. Governance remains locked.',
     }, { status: 503 });
   }
 
@@ -151,23 +171,25 @@ export async function POST(request: Request) {
   const dailyLossLimitReached = stored.dailyLosses >= 2;
   const drawdownLimitReached = stored.rollingSevenDayDrawdownPct !== null
     && stored.rollingSevenDayDrawdownPct <= -4.0;
-  const killSwitchActive = !stored.governanceVerified
+  const killSwitchActive = globalKillSwitch.active
+    || !stored.governanceVerified
     || !validationGate.verified
     || pointInTimeIntegrity.status !== 'VERIFIED'
     || dailyLossLimitReached
     || drawdownLimitReached
-    || (vix !== null && vix >= 32.0)
+    || (vix !== null && vix >= 28.0)
     || newsLockoutActive
     || sovereignShield.status === 'BLACK_SWAN_LOCKOUT';
 
-  const killSwitchReason = !stored.governanceVerified
+  const killSwitchReason = globalKillSwitch.active ? globalKillSwitch.reason ?? 'MANUAL_GLOBAL_KILL_SWITCH'
+    : !stored.governanceVerified
     ? 'Seven-day MT5 equity history is not yet complete and verified'
     : !validationGate.verified ? (validationGate.blockers[0] ?? 'Strategy has no owner-approved out-of-sample validation')
       : pointInTimeIntegrity.status !== 'VERIFIED' ? (pointInTimeIntegrity.blockers[0] ?? 'Point-in-time provenance is not verified')
         : stored.dailyLosses >= 2 ? 'Daily loss limit reached (broker server day)'
       : drawdownLimitReached ? 'Verified seven-day peak-to-trough equity drawdown limit breached'
         : newsLockoutActive ? 'Economic calendar is unavailable or a high-impact event is inside the lockout window'
-          : vix !== null && vix >= 32.0 ? 'VIX Black Swan Lockout (VIX >= 32.0)'
+          : vix !== null && vix >= 28.0 ? 'VIX crisis lockout (VIX >= 28.0)'
             : sovereignShield.blockReasons[0] ?? null;
 
   const deskStatus = killSwitchActive || !sovereignShield.allowedToTrade ? 'LOCKOUT'

@@ -1,14 +1,4 @@
-import type { IntradaySignal } from '@/lib/quant/intradaySignalEngine';
 import type { CurrencyRelativeValue, RegimeAlignment } from '@/lib/macro/macroConviction';
-export type DeskQuoteContext = {
-  symbol: string;
-  mid: number | null;
-  observation_time_utc: string;
-  age_ms: number | null;
-  freshness: 'FRESH' | 'STALE';
-  source: string;
-  quote_type: 'PROVIDER_QUOTE';
-};
 
 export type MacroSymbolBias = {
   biasScore: number | null;
@@ -23,10 +13,12 @@ export type MacroContextPayload = {
   timezone: 'Africa/Lagos';
   allowedToTrade: boolean;
   deskStatus: 'CLEARED' | 'HALF_RISK' | 'LOCKOUT';
+  killSwitchActive: boolean;
+  killSwitchReason: string | null;
   maxRiskPct: number;
   activeSessionWat: 'LONDON' | 'NEW_YORK' | 'OFF_SESSION';
   deskLockoutReason: string | null;
-  allowedDirection?: 'BUY' | 'SELL' | 'NONE';
+  allowedDirection: 'BUY' | 'SELL' | 'NONE';
   stopLossDistance?: number | null;
   zScore: number | null;
   hurstExponent: number | null;
@@ -42,6 +34,7 @@ export type MacroContextPayload = {
   directionalVerdict: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
   newsLockoutActive: boolean;
   macroConvictionScore: number | null;
+  volatilityRegime: 'NORMAL' | 'ELEVATED' | 'CRISIS' | 'UNAVAILABLE';
   regimeAlignment: RegimeAlignment;
   vixRiskMultiplier: 0 | 0.5 | 1 | null;
   liquidityWindow: 'LONDON' | 'NEW_YORK' | 'OFF_SESSION';
@@ -52,7 +45,6 @@ export type MacroContextPayload = {
   macroRiskRegime: string;
   symbols: Record<string, MacroSymbolBias>;
   decisionScope: 'MACRO_GATE_ONLY';
-  signals: IntradaySignal[];
   symbol: string;
   base: string;
   quote: string;
@@ -98,7 +90,6 @@ export type MacroContextPayload = {
   two_year_yield_diff_bps: number | null;
   cot_percentile_diff: number | null;
   cross_asset_confirmation: string;
-  live_quotes: DeskQuoteContext[];
   sovereignShield: {
     status: 'NORMAL' | 'ELEVATED_VOLATILITY_HALF_RISK' | 'BLACK_SWAN_LOCKOUT' | 'DATA_UNAVAILABLE';
     maxAllowedRiskPct: number;

@@ -48,7 +48,8 @@ test('macro conviction remains evidence-gated and applies yield, policy path, CO
   assert.match(route, /macroConviction\.macroConvictionScore >= 65/);
   assert.match(route, /macroConviction\.regimeAlignment === 'ALIGNED'/);
   assert.match(route, /macroConviction\.liquidityWindowActive/);
-  assert.match(route, /regimeAlignment: macroConviction\.regimeAlignment/);
+  assert.match(route, /macroBiasDirectionMatches/);
+  assert.match(route, /regimeAlignment: effectiveRegimeAlignment/);
 });
 
 test('macro conviction never fabricates missing sovereign yield or forward policy path observations', () => {
@@ -76,14 +77,17 @@ test('calendar lockout is based on verified forward coverage and pair currency c
 
 test('macro freshness follows quarterly, monthly, weekly and business-day publication cadence', () => {
   const freshness = read('../lib/macro/freshnessCadence.ts');
+  const legacyFreshness = read('../lib/macro/freshness.ts');
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   assert.match(freshness, /QUARTERLY: 105/);
   assert.match(freshness, /MONTHLY: 45/);
   assert.match(freshness, /WEEKLY: 10/);
-  assert.match(freshness, /DAILY: 3/);
+  assert.match(freshness, /DAILY: 4/);
+  assert.match(legacyFreshness, /DAILY: 4/);
   assert.match(telemetry, /isFresh\(usd\?\.gdpObservationDate, 'QUARTERLY'\)/);
   assert.match(telemetry, /isFresh\(usd\?\.inflationObservationDate, 'MONTHLY'\)/);
   assert.match(telemetry, /isFresh\(item\.reportDate, 'WEEKLY'\)/);
+  assert.match(telemetry, /latestDate\(\.\.\.snapshot\.cot\.map\(\(item\) => item\.reportDate\)\)/);
 });
 
 test('provider latency is measured around adapter responses and is not fabricated for unconfigured providers', () => {
@@ -96,4 +100,81 @@ test('provider latency is measured around adapter responses and is not fabricate
   assert.match(telemetry, /snapshot\.providerLatencyMs\?\./);
   assert.match(dashboard, /adapter response/);
   assert.match(dashboard, /provider\.status === 'UNCONFIGURED' \? 'Not configured'/);
+});
+
+test('EA contract exposes volatility regime and XAUUSD requires verified hedge alignment', () => {
+  const route = read('../app/api/v1/macro-context/route.ts');
+  const contract = read('../types/desk.ts');
+  const bridge = read('../mql5/MacroLyncBridge.mqh');
+  assert.match(contract, /volatilityRegime: 'NORMAL' \| 'ELEVATED' \| 'CRISIS' \| 'UNAVAILABLE'/);
+  assert.match(route, /goldVerdict === 'BULLISH'/);
+  assert.match(route, /goldRealYield <= 2\.25/);
+  assert.match(route, /goldVix >= 20 && goldVix < 28/);
+  assert.match(route, /snapshot\.vix\?\.freshness === 'LATEST PUBLISHED'/);
+  assert.match(route, /volatilityRegime,/);
+  assert.match(bridge, /ML_JsonString\(response, "volatilityRegime"\)/);
+  assert.match(bridge, /ML_JsonString\(response, "generated_at_utc"\)/);
+  assert.match(bridge, /context\.allowed_direction == "NONE"/);
+});
+
+test('MT5 heartbeat freshness is 180 seconds and guardian fails closed on missing telemetry', () => {
+  const heartbeat = read('../lib/quant/mt5Heartbeat.ts');
+  const bridges = [
+    read('../mql5/MacroLyncBridge.mqh'),
+    read('../public/MacroLyncBridge.mqh'),
+    read('../public/mql5/MacroLyncBridge.mqh'),
+  ];
+  assert.match(heartbeat, /HEARTBEAT_FRESH_MS = 180_000/);
+  for (const bridge of bridges) {
+    assert.match(bridge, /guardian\.daily_closed_trades = -1/);
+    assert.match(bridge, /startOfDay <= 0 \|\| !HistorySelect/);
+    assert.match(bridge, /current_vix >= 28\.0/);
+    assert.match(bridge, /current_vix = -1\.0/);
+  }
+});
+
+test('global kill switch is server-authenticated, persisted, and fail-closed in the EA contract', () => {
+  const controlRoute = read('../app/api/v1/macro-kill-switch/route.ts');
+  const state = read('../lib/quant/globalKillSwitch.ts');
+  const migration = read('../supabase/migrations/20261202090000_macrolinc_global_kill_switch.sql');
+  const context = read('../app/api/v1/macro-context/route.ts');
+  const heartbeat = read('../app/api/v1/mt5-heartbeat/route.ts');
+  assert.match(controlRoute, /MACRO_KILL_SWITCH_TOKEN/);
+  assert.match(controlRoute, /timingSafeEqual/);
+  assert.match(controlRoute, /export async function GET/);
+  assert.match(controlRoute, /export async function POST/);
+  assert.match(state, /Global kill-switch state is missing or invalid/);
+  assert.match(migration, /values \('global_kill_switch', true, 'LOCKED_BY_DEFAULT'\)/);
+  assert.match(migration, /to service_role/);
+  assert.match(migration, /using \(false\) with check \(false\)/);
+  assert.match(context, /getGlobalKillSwitchState\(\)/);
+  assert.match(context, /&& !globalKillSwitch\.active/);
+  assert.match(context, /killSwitchActive: globalKillSwitch\.active/);
+  assert.match(heartbeat, /globalKillSwitch\.active/);
+  for (const bridgePath of [
+    '../mql5/MacroLyncBridge.mqh',
+    '../public/MacroLyncBridge.mqh',
+    '../public/mql5/MacroLyncBridge.mqh',
+  ]) {
+    const bridge = read(bridgePath);
+    assert.match(bridge, /ML_JsonScalar\(response, "killSwitchActive"\)/);
+    assert.match(bridge, /context\.global_kill_switch_active = global_kill_switch == "true"/);
+  }
+});
+
+test('heartbeat writes use a dedicated credential when configured and preserve explicit spread units', () => {
+  const heartbeatRoute = read('../app/api/v1/mt5-heartbeat/route.ts');
+  const accountSync = read('../app/api/v1/account-sync/route.ts');
+  const heartbeat = read('../lib/quant/mt5Heartbeat.ts');
+  const status = read('../app/api/v1/mt5-status/route.ts');
+  const migration = read('../supabase/migrations/20261202093000_add_mt5_heartbeat_spread_unit.sql');
+  assert.match(heartbeatRoute, /const validTokens = dedicatedIngestToken\s*\n\s*\? \[dedicatedIngestToken\]/);
+  assert.match(heartbeatRoute, /liveBrokerSpreadUnit === 'PRICE' \|\| body\.liveBrokerSpreadUnit === 'POINTS'/);
+  assert.match(heartbeatRoute, /hasSpread && \(liveBrokerSpread === null \|\| liveBrokerSpreadUnit === null\)/);
+  assert.match(accountSync, /liveBrokerSpreadUnit: liveBrokerSpread === null \? null : liveBrokerSpreadUnit/);
+  assert.match(heartbeat, /live_broker_spread_unit: payload\.liveBrokerSpreadUnit \?\? null/);
+  assert.match(status, /heartbeat\.liveBrokerSpreadUnit === 'PRICE'/);
+  assert.match(status, /heartbeat\.liveBrokerSpreadUnit === 'POINTS'/);
+  assert.match(migration, /live_broker_spread_unit text/);
+  assert.match(migration, /'PRICE', 'POINTS'/);
 });

@@ -63,6 +63,8 @@ test('architecture: /analytics routes to the live cross-asset matrix', () => {
 
 test('security: macro context API accepts only the private read-only service credential and fails closed', () => {
   assert.match(macroContextRoute, /MACRO_API_TOKEN/);
+  assert.match(macroContextRoute, /import 'server-only'/);
+  assert.doesNotMatch(macroContextRoute, /MACROLYNC_API_SECRET|ALGO_PRIVATE_API_KEY/);
   assert.match(macroContextRoute, /x-macro-key/);
   assert.match(macroContextRoute, /safeEqual\(candidate, secret\)/);
   assert.doesNotMatch(macroContextRoute, /flmt5_|mt5_installations/);

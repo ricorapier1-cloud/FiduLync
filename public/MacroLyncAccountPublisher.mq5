@@ -413,6 +413,7 @@ string BuildPayload(bool includeHistory, bool includeCandles, bool fullCandleHis
       + ",\"dailyLosses\":" + IntegerToString(dailyLosses)
       + ",\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\""
       + ",\"liveBrokerSpread\":" + (liveBrokerSpread >= 0.0 ? DoubleToString(liveBrokerSpread, 2) : "null")
+      + ",\"liveBrokerSpreadUnit\":" + (liveBrokerSpread >= 0.0 ? "\"POINTS\"" : "null")
       + ",\"spreadSymbol\":\"" + JsonEscape(spreadSymbol) + "\""
       + ",\"openCurrencyLegs\":" + BuildOpenCurrencyLegs() + "}";
 }

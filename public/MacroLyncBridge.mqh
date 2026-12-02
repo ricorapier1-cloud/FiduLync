@@ -11,6 +11,7 @@
 input group "=== MacroLync Read-Only Macro Context ==="
 input string InpMacroEndpoint = "https://fidulync.vercel.app/api/v1/macro-context";
 input string InpMacroApiToken = ""; // Set to the server-side MACRO_API_TOKEN value
+input string InpMt5IngestToken = ""; // Set when MT5_ACCOUNT_INGEST_TOKEN is configured
 input int    InpMacroTimeoutMs = 7000;
 input bool   InpEnableRolloverShield = true; // EA-side execution safeguard only
 
@@ -26,7 +27,13 @@ struct MacroLyncMacroContext
    string directional_verdict;
    bool   allowed_to_trade;
    string desk_status;
+   bool   global_kill_switch_active;
+   string allowed_direction;
    double max_risk_pct;
+   int    macro_conviction_score;
+   bool   has_macro_conviction_score;
+   string volatility_regime;
+   string generated_at_utc;
    string active_session_wat;
    string desk_lockout_reason;
    double z_score;
@@ -189,7 +196,13 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.directional_verdict = "INSUFFICIENT_EVIDENCE";
    context.allowed_to_trade = false;
    context.desk_status = "LOCKOUT";
+   context.global_kill_switch_active = true;
+   context.allowed_direction = "NONE";
    context.max_risk_pct = 0.0;
+   context.macro_conviction_score = 0;
+   context.has_macro_conviction_score = false;
+   context.volatility_regime = "UNAVAILABLE";
+   context.generated_at_utc = "";
    context.active_session_wat = "OFF_SESSION";
    context.desk_lockout_reason = "Unverified or unavailable macro context";
    context.z_score = 0.0; context.hurst_exponent = 0.0; context.ker = 0.0; context.adr_used_pct = 0.0;
@@ -251,6 +264,11 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    if(score == "") score = ML_JsonScalar(response, "bias_score");
    string directional = ML_JsonString(response, "directionalVerdict");
    string allowed = ML_JsonScalar(response, "allowedToTrade");
+   string global_kill_switch = ML_JsonScalar(response, "killSwitchActive");
+   string allowed_direction = ML_JsonString(response, "allowedDirection");
+   string macro_score = ML_JsonScalar(response, "macroConvictionScore");
+   string volatility_regime = ML_JsonString(response, "volatilityRegime");
+   string generated_at = ML_JsonString(response, "generated_at_utc");
    string news_active = ML_JsonScalar(response, "newsLockoutActive");
    string active_session = ML_JsonString(response, "activeSession");
    string macro_risk_regime = ML_JsonString(response, "macroRiskRegime");
@@ -270,6 +288,10 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
       || (calendar != "true" && calendar != "false")
       || (news != "true" && news != "false")
       || (allowed != "true" && allowed != "false")
+      || (global_kill_switch != "true" && global_kill_switch != "false")
+      || (allowed_direction != "BUY" && allowed_direction != "SELL" && allowed_direction != "NONE")
+      || (volatility_regime != "NORMAL" && volatility_regime != "ELEVATED" && volatility_regime != "CRISIS" && volatility_regime != "UNAVAILABLE")
+      || generated_at == ""
       || (news_active != "true" && news_active != "false")
       || (active_session != "LONDON" && active_session != "NY" && active_session != "CLOSED")
       || (directional != "BULLISH" && directional != "BEARISH" && directional != "NEUTRAL" && directional != "INSUFFICIENT_EVIDENCE")
@@ -292,6 +314,12 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.bias_score = context.has_bias_score ? (int)StringToInteger(score) : 0;
    if(context.has_bias_score && (context.bias_score < -100 || context.bias_score > 100)) return false;
    context.directional_verdict = directional;
+   context.allowed_direction = allowed_direction;
+   context.generated_at_utc = generated_at;
+   context.has_macro_conviction_score = macro_score != "" && macro_score != "null";
+   context.macro_conviction_score = context.has_macro_conviction_score ? (int)StringToInteger(macro_score) : 0;
+   if(context.has_macro_conviction_score && (context.macro_conviction_score < 0 || context.macro_conviction_score > 100)) return false;
+   context.volatility_regime = volatility_regime;
    bool delegated_event_risk = event_status == "DELEGATED_TO_MT5_EA";
    context.news_lockout_active = delegated_event_risk ? false : news_active == "true";
    context.active_session = active_session;
@@ -305,6 +333,8 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.active_session_wat = ML_JsonString(response, "activeSessionWat");
    context.desk_lockout_reason = ML_JsonString(response, "deskLockoutReason");
    context.allowed_to_trade = allowed == "true" && !context.news_lockout;
+   context.global_kill_switch_active = global_kill_switch == "true";
+   if(context.global_kill_switch_active) context.allowed_to_trade = false;
    context.sovereign_shield_status = shield_status == "" ? "UNVERIFIED" : shield_status;
    context.sovereign_max_risk_pct = StringToDouble(shield_max_risk);
    context.sovereign_shield_blocked = shield_status == "BLACK_SWAN_LOCKOUT" || shield_max_risk == "" || context.sovereign_max_risk_pct <= 0.0;
@@ -312,6 +342,9 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    if(context.desk_status != "CLEARED" && context.desk_status != "HALF_RISK" && context.desk_status != "LOCKOUT") return false;
    if(context.active_session_wat != "LONDON" && context.active_session_wat != "NEW_YORK" && context.active_session_wat != "OFF_SESSION") return false;
    if(context.max_risk_pct < 0.0 || context.max_risk_pct > 1.0) return false;
+   if(context.global_kill_switch_active && (context.max_risk_pct != 0.0 || context.desk_status != "LOCKOUT")) return false;
+   if(context.allowed_to_trade && context.allowed_direction == "NONE") return false;
+   if(!context.allowed_to_trade && context.allowed_direction != "NONE") return false;
    if(context.desk_status == "LOCKOUT" && context.max_risk_pct != 0.0) return false;
    if(context.desk_status == "CLEARED" && context.max_risk_pct <= 0.0) return false;
    if(context.desk_status == "HALF_RISK" && context.max_risk_pct > 0.5) return false;
@@ -372,6 +405,9 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    if(context.news_lockout)
    {
       context.allowed_to_trade = false;
+      context.allowed_direction = "NONE";
+      context.max_risk_pct = 0.0;
+      context.desk_status = "LOCKOUT";
       context.desk_lockout_reason = "MT5 native economic calendar: " + context.native_calendar_status;
    }
    return true;
@@ -488,14 +524,26 @@ struct MacroLyncAccountGuardian
 };
 
 // Institutional Account Guardian: Reads true broker metrics and evaluates killswitch
-bool MacroLyncEvaluateAccountGuardian(MacroLyncAccountGuardian &guardian, const double drawdown_floor_pct = 4.0, const double current_vix = 0.0)
+bool MacroLyncEvaluateAccountGuardian(MacroLyncAccountGuardian &guardian, const double drawdown_floor_pct = 4.0, const double current_vix = -1.0)
 {
+   guardian.kill_switch_active = true;
+   guardian.kill_switch_reason = "Broker telemetry or risk inputs are unverified";
    guardian.account_equity = AccountInfoDouble(ACCOUNT_EQUITY);
    guardian.account_balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   guardian.live_broker_spread = SymbolInfoDouble(_Symbol, SYMBOL_ASK) - SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   guardian.daily_closed_trades = -1;
+   guardian.daily_losses = -1;
+   if(!MathIsValidNumber(guardian.account_equity) || guardian.account_equity <= 0
+      || !MathIsValidNumber(guardian.account_balance) || guardian.account_balance <= 0
+      || !MathIsValidNumber(ask) || !MathIsValidNumber(bid) || bid <= 0 || ask <= bid)
+      return false;
+   guardian.live_broker_spread = ask - bid;
 
    datetime startOfDay = iTime(_Symbol, PERIOD_D1, 0);
-   if(HistorySelect(startOfDay, TimeCurrent()))
+   if(startOfDay <= 0 || !HistorySelect(startOfDay, TimeCurrent()))
+      return false;
+   else
    {
       int deals_count = HistoryDealsTotal();
       int trades_today = 0;
@@ -544,10 +592,15 @@ bool MacroLyncEvaluateAccountGuardian(MacroLyncAccountGuardian &guardian, const 
       guardian.kill_switch_active = true;
       guardian.kill_switch_reason = "Sovereign Shield drawdown floor breached";
    }
-   else if(current_vix >= 32.0)
+   else if(current_vix >= 28.0)
    {
       guardian.kill_switch_active = true;
-      guardian.kill_switch_reason = "VIX Black Swan Lockout (VIX >= 32.0)";
+      guardian.kill_switch_reason = "VIX crisis lockout (VIX >= 28.0)";
+   }
+   else if(!MathIsValidNumber(current_vix) || current_vix < 0.0)
+   {
+      guardian.kill_switch_active = true;
+      guardian.kill_switch_reason = "Verified CBOE VIX input unavailable";
    }
 
    return !guardian.kill_switch_active;
@@ -584,7 +637,8 @@ bool MacroLyncPostBrokerHeartbeat(
 )
 {
    string root = MacroLyncApiRoot(endpoint);
-   if(StringLen(root) == 0 || StringLen(api_token) < 32) return false;
+   string heartbeat_token = StringLen(InpMt5IngestToken) > 0 ? InpMt5IngestToken : api_token;
+   if(StringLen(root) == 0 || StringLen(heartbeat_token) < 32) return false;
 
    string login = IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN));
    string server = MacroLyncJsonEscape(AccountInfoString(ACCOUNT_SERVER));
@@ -605,9 +659,9 @@ bool MacroLyncPostBrokerHeartbeat(
    );
 
    string url = root + "/api/v1/mt5-heartbeat";
-   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + api_token + "\r\n";
+   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + heartbeat_token + "\r\n";
    string payload = StringFormat(
-      "{\"login\":\"%s\",\"server\":\"%s\",\"broker\":\"%s\",\"accountEquity\":%.2f,\"accountBalance\":%.2f,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\",\"liveBrokerSpread\":%.8f,\"spreadSymbol\":\"%s\",\"timestampUtc\":\"%s\"}",
+      "{\"login\":\"%s\",\"server\":\"%s\",\"broker\":\"%s\",\"accountEquity\":%.2f,\"accountBalance\":%.2f,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\",\"liveBrokerSpread\":%.8f,\"liveBrokerSpreadUnit\":\"PRICE\",\"spreadSymbol\":\"%s\",\"timestampUtc\":\"%s\"}",
       login, server, broker,
       guardian.account_equity, guardian.account_balance,
       guardian.daily_closed_trades, guardian.daily_losses,

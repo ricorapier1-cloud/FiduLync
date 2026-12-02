@@ -1,6 +1,7 @@
 import type { EconomicCatalyst, MacroSnapshot } from '@/types/macro';
 
 const REQUIRED_FORWARD_COVERAGE = ['USD', 'EUR', 'JPY', 'GBP', 'CHF'] as const;
+const MAX_CALENDAR_AGE_MS = 10 * 24 * 60 * 60_000;
 const REGION_CURRENCY: Record<string, string> = {
   US: 'USD', USA: 'USD', USD: 'USD', 'UNITED STATES': 'USD', EU: 'EUR', EUR: 'EUR', 'EURO AREA': 'EUR', EUROZONE: 'EUR',
   UK: 'GBP', GB: 'GBP', GBP: 'GBP', 'UNITED KINGDOM': 'GBP', JP: 'JPY', JPY: 'JPY', JAPAN: 'JPY',
@@ -26,6 +27,7 @@ export function isForwardCalendarVerified(snapshot: MacroSnapshot, nowMs = Date.
     && Boolean(snapshot.calendarProvider)
     && Number.isFinite(retrievedAt)
     && retrievedAt <= nowMs + 30_000
+    && nowMs - retrievedAt <= MAX_CALENDAR_AGE_MS
     && Number.isFinite(coverageEnd)
     && coverageEnd >= nowMs + 72 * 60 * 60_000
     && REQUIRED_FORWARD_COVERAGE.every((currency) => snapshot.calendarCoverageCurrencies?.includes(currency));

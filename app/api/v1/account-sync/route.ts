@@ -246,10 +246,18 @@ export async function POST(request: Request) {
       ? payload.openCurrencyLegs.filter((value): value is string => typeof value === 'string' && /^[A-Z0-9._-]{3,16}$/.test(value)).slice(0, 32)
       : null;
     const liveBrokerSpread = num(payload.liveBrokerSpread, null);
+    const rawSpreadUnit = str(payload.liveBrokerSpreadUnit, 8);
+    const liveBrokerSpreadUnit = rawSpreadUnit === 'PRICE' || rawSpreadUnit === 'POINTS' ? rawSpreadUnit : null;
     const spreadSymbol = str(payload.spreadSymbol, 16);
+    const spreadProvided = payload.liveBrokerSpread !== undefined && payload.liveBrokerSpread !== null;
+    const spreadValid = spreadProvided
+      ? liveBrokerSpread !== null && liveBrokerSpread >= 0 && liveBrokerSpreadUnit !== null
+        && spreadSymbol !== null
+      : payload.liveBrokerSpreadUnit === undefined || payload.liveBrokerSpreadUnit === null;
     if (snapshot.account_mode === 'REAL' && dailyClosedTrades !== null && Number.isSafeInteger(dailyClosedTrades) && dailyClosedTrades >= 0
       && dailyLosses !== null && Number.isSafeInteger(dailyLosses) && dailyLosses >= 0
-      && dailyLosses <= dailyClosedTrades && dailyStatsTimeBasis === 'BROKER_SERVER_DAY') {
+      && dailyLosses <= dailyClosedTrades && dailyStatsTimeBasis === 'BROKER_SERVER_DAY'
+      && spreadValid) {
       try {
         const heartbeat = await recordMT5Heartbeat({
           accountKey,
@@ -263,6 +271,7 @@ export async function POST(request: Request) {
           dailyStatsTimeBasis: 'BROKER_SERVER_DAY',
           openCurrencyLegs,
           liveBrokerSpread,
+          liveBrokerSpreadUnit: liveBrokerSpread === null ? null : liveBrokerSpreadUnit,
           spreadSymbol,
           timestampUtc: observedAt,
         });

@@ -86,13 +86,11 @@ test('MT5 candle retrieval selects the newest bars and restores chronological or
 });
 
 
-test('macro-context forwards only the selected fresh MT5 account identity and read credential to signal research', () => {
+test('EA macro context is independent of intraday research requests', () => {
   const context = read('../app/api/v1/macro-context/route.ts');
-  assert.match(context, /latestHeartbeat\?\.accountKey/);
-  assert.match(context, /signalParams\.set\('accountKey', latestHeartbeat\.accountKey\)/);
-  assert.match(context, /MT5_ACCOUNT_READ_TOKEN/);
-  assert.match(context, /Authorization: 'Bearer ' \+ marketReadToken/);
-  assert.match(context, /cache: 'no-store'/);
+  assert.match(context, /decisionScope: 'MACRO_GATE_ONLY'/);
+  assert.match(context, /macroAllowedDirection/);
+  assert.doesNotMatch(context, /api\/v1\/intraday-signals|MT5_ACCOUNT_READ_TOKEN/);
 });
 
 test('MT5 macro bridge heartbeat sends a complete authenticated broker-server-day UTC payload', () => {
@@ -113,6 +111,8 @@ test('MT5 macro bridge heartbeat sends a complete authenticated broker-server-da
     assert.match(bridge, /accountBalance/);
     assert.match(bridge, /dailyClosedTrades/);
     assert.match(bridge, /dailyLosses/);
+    assert.match(bridge, /liveBrokerSpreadUnit/);
+    assert.match(bridge, /InpMt5IngestToken/);
     assert.match(bridge, /spreadSymbol/);
     assert.doesNotMatch(bridge, /TimeToString\(TimeGMT\(\)/);
   }

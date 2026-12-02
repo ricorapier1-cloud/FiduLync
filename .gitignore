@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+/.quant-test/
 
 # next.js
 /.next/

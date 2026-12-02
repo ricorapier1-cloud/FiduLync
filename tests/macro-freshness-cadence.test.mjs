@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { businessDaysElapsed, isFreshByCadence, normalizeObservationPeriod } from '../lib/macro/freshnessCadence.ts';
+import { isObservationFresh } from '../lib/macro/freshness.ts';
 
 test('quarterly BEA periods are normalized to quarter-end and use the 105-day cadence', () => {
   const now = Date.parse('2026-11-30T12:00:00.000Z');
@@ -23,6 +24,17 @@ test('daily and policy observations use business-day rather than weekend calenda
   assert.equal(businessDaysElapsed(fridayClose, monday), 1);
   assert.equal(isFreshByCadence('2026-11-27', 'DAILY', monday), true);
   assert.equal(isFreshByCadence('2026-11-16', 'POLICY', monday), true);
+});
+
+test('daily observations remain fresh for four elapsed business days, then expire', () => {
+  const observation = Date.parse('2026-11-23T00:00:00.000Z');
+  const fourthBusinessDay = Date.parse('2026-11-27T12:00:00.000Z');
+  const fifthBusinessDay = Date.parse('2026-11-30T12:00:00.000Z');
+  assert.equal(businessDaysElapsed(observation, fourthBusinessDay), 4);
+  assert.equal(isFreshByCadence('2026-11-23', 'DAILY', fourthBusinessDay), true);
+  assert.equal(isFreshByCadence('2026-11-23', 'DAILY', fifthBusinessDay), false);
+  assert.equal(isObservationFresh('2026-11-23', 'DAILY', fourthBusinessDay), true);
+  assert.equal(isObservationFresh('2026-11-23', 'DAILY', fifthBusinessDay), false);
 });
 
 test('invalid and future observation periods fail freshness closed', () => {

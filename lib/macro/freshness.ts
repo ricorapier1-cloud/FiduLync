@@ -4,7 +4,7 @@ export const CADENCE_TTL_DAYS: Record<ObservationCadence, number> = {
   QUARTERLY: 105,
   MONTHLY: 45,
   WEEKLY: 10,
-  DAILY: 3,
+  DAILY: 4,
   INTRADAY: 1 / 24,
   EVENT_DRIVEN: 180,
 };
@@ -39,7 +39,7 @@ export function isObservationFresh(
   if (age === null || age < -5 * 60_000) return false;
   if (cadence === 'DAILY') {
     const timestamp = Date.parse(date!);
-    return elapsedBusinessDays(timestamp, nowMs) <= 2;
+    return elapsedBusinessDays(timestamp, nowMs) <= CADENCE_TTL_DAYS.DAILY;
   }
   return age <= CADENCE_TTL_DAYS[cadence] * 86_400_000;
 }

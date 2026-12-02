@@ -6,6 +6,7 @@ import type { GoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getEightCurrencyRelativeValue } from '@/lib/macro/macroConviction';
 import type { IntradaySignal } from '@/lib/quant/intradaySignalEngine';
 import { getActiveMarketSession, getActiveMarketSessionCloseUtc, getNextMarketSessionOpenUtc, isForexMarketWeekendClosed } from '@/lib/marketSessions';
+import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 
 type Quote = {
   symbol: string; bid: number | null; ask: number | null; mid: number | null;
@@ -19,9 +20,30 @@ type QuoteResponse = {
   source?: string; executionGrade?: boolean; broker?: string | null; server?: string | null; accountMode?: string | null;
 };
 type FxRow = { date: string; rates: Record<string, number> };
+type MT5Status = {
+  status: string;
+  heartbeatFresh: boolean;
+  heartbeatAgeSeconds: number | null;
+  connectedBroker: string | null;
+  connectedBrokerServer: string | null;
+  accountEquity: number | null;
+  accountBalance: number | null;
+  liveSpread: number | null;
+  liveSpreadUnit: 'PRICE' | null;
+  spreadPoints: number | null;
+  spreadSymbol: string | null;
+  dailyTradeCount: number | null;
+  dailyLossCount: number | null;
+  dailyLossLimit: number | null;
+  rollingSevenDayDrawdownPct: number | null;
+  reason: string | null;
+};
+type MT5StatusState = { accountKey: string; value: MT5Status };
+type KillSwitchStatus = { active: boolean; reason: string | null; updatedAtUtc: string };
 const symbols: string[] = ['EURUSD', 'GBPUSD', 'XAUUSD', 'USDJPY'];
 const currencies = ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CHF', 'CAD'] as const;
 const FX_KEY = 'fidulync-desk-fx-v1';
+const KILL_SWITCH_TOKEN_KEY = 'macrolinc-kill-switch-token';
 function durationLabel(ms: number): string {
   const minutes = Math.max(0, Math.ceil(ms / 60_000));
   return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2, '0') + 'm';
@@ -31,6 +53,9 @@ function readStorage<T>(key: string): T | null {
 }
 function display(value: number | null | undefined, digits: number) { return value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(digits); }
 function clamp(value: number, min: number, max: number) { return Math.max(min, Math.min(max, value)); }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 function explainBlocker(code: string): string {
   const labels: Record<string, string> = {
     VIX_UNAVAILABLE: 'Volatility reference unavailable',
@@ -71,6 +96,13 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
   const [accountKey, setAccountKey] = useState<string | null>(null);
   const [accountMode, setAccountMode] = useState<string | null>(null);
   const [brokerIdentity, setBrokerIdentity] = useState<string | null>(null);
+  const [mt5StatusState, setMt5Status] = useState<MT5StatusState | null>(null);
+  const [killSwitchToken, setKillSwitchToken] = useState('');
+  const [killSwitchInput, setKillSwitchInput] = useState('');
+  const [killSwitchStatus, setKillSwitchStatus] = useState<KillSwitchStatus | null>(null);
+  const [killSwitchKnown, setKillSwitchKnown] = useState(false);
+  const [killSwitchBusy, setKillSwitchBusy] = useState(false);
+  const [killSwitchError, setKillSwitchError] = useState<string | null>(null);
   const [quoteExecutionGrade, setQuoteExecutionGrade] = useState(false);
   const [signalMarketDataQuality, setSignalMarketDataQuality] = useState('NOT_CONNECTED');
   const [fxRows, setFxRows] = useState<FxRow[]>([]);
@@ -133,6 +165,54 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
     return () => { active = false; window.clearInterval(timer); };
   }, [accountReadToken]);
   useEffect(() => {
+    if (!accountReadToken || !accountKey) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const params = new URLSearchParams({ accountKey });
+        const response = await fetch('/api/v1/mt5-status?' + params.toString(), {
+          cache: 'no-store',
+          headers: { Authorization: 'Bearer ' + accountReadToken },
+        });
+        const payload: unknown = await response.json();
+        if (!response.ok || !isRecord(payload) || typeof payload.status !== 'string') {
+          throw new Error('Authenticated MT5 heartbeat status is unavailable.');
+        }
+        const next: MT5Status = {
+          status: payload.status,
+          heartbeatFresh: payload.heartbeatFresh === true,
+          heartbeatAgeSeconds: typeof payload.heartbeatAgeSeconds === 'number' && Number.isFinite(payload.heartbeatAgeSeconds) ? payload.heartbeatAgeSeconds : null,
+          connectedBroker: typeof payload.connectedBroker === 'string' ? payload.connectedBroker : null,
+          connectedBrokerServer: typeof payload.connectedBrokerServer === 'string' ? payload.connectedBrokerServer : null,
+          accountEquity: typeof payload.accountEquity === 'number' && Number.isFinite(payload.accountEquity) ? payload.accountEquity : null,
+          accountBalance: typeof payload.accountBalance === 'number' && Number.isFinite(payload.accountBalance) ? payload.accountBalance : null,
+          liveSpread: typeof payload.liveSpread === 'number' && Number.isFinite(payload.liveSpread) ? payload.liveSpread : null,
+          liveSpreadUnit: payload.liveSpreadUnit === 'PRICE' ? 'PRICE' : null,
+          spreadPoints: typeof payload.spreadPoints === 'number' && Number.isFinite(payload.spreadPoints) ? payload.spreadPoints : null,
+          spreadSymbol: typeof payload.spreadSymbol === 'string' ? payload.spreadSymbol : null,
+          dailyTradeCount: typeof payload.dailyTradeCount === 'number' && Number.isSafeInteger(payload.dailyTradeCount) ? payload.dailyTradeCount : null,
+          dailyLossCount: typeof payload.dailyLossCount === 'number' && Number.isSafeInteger(payload.dailyLossCount) ? payload.dailyLossCount : null,
+          dailyLossLimit: typeof payload.dailyLossLimit === 'number' && Number.isSafeInteger(payload.dailyLossLimit) ? payload.dailyLossLimit : null,
+          rollingSevenDayDrawdownPct: typeof payload.rollingSevenDayDrawdownPct === 'number' && Number.isFinite(payload.rollingSevenDayDrawdownPct) ? payload.rollingSevenDayDrawdownPct : null,
+          reason: typeof payload.reason === 'string' ? payload.reason : null,
+        };
+        if (active) setMt5Status({ accountKey, value: next });
+      } catch (error) {
+        if (active) setMt5Status({ accountKey, value: {
+          status: 'UNAVAILABLE', heartbeatFresh: false, heartbeatAgeSeconds: null,
+          connectedBroker: null, connectedBrokerServer: null, accountEquity: null,
+          accountBalance: null, liveSpread: null, liveSpreadUnit: null, spreadPoints: null, spreadSymbol: null,
+          dailyTradeCount: null, dailyLossCount: null, dailyLossLimit: null,
+          rollingSevenDayDrawdownPct: null,
+          reason: error instanceof Error ? error.message : 'Authenticated MT5 heartbeat status is unavailable.',
+        } });
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 15_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [accountKey, accountReadToken]);
+  useEffect(() => {
     let active = true;
     const load = async () => {
       try {
@@ -168,6 +248,92 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+  const refreshKillSwitch = useCallback(async () => {
+    if (!killSwitchToken) return;
+    try {
+      const response = await fetch('/api/v1/macro-kill-switch', {
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer ' + killSwitchToken },
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok || !isRecord(payload) || typeof payload.active !== 'boolean'
+        || typeof payload.updatedAtUtc !== 'string') {
+        throw new Error(isRecord(payload) && typeof payload.error === 'string'
+          ? payload.error : 'Global kill-switch state is unavailable.');
+      }
+      setKillSwitchStatus({
+        active: payload.active,
+        reason: typeof payload.reason === 'string' ? payload.reason : null,
+        updatedAtUtc: payload.updatedAtUtc,
+      });
+      setKillSwitchKnown(true);
+      setKillSwitchError(null);
+    } catch (error) {
+      setKillSwitchStatus(null);
+      setKillSwitchKnown(false);
+      setKillSwitchError(error instanceof Error ? error.message : 'Global kill-switch state is unavailable.');
+    }
+  }, [killSwitchToken]);
+  useEffect(() => {
+    if (!killSwitchToken) return;
+    const initialTimer = window.setTimeout(() => void refreshKillSwitch(), 0);
+    const interval = window.setInterval(() => void refreshKillSwitch(), 15_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [killSwitchToken, refreshKillSwitch]);
+  const saveKillSwitchToken = () => {
+    const token = killSwitchInput.trim();
+    if (token.length < 32) {
+      setKillSwitchError('The private kill-switch token must be at least 32 characters.');
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(KILL_SWITCH_TOKEN_KEY, token);
+      setKillSwitchToken(token);
+      setKillSwitchKnown(false);
+      setKillSwitchError(null);
+    } catch (error) {
+      setKillSwitchError(error instanceof Error ? error.message : 'The token could not be stored for this browser session.');
+    }
+  };
+  const toggleGlobalKillSwitch = async () => {
+    if (!killSwitchToken || !killSwitchKnown || !killSwitchStatus || killSwitchBusy) return;
+    const enabled = !killSwitchStatus.active;
+    if (!enabled && !window.confirm('Clear the global MacroLync lockout? Trading remains subject to every other server and EA gate.')) return;
+    setKillSwitchBusy(true);
+    setKillSwitchError(null);
+    try {
+      const response = await fetch('/api/v1/macro-kill-switch', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          Authorization: 'Bearer ' + killSwitchToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ enabled }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok || !isRecord(payload) || typeof payload.active !== 'boolean'
+        || typeof payload.updatedAtUtc !== 'string') {
+        throw new Error(isRecord(payload) && typeof payload.error === 'string'
+          ? payload.error : 'Global kill-switch update failed.');
+      }
+      setKillSwitchStatus({
+        active: payload.active,
+        reason: typeof payload.reason === 'string' ? payload.reason : null,
+        updatedAtUtc: payload.updatedAtUtc,
+      });
+      setKillSwitchKnown(true);
+    } catch (error) {
+      setKillSwitchStatus(null);
+      setKillSwitchKnown(false);
+      setKillSwitchError(error instanceof Error ? error.message : 'Global kill-switch update failed.');
+    } finally {
+      setKillSwitchBusy(false);
+    }
+  };
   const toggleManualDeskMode = (enabled: boolean) => {
     setManualDeskMode(enabled);
     try { window.localStorage.setItem('fidulync-manual-desk-mode-v1', String(enabled)); }
@@ -184,6 +350,15 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
   const coverageProviders = snapshot.providerStatus ?? [];
   const healthyProviderCount = coverageProviders.filter((provider) => provider.status === 'HEALTHY' || provider.status === 'STANDBY').length;
   const totalProviderCount = coverageProviders.length;
+  const mt5Status = mt5StatusState?.accountKey === accountKey ? mt5StatusState.value : null;
+  const freshVix = snapshot.vix?.freshness === 'LATEST PUBLISHED'
+    && isFreshByCadence(snapshot.vix.observationDate, 'DAILY') ? snapshot.vix.value : null;
+  const vixRegime = freshVix === null ? 'UNAVAILABLE'
+    : freshVix >= 28 ? 'CRISIS LOCKOUT'
+      : freshVix >= 20 ? 'ELEVATED / HALF RISK' : 'NORMAL';
+  const killSwitchLabel = !killSwitchToken ? 'LOCKED · ADMIN TOKEN REQUIRED'
+    : !killSwitchKnown ? 'LOCKED · CONTROL UNAVAILABLE'
+      : killSwitchStatus?.active ? 'GLOBAL KILL SWITCH ACTIVE' : 'GLOBAL KILL SWITCH CLEARED';
 
   const refreshQuotes = useCallback(async () => {
     if (document.visibilityState === 'hidden') return;
@@ -227,6 +402,11 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
     const timer = window.setTimeout(() => {
       const token = window.sessionStorage.getItem('macrolinc-account-read-token');
       if (token) setAccountReadToken(token);
+      const killToken = window.sessionStorage.getItem(KILL_SWITCH_TOKEN_KEY);
+      if (killToken) {
+        setKillSwitchToken(killToken);
+        setKillSwitchInput(killToken);
+      }
       const cachedFx = readStorage<{ rows: FxRow[]; retrievedAtUtc: string }>(FX_KEY);
       if (cachedFx?.rows?.length) { setFxRows(cachedFx.rows); setFxSync(cachedFx.retrievedAtUtc); setFxStatus('CACHED'); }
       setReady(true);
@@ -341,6 +521,54 @@ export default function DeskTerminal({ initialSnapshot, initialGoldContext, onSn
       <div><span className="desk-kicker">MACROLYNC / PRIVATE SYSTEMATIC RESEARCH</span><h2>MacroLync Terminal</h2></div>
       <div className="desk-top-meta"><span className={isForexWeekendClosed ? 'desk-warning' : quoteExecutionGrade ? 'desk-live' : 'desk-warning'}><i />{isForexWeekendClosed ? 'MARKET CLOSED (WEEKEND)' : quoteExecutionGrade ? 'BROKER-VERIFIED MT5 QUOTES' : accountMode === 'DEMO' ? 'DEMO MT5 DATA · NOT EXECUTION-GRADE' : quoteStatus === 'HEALTHY' ? 'PUBLIC REFERENCE BBO · NOT BROKER' : 'BROKER FEED UNAVAILABLE'}</span><span>WAT {watClock}</span><span>UTC {utcClock}</span><span className={healthyProviderCount === totalProviderCount && totalProviderCount > 0 ? 'desk-live' : 'desk-warning'}>DATA HEALTH {healthyProviderCount}/{totalProviderCount}</span><button type="button" onClick={() => void forceSync()} disabled={forceSyncing}>{forceSyncing ? 'SYNCING…' : 'FORCE SYNC'}</button></div>
     </div>
+    <section className="mb-3 rounded-lg border border-white/10 bg-[#11151d] p-3 sm:p-4" aria-label="Executive governance and session status">
+      <div className="grid grid-cols-2 gap-2 text-[10px] font-mono sm:grid-cols-3 xl:grid-cols-5">
+        <div className="rounded border border-white/10 p-2"><span className="text-slate-500">LIQUIDITY SESSION</span><strong className="mt-1 block text-slate-100">{activeSession}</strong></div>
+        <div className="rounded border border-white/10 p-2"><span className="text-slate-500">MT5 HEARTBEAT</span><strong className={`mt-1 block ${mt5Status?.heartbeatFresh ? 'text-emerald-300' : 'text-red-300'}`}>{mt5Status?.heartbeatFresh ? `CONNECTED · ${mt5Status.heartbeatAgeSeconds ?? '—'}s` : mt5Status?.status === 'STALE_HEARTBEAT' ? `STALE HEARTBEAT > 180s · ${mt5Status.heartbeatAgeSeconds ?? '—'}s` : accountReadToken ? mt5Status?.status ?? 'CHECKING' : 'NOT CONNECTED'}</strong></div>
+        <div className="rounded border border-white/10 p-2"><span className="text-slate-500">DATA HEALTH</span><strong className="mt-1 block text-slate-100">{healthyProviderCount}/{totalProviderCount || '—'} PROVIDERS</strong></div>
+        <div className="rounded border border-white/10 p-2"><span className="text-slate-500">CBOE VIX</span><strong className={`mt-1 block ${vixRegime === 'CRISIS LOCKOUT' ? 'text-red-300' : 'text-slate-100'}`}>{vixRegime}{freshVix === null ? '' : ` · ${freshVix.toFixed(2)}`}</strong></div>
+        <div className="rounded border border-white/10 p-2 col-span-2 sm:col-span-1"><span className="text-slate-500">GLOBAL GOVERNANCE GATE</span><strong className={`mt-1 block ${killSwitchKnown && !killSwitchStatus?.active ? 'text-emerald-300' : 'text-red-300'}`}>{killSwitchLabel}</strong></div>
+      </div>
+      <div className="mt-2 grid grid-cols-1 gap-2 text-[10px] font-mono sm:grid-cols-2 xl:grid-cols-4" aria-label="Authenticated MT5 broker telemetry">
+        <span className="rounded bg-black/20 p-2 text-slate-300">BROKER {mt5Status?.heartbeatFresh ? [mt5Status.connectedBroker, mt5Status.connectedBrokerServer].filter(Boolean).join(' · ') || 'VERIFIED' : 'UNAVAILABLE'}</span>
+        <span className="rounded bg-black/20 p-2 text-slate-300">EQUITY {mt5Status?.heartbeatFresh && mt5Status.accountEquity !== null ? mt5Status.accountEquity.toFixed(2) : '—'} · BALANCE {mt5Status?.heartbeatFresh && mt5Status.accountBalance !== null ? mt5Status.accountBalance.toFixed(2) : '—'}</span>
+        <span className="rounded bg-black/20 p-2 text-slate-300">7D DRAWDOWN {mt5Status?.heartbeatFresh && mt5Status.rollingSevenDayDrawdownPct !== null ? `${mt5Status.rollingSevenDayDrawdownPct.toFixed(2)}%` : 'UNVERIFIED'} · SPREAD {mt5Status?.heartbeatFresh ? mt5Status.liveSpread !== null ? `${mt5Status.liveSpread} PRICE ${mt5Status.spreadSymbol ?? ''}` : mt5Status.spreadPoints !== null ? `${mt5Status.spreadPoints} POINTS ${mt5Status.spreadSymbol ?? ''}` : '—' : '—'}</span>
+        <span className="rounded bg-black/20 p-2 text-slate-300">TODAY {mt5Status?.heartbeatFresh ? `${mt5Status.dailyTradeCount ?? '—'} TRADES · ${mt5Status.dailyLossCount ?? '—'}/${mt5Status.dailyLossLimit ?? '—'} LOSSES` : 'LEDGER UNAVAILABLE'}</span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2 text-[10px] font-mono" aria-label="Pair research setup states">
+        {(['EURUSD', 'USDJPY', 'XAUUSD'] as const).map((symbol) => {
+          const signal = intradaySignals.find((item) => item.symbol === symbol);
+          return <span key={symbol} className="rounded border border-white/10 px-2 py-1 text-slate-300">{symbol} SETUP {signal?.signalState?.replaceAll('_', ' ') ?? 'UNAVAILABLE'} · RESEARCH ONLY</span>;
+        })}
+      </div>
+      <details className="mt-2 rounded border border-white/10 bg-black/20 p-2">
+        <summary className="cursor-pointer text-[10px] font-mono text-slate-400">GLOBAL KILL SWITCH CONTROL</summary>
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Private global kill-switch token</span>
+            <input
+              type="password"
+              autoComplete="off"
+              value={killSwitchInput}
+              onChange={(event) => setKillSwitchInput(event.target.value)}
+              placeholder="Private MACRO_KILL_SWITCH_TOKEN"
+              className="w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-slate-100"
+            />
+          </label>
+          <button type="button" onClick={saveKillSwitchToken} className="rounded border border-white/20 px-3 py-2 text-xs text-slate-200">CONNECT CONTROL</button>
+          <button
+            type="button"
+            onClick={() => void toggleGlobalKillSwitch()}
+            disabled={!killSwitchKnown || killSwitchBusy}
+            className={`rounded border px-3 py-2 text-xs font-mono disabled:cursor-not-allowed disabled:opacity-50 ${killSwitchStatus?.active ? 'border-red-400/50 text-red-200' : 'border-emerald-400/50 text-emerald-200'}`}
+          >
+            {killSwitchBusy ? 'UPDATING…' : killSwitchStatus?.active ? 'CLEAR GLOBAL LOCKOUT' : 'ACTIVATE GLOBAL LOCKOUT'}
+          </button>
+        </div>
+        {killSwitchError && <p role="status" className="mt-2 text-xs text-red-300">{killSwitchError}</p>}
+        <p className="mt-2 text-[10px] text-slate-500">The dedicated token is kept in this browser session only. If the control service is missing or unavailable, the macro governance API fails closed.</p>
+      </details>
+    </section>
     <section className="mb-3 rounded-lg border border-red-500/30 bg-[#11151d] p-3 sm:p-4" aria-label="Desk command banner">
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

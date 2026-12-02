@@ -1,12 +1,19 @@
 export default function EABridgeDiagnostics() {
   const macroContextSchema = {
     schema_version: '1.0.0',
-    generated_at_utc: 'ISO-8601 UTC',
+    generated_at_utc: 'ISO-8601 UTC timestamp',
     timezone: 'Africa/Lagos',
-    allowedToTrade: false,
-    biasScore: null,
+    allowedToTrade: 'boolean',
+    deskStatus: 'CLEARED | HALF_RISK | LOCKOUT',
+    killSwitchActive: 'boolean',
+    killSwitchReason: 'string | null',
+    maxRiskPct: 'number from 0 to 1',
+    allowedDirection: 'BUY | SELL | NONE',
+    macroConvictionScore: 'integer from 0 to 100 | null',
+    volatilityRegime: 'NORMAL | ELEVATED | CRISIS | UNAVAILABLE',
+    biasScore: 'integer from -100 to 100 | null',
     directionalVerdict: 'INSUFFICIENT_EVIDENCE',
-    newsLockoutActive: true,
+    newsLockoutActive: 'boolean',
     activeSession: 'LONDON | NY | CLOSED',
     macroRiskRegime: 'REGIME_ENUM',
     decisionScope: 'MACRO_GATE_ONLY',
@@ -20,10 +27,25 @@ export default function EABridgeDiagnostics() {
     overallState: 'AVAILABLE | INSUFFICIENT_EVIDENCE | UNAVAILABLE',
     goldBiasScore: null,
     directionalVerdict: 'BULLISH | BEARISH | NEUTRAL | INSUFFICIENT_EVIDENCE',
-    evidenceCoveragePct: 0,
+    evidenceCoveragePct: 'number | null',
     liquidityRegime: 'RISK_ON_CARRY | NEUTRAL_BALANCED | RISK_OFF_DELEVERAGING | INSUFFICIENT_EVIDENCE',
     drivers: { DFII10: null, T10YIE: null, DGS2: null, DTB3: null, VIXCLS: null },
     cot: { market: 'COMEX GOLD (088691)', nonCommercialNet: null, reportDate: null },
+  };
+  const heartbeatSchema = {
+    login: 'string',
+    server: 'string',
+    broker: 'string | null',
+    accountEquity: 'positive broker-reported number',
+    accountBalance: 'positive broker-reported number',
+    dailyClosedTrades: 'nonnegative account-wide integer',
+    dailyLosses: 'nonnegative account-wide integer not greater than dailyClosedTrades',
+    dailyStatsTimeBasis: 'BROKER_SERVER_DAY',
+    timestampUtc: 'fresh ISO-8601 timestamp with timezone',
+    liveBrokerSpread: 'nonnegative number | null',
+    liveBrokerSpreadUnit: 'PRICE | POINTS | null',
+    spreadSymbol: 'string | null',
+    openCurrencyLegs: 'string[] | null',
   };
 
   return (
@@ -50,10 +72,13 @@ export default function EABridgeDiagnostics() {
           <b className="font-mono text-emerald-300">MQL5 CONNECTION GUIDE</b>
           <ol className="mt-2 list-decimal space-y-1 pl-5">
             <li>Add <code>https://fidulync.vercel.app</code> to the MT5 terminal WebRequest allow-list.</li>
-            <li>Send the private <code>MACRO_API_TOKEN</code> as a Bearer token for both endpoints. The macro-context endpoint also accepts <code>x-macro-key</code>; the dedicated XAUUSD endpoint accepts Bearer authorization only. Never put secrets in URLs, logs, or shared source files.</li>
+            <li>The contract is EA-agnostic, not symbol-agnostic: the API governs configured G8 FX pairs and XAUUSD. Unsupported symbols return an error and must remain blocked.</li>
+            <li>Use <code>MACRO_API_TOKEN</code> for read-only macro context. Configure <code>MT5_ACCOUNT_INGEST_TOKEN</code> for heartbeat writes; once configured, it is the only credential accepted by that route. Set it in the bridge&apos;s <code>InpMt5IngestToken</code> input and in the account publisher. Macro context also accepts <code>x-macro-key</code>. Never put secrets in URLs, logs, or shared source files. The global kill switch uses a separate <code>MACRO_KILL_SWITCH_TOKEN</code>, kept only in the current browser session when operating its control.</li>
             <li>Fail closed on HTTP errors, stale data, <code>newsLockoutActive=true</code>, or missing directional evidence.</li>
-            <li>Use <code>allowedToTrade</code> as the macro gate only. The EA must independently enforce technical confirmation, broker-native lot sizing, spread, account risk, and its WAT daily circuit breaker.</li>
+            <li>Use <code>allowedToTrade</code>, <code>allowedDirection</code>, <code>maxRiskPct</code>, <code>volatilityRegime</code>, and <code>killSwitchActive</code> as governance inputs. Each EA remains responsible for technical confirmation, broker-native sizing, spread, and account-side protections.</li>
+            <li>Heartbeat payloads must match the validated schema below, use account-wide broker equity, balance, and daily counts, and supply a timezone-aware timestamp. Spreads require an explicit unit; legacy rows without a verified unit are not reinterpreted.</li>
           </ol>
+          <pre className="mt-3 overflow-auto rounded-lg border border-white/10 bg-black/30 p-3 text-[10px] leading-relaxed text-slate-300">{JSON.stringify(heartbeatSchema, null, 2)}</pre>
           <a className="mt-3 inline-flex text-emerald-300 underline" href="/mql5/MacroLyncBridge.mqh" download>Download MacroLyncBridge.mqh</a>
         </div>
       </details>

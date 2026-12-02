@@ -1,9 +1,10 @@
+import 'server-only';
+
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { generatePairDossier, G8_PAIRS } from '@/lib/macro/dossierEngine';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
-import { getMarketQuotes } from '@/lib/marketFeeds';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import type { MacroContextPayload, MacroSymbolBias } from '@/types/desk';
 import { evaluateSovereignShield } from '@/lib/quant/sovereignShield';
@@ -15,6 +16,7 @@ import { getActiveMarketSession } from '@/lib/marketSessions';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { calculateMacroConviction } from '@/lib/macro/macroConviction';
 import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,11 +37,7 @@ async function authenticate(request: Request): Promise<string | null> {
   const candidate = (request.headers.get('x-macro-key')?.trim() || bearer).trim();
   if (!candidate) return null;
 
-  // The private macro bridge uses a dedicated read-only service credential.
-  // Legacy per-installation/license tokens are intentionally no longer accepted.
-  const secret = process.env.MACRO_API_TOKEN?.trim()
-    || process.env.MACROLYNC_API_SECRET?.trim()
-    || process.env.ALGO_PRIVATE_API_KEY?.trim();
+  const secret = process.env.MACRO_API_TOKEN?.trim();
   if (!secret || secret.length < 32 || !safeEqual(candidate, secret)) return null;
   return `service:${createHash('sha256').update(secret).digest('hex').slice(0, 16)}`;
 }
@@ -83,9 +81,7 @@ export async function GET(request: Request) {
   }
 
   if (!identity) {
-    const secret = process.env.MACRO_API_TOKEN?.trim()
-      || process.env.MACROLYNC_API_SECRET?.trim()
-      || process.env.ALGO_PRIVATE_API_KEY?.trim();
+    const secret = process.env.MACRO_API_TOKEN?.trim();
     const status = !secret || secret.length < 32 ? 503 : 401;
     return NextResponse.json(
       { error: status === 503 ? 'Macro context API is not configured for authenticated access.' : 'Unauthorized.' },
@@ -117,18 +113,18 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [snapshot, quotes, latestHeartbeat, validationGate, pointInTimeIntegrity] = await Promise.all([
+    const [snapshot, latestHeartbeat, validationGate, pointInTimeIntegrity, globalKillSwitch] = await Promise.all([
       getMacroSnapshot(),
-      getMarketQuotes(),
       getLatestMT5Heartbeat(),
       getStrategyValidationGate(),
       getPointInTimeIntegrity(),
+      getGlobalKillSwitchState(),
     ]);
-    const goldContext = await buildGoldMacroContext(snapshot);
+    const goldContext = symbol === 'XAUUSD' ? await buildGoldMacroContext(snapshot) : null;
     const dossier = generatePairDossier(snapshot, symbol);
-    const goldAvailable = goldContext.overallState === 'AVAILABLE' && goldContext.goldBiasScore !== null;
-    const goldBias = goldContext.goldBiasScore;
-    const goldVerdict = goldContext.directionalVerdict;
+    const goldBias = goldContext?.goldBiasScore ?? null;
+    const goldVerdict = goldContext?.directionalVerdict ?? 'INSUFFICIENT_EVIDENCE';
+    const goldAvailable = Boolean(goldContext?.overallState === 'AVAILABLE' && goldBias !== null);
     const activeSession = activeMarketSession();
     const pairEventRisk = evaluatePairEventRisk(snapshot, symbol, Date.now());
     const calendarVerified = pairEventRisk.calendarVerified;
@@ -137,6 +133,27 @@ export async function GET(request: Request) {
       .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
       .filter((item) => Number.isFinite(item.minutes));
     const macroConviction = calculateMacroConviction(snapshot, symbol, new Date());
+    const goldRealYield = goldContext?.drivers.DFII10.state === 'HEALTHY'
+      ? goldContext.drivers.DFII10.value : null;
+    const goldVix = snapshot.vix?.freshness === 'LATEST PUBLISHED'
+      && isFreshByCadence(snapshot.vix.observationDate, 'DAILY')
+      ? snapshot.vix.value : null;
+    const goldHedgeAligned = symbol === 'XAUUSD'
+      && goldAvailable
+      && goldVerdict === 'BULLISH'
+      && goldBias !== null
+      && goldBias >= 65
+      && goldRealYield !== null && goldRealYield <= 2.25
+      && goldVix !== null && goldVix >= 20 && goldVix < 28;
+    const effectiveMacroConvictionScore = symbol === 'XAUUSD'
+      ? goldAvailable && goldBias !== null ? Math.max(0, goldBias) : null
+      : macroConviction.macroConvictionScore;
+    const effectiveRegimeAlignment = symbol === 'XAUUSD'
+      ? goldHedgeAligned ? 'ALIGNED' as const : goldAvailable ? 'DIVERGENT' as const : 'UNAVAILABLE' as const
+      : macroConviction.regimeAlignment;
+    const volatilityRegime = macroConviction.vixRiskMultiplier === 1 ? 'NORMAL' as const
+      : macroConviction.vixRiskMultiplier === 0.5 ? 'ELEVATED' as const
+        : macroConviction.vixRiskMultiplier === 0 ? 'CRISIS' as const : 'UNAVAILABLE' as const;
     const nearestHighImpact = [...highImpactEvents].sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
     const nearestRateDecision = highImpactEvents
       .filter((item) => /rate decision|interest rate|monetary policy decision|policy rate/i.test(item.event.title))
@@ -160,8 +177,10 @@ export async function GET(request: Request) {
       ledgerVerified: false,
     };
 
+    const freshVix = snapshot.vix?.freshness === 'LATEST PUBLISHED'
+      && isFreshByCadence(snapshot.vix.observationDate, 'DAILY') ? snapshot.vix.value : null;
     const sovereignShield = evaluateSovereignShield({
-      vix: goldContext.drivers.VIXCLS.state === 'HEALTHY' ? goldContext.drivers.VIXCLS.value : null,
+      vix: freshVix,
       eventMinutesAway: shieldEventMinutesAway,
       isCentralBankRateDecision: isRateDecision,
       cotPercentiles: crowdedPositions,
@@ -169,13 +188,15 @@ export async function GET(request: Request) {
     });
     const symbolBiases: Record<string, MacroSymbolBias> = Object.fromEntries(G8_PAIRS.map((candidate) => {
       if (candidate === 'XAUUSD') {
-        const available = goldContext.goldBiasScore !== null
-          && goldContext.directionalVerdict !== 'INSUFFICIENT_EVIDENCE';
+        const score = goldContext?.goldBiasScore ?? null;
+        const available = score !== null && goldVerdict !== 'INSUFFICIENT_EVIDENCE';
         return [candidate, {
-          biasScore: available ? goldContext.goldBiasScore : null,
-          directionalVerdict: available ? goldContext.directionalVerdict : 'INSUFFICIENT_EVIDENCE',
-          macroRiskRegime: goldContext.liquidityRegime,
-          confidence: available ? (goldContext.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW') : 'INSUFFICIENT_EVIDENCE',
+          biasScore: available ? score : null,
+          directionalVerdict: available ? goldVerdict : 'INSUFFICIENT_EVIDENCE',
+          macroRiskRegime: goldContext?.liquidityRegime ?? 'INSUFFICIENT_EVIDENCE',
+          confidence: available && goldContext
+            ? goldContext.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW'
+            : 'INSUFFICIENT_EVIDENCE',
         }];
       }
       const item = generatePairDossier(snapshot, candidate);
@@ -189,54 +210,49 @@ export async function GET(request: Request) {
         confidence: item.confidence,
       }];
     }));
-    const signalParams = new URLSearchParams();
-    if (latestHeartbeat?.accountKey) signalParams.set('accountKey', latestHeartbeat.accountKey);
-    const signalUrl = new URL('/api/v1/intraday-signals', request.url);
-    signalUrl.search = signalParams.toString();
-    const marketReadToken = process.env.MT5_ACCOUNT_READ_TOKEN?.trim();
-    const signalHeaders = marketReadToken && latestHeartbeat?.accountKey
-      ? { Authorization: 'Bearer ' + marketReadToken } : {};
-    const signalResponse = await fetch(signalUrl, {
-      cache: 'no-store',
-      headers: signalHeaders,
-      signal: AbortSignal.timeout(25_000),
-    }).catch((error) => {
-      console.warn('Intraday signals are unavailable:', error);
-      return null;
-    });
-    const signalPayload = signalResponse?.ok
-      ? await signalResponse.json() as { signals?: MacroContextPayload['signals'] }
-      : null;
-    const intradaySignals = signalPayload?.signals ?? [];
-    const selectedSignal = intradaySignals.find((item) => item.symbol === symbol) ?? null;
-
     const hasFreshBaseCot = snapshot.cotSource === 'provider' && snapshot.cot.some((position) => position.market === dossier.base
       && position.sampleSize !== undefined && position.sampleSize >= 52 && position.percentile !== null && isFreshCotReport(position.reportDate));
     const hasFreshQuoteCot = snapshot.cotSource === 'provider' && snapshot.cot.some((position) => position.market === dossier.quote
       && position.sampleSize !== undefined && position.sampleSize >= 52 && position.percentile !== null && isFreshCotReport(position.reportDate));
     const selectedBias = symbolBiases[symbol];
+    const macroGatePass = symbol === 'XAUUSD'
+      ? goldHedgeAligned
+      : macroConviction.macroConvictionScore !== null
+        && macroConviction.macroConvictionScore >= 65
+        && macroConviction.regimeAlignment === 'ALIGNED'
+        && macroConviction.liquidityWindowActive;
+    const macroAllowedDirection: MacroContextPayload['allowedDirection'] = symbol === 'XAUUSD'
+      ? goldHedgeAligned ? 'BUY' : 'NONE'
+      : macroConviction.direction === 'LONG_BASE' ? 'BUY'
+        : macroConviction.direction === 'SHORT_BASE' ? 'SELL' : 'NONE';
+    const macroBiasDirectionMatches = macroAllowedDirection === 'BUY'
+      ? selectedBias?.directionalVerdict === 'BULLISH'
+      : macroAllowedDirection === 'SELL'
+        ? selectedBias?.directionalVerdict === 'BEARISH' : false;
     const allowedToTrade = Boolean(validationGate.verified && pointInTimeIntegrity.status === 'VERIFIED' && sovereignShield.allowedToTrade
       && selectedBias?.biasScore !== null
-      && selectedBias?.directionalVerdict !== 'INSUFFICIENT_EVIDENCE'
+      && macroBiasDirectionMatches
       && Math.abs(selectedBias?.biasScore ?? 0) >= 20
-      && macroConviction.macroConvictionScore !== null && macroConviction.macroConvictionScore >= 65
-      && macroConviction.regimeAlignment === 'ALIGNED'
-      && macroConviction.liquidityWindowActive && !newsLockoutActive);
-    const setupReady = selectedSignal?.signalState === 'ACTIVE_SETUP'
-      && selectedSignal.direction !== 'NONE' && selectedSignal.executionDataVerified === true;
-    const effectiveAllowed = allowedToTrade && setupReady;
+      && effectiveMacroConvictionScore !== null && effectiveMacroConvictionScore >= 65
+      && macroGatePass && macroAllowedDirection !== 'NONE' && !newsLockoutActive
+      && !globalKillSwitch.active);
+    const effectiveAllowed = allowedToTrade;
     const deskStatus: MacroContextPayload['deskStatus'] = !effectiveAllowed ? 'LOCKOUT'
       : sovereignShield.maxAllowedRiskPct <= 0.5 ? 'HALF_RISK' : 'CLEARED';
     const deskLockoutReason = effectiveAllowed ? null
-      : pointInTimeIntegrity.status !== 'VERIFIED' ? pointInTimeIntegrity.blockers[0] ?? 'POINT_IN_TIME_PROVENANCE_NOT_VERIFIED'
+      : globalKillSwitch.active ? globalKillSwitch.reason ?? 'MANUAL_GLOBAL_KILL_SWITCH'
+        : pointInTimeIntegrity.status !== 'VERIFIED' ? pointInTimeIntegrity.blockers[0] ?? 'POINT_IN_TIME_PROVENANCE_NOT_VERIFIED'
         : !validationGate.verified ? validationGate.blockers[0] ?? 'STRATEGY_VALIDATION_NOT_APPROVED'
           : !sovereignShield.governanceVerified ? 'MT5 account governance ledger is not connected and verified'
-          : macroConviction.macroConvictionScore === null ? (macroConviction.blockers[0] ?? 'MACRO_CONVICTION_INPUTS_INCOMPLETE')
-            : macroConviction.macroConvictionScore < 65 ? 'Macro conviction below the 65/100 institutional threshold'
-              : macroConviction.regimeAlignment !== 'ALIGNED' ? 'Yield-curve and forward policy-path regimes are not aligned'
-                : !macroConviction.liquidityWindowActive ? 'Outside the approved UTC London/New York liquidity windows'
+          : symbol === 'XAUUSD' && !goldHedgeAligned
+            ? 'XAUUSD requires a verified bullish gold signal, supportive 10Y TIPS real yield, and VIX stress below crisis lockout'
+            : !macroGatePass ? (macroConviction.blockers[0] ?? 'MACRO_CONVICTION_INPUTS_INCOMPLETE')
+              : !macroConviction.liquidityWindowActive ? 'Outside the approved UTC London/New York liquidity windows'
                 : newsLockoutActive ? 'Verified high-impact pair-currency event is inside its blackout window'
-              : selectedSignal?.blockers?.[0] ?? 'No active broker-verified macro-aligned setup';
+                  : macroAllowedDirection === 'NONE' ? 'Macro direction is unavailable or neutral'
+                    : !macroBiasDirectionMatches ? 'Pair-dossier bias conflicts with the macro-governance direction'
+                    : !sovereignShield.allowedToTrade ? sovereignShield.blockReasons[0] ?? 'Sovereign Shield lockout'
+                      : 'Macro governance requirements are not satisfied';
     const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
@@ -246,36 +262,40 @@ export async function GET(request: Request) {
       timezone: 'Africa/Lagos',
       allowedToTrade: effectiveAllowed,
       deskStatus,
-      maxRiskPct: effectiveAllowed ? sovereignShield.maxAllowedRiskPct : 0,
+      killSwitchActive: globalKillSwitch.active,
+      killSwitchReason: globalKillSwitch.active ? globalKillSwitch.reason : null,
+      maxRiskPct: effectiveAllowed && !globalKillSwitch.active ? sovereignShield.maxAllowedRiskPct : 0,
       activeSessionWat,
       deskLockoutReason,
-      allowedDirection: effectiveAllowed ? selectedSignal?.direction ?? 'NONE' : 'NONE',
-      stopLossDistance: effectiveAllowed ? selectedSignal?.slPips ?? null : null,
-      zScore: selectedSignal?.zScore ?? null,
-      hurstExponent: selectedSignal?.hurst ?? null,
-      ker: selectedSignal?.ker ?? null,
-      adrUsedPct: selectedSignal?.adrUsedPct ?? null,
-      pdh: selectedSignal?.pdh ?? null,
-      pdl: selectedSignal?.pdl ?? null,
-      entryPrice: effectiveAllowed ? selectedSignal?.entryPrice ?? null : null,
-      stopLoss: effectiveAllowed ? selectedSignal?.stopLoss ?? null : null,
-      takeProfit1: effectiveAllowed ? selectedSignal?.takeProfit1 ?? null : null,
-      takeProfit2: effectiveAllowed ? selectedSignal?.takeProfit2 ?? null : null,
+      allowedDirection: effectiveAllowed ? macroAllowedDirection : 'NONE',
+      stopLossDistance: null,
+      zScore: null,
+      hurstExponent: null,
+      ker: null,
+      adrUsedPct: null,
+      pdh: null,
+      pdl: null,
+      entryPrice: null,
+      stopLoss: null,
+      takeProfit1: null,
+      takeProfit2: null,
       biasScore: selectedBias?.biasScore ?? null,
       directionalVerdict: selectedBias?.directionalVerdict ?? 'INSUFFICIENT_EVIDENCE',
       newsLockoutActive,
-      macroConvictionScore: macroConviction.macroConvictionScore,
-      regimeAlignment: macroConviction.regimeAlignment,
+      macroConvictionScore: effectiveMacroConvictionScore,
+      volatilityRegime,
+      regimeAlignment: effectiveRegimeAlignment,
       vixRiskMultiplier: macroConviction.vixRiskMultiplier,
       liquidityWindow: macroConviction.liquidityWindow,
       liquidityWindowActive: macroConviction.liquidityWindowActive,
-      macroConvictionBlockers: macroConviction.blockers,
+      macroConvictionBlockers: symbol === 'XAUUSD' && !goldHedgeAligned
+        ? ['XAUUSD_HEDGE_REQUIRES_SUPPORTIVE_10Y_TIPS_AND_VIX_STRESS_ALIGNMENT', ...macroConviction.blockers]
+        : macroConviction.blockers,
       currencyStrength: macroConviction.currencyStrength,
       activeSession,
       macroRiskRegime: selectedBias?.macroRiskRegime ?? 'INSUFFICIENT_EVIDENCE',
       symbols: symbolBiases,
       decisionScope: 'MACRO_GATE_ONLY',
-      signals: intradaySignals,
       sovereignShield: {
         status: sovereignShield.status,
         maxAllowedRiskPct: sovereignShield.maxAllowedRiskPct,
@@ -308,23 +328,6 @@ export async function GET(request: Request) {
       cot_percentile_diff: symbol === 'XAUUSD' || !hasFreshBaseCot || !hasFreshQuoteCot
         ? null : dossier.cotPercentileDiff,
       cross_asset_confirmation: symbol === 'XAUUSD' ? (goldContext?.liquidityRegime ?? 'INSUFFICIENT_EVIDENCE') : dossier.crossAssetConfirmation,
-      live_quotes: quotes.map((quote) => {
-        const timestampMs = Date.parse(quote.timestamp);
-        const rawAgeMs = Date.now() - timestampMs;
-        const timestampValid = Number.isFinite(timestampMs) && rawAgeMs >= -5 * 60_000;
-        const ageMs = timestampValid ? Math.max(0, rawAgeMs) : null;
-        const freshness = !timestampValid || ageMs === null || ageMs > 120_000
-          ? 'STALE' as const : 'FRESH' as const;
-        return {
-          symbol: quote.symbol,
-          mid: freshness === 'STALE' ? null : quote.price,
-          observation_time_utc: quote.timestamp,
-          age_ms: ageMs,
-          freshness,
-          source: quote.source,
-          quote_type: 'PROVIDER_QUOTE' as const,
-        };
-      }),
       daily_governance: {
         state: !hasFreshBrokerHeartbeat ? 'NOT_CONNECTED_TO_SERVER'
           : latestHeartbeat?.governanceVerified ? 'VERIFIED_FROM_MT5_HEARTBEAT'

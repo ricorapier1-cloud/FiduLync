@@ -4,7 +4,7 @@ export const CADENCE_MAX_AGE_DAYS: Record<ObservationCadence, number> = {
   QUARTERLY: 105,
   MONTHLY: 45,
   WEEKLY: 10,
-  DAILY: 3,
+  DAILY: 4,
   POLICY: 10,
   ANNUAL: 400,
 };

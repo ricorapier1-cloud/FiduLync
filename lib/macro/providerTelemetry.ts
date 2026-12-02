@@ -65,9 +65,14 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     isFresh(gbp?.policyRateObservationDate, 'POLICY'), true);
   const boc = feedStatus(cad?.policyRateProvider === 'Bank of Canada' && cad.inflationProvider === 'Bank of Canada',
     isFresh(cad?.policyRateObservationDate, 'POLICY') && isFresh(cad?.inflationObservationDate, 'MONTHLY'), true);
-  const cftc = feedStatus(snapshot.cotSource === 'provider' && snapshot.cot.length > 0,
-    snapshot.cot.some((item) => item.sampleSize !== undefined && item.sampleSize >= 52
-      && item.percentile !== null && isFresh(item.reportDate, 'WEEKLY')), true);
+  const requiredCotMarkets = ['JPY', 'GBP', 'CHF', 'CAD', 'GOLD', 'AUD', 'EUR'];
+  const freshCotMarkets = new Set(snapshot.cot
+    .filter((item) => item.sampleSize !== undefined && item.sampleSize >= 52
+      && item.percentile !== null && isFresh(item.reportDate, 'WEEKLY'))
+    .map((item) => item.market));
+  const completeCotCoverage = requiredCotMarkets.every((market) => freshCotMarkets.has(market));
+  const cftc = feedStatus(snapshot.cotSource === 'provider' && freshCotMarkets.size > 0,
+    snapshot.cotSource === 'provider' && completeCotCoverage, true);
   const calendarActive = isForwardCalendarVerified(snapshot);
   const calendar = feedStatus(calendarActive, calendarActive, calendarConfigured);
   const bisCoverage = snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' && item.inflationProvider === 'BIS'
@@ -94,7 +99,7 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     { name: 'ECB Data Portal', endpoint: 'https://data-api.ecb.europa.eu/service/data', ...ecb, latencyMs: snapshot.providerLatencyMs?.ECB ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(eur?.policyRateObservationDate, eur?.inflationObservationDate), detail: ecbDetail, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Bank of England', endpoint: 'https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp', ...boe, latencyMs: snapshot.providerLatencyMs?.BOE ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: gbp?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Bank of Canada Valet', endpoint: 'https://www.bankofcanada.ca/valet/observations', ...boc, latencyMs: snapshot.providerLatencyMs?.BOC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(cad?.policyRateObservationDate, cad?.inflationObservationDate), rateLimitRemaining: null, circuitBreakerTripped: false },
-    { name: 'CFTC Commitments of Traders', endpoint: 'https://publicreporting.cftc.gov/resource/6dca-aqww.json', ...cftc, latencyMs: snapshot.providerLatencyMs?.CFTC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.cot.map((item) => item.reportDate)), rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'CFTC Commitments of Traders', endpoint: 'https://publicreporting.cftc.gov/resource/6dca-aqww.json', ...cftc, latencyMs: snapshot.providerLatencyMs?.CFTC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.cot.map((item) => item.reportDate)), detail: `${freshCotMarkets.size}/${requiredCotMarkets.length} required markets have a fresh weekly report date and 52-week percentile.`, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'BIS Statistics / G8 policy rates & CPI', endpoint: 'https://stats.bis.org/api/v2/data/dataflow/BIS', ...bis, latencyMs: snapshot.providerLatencyMs?.BIS ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' || item.inflationProvider === 'BIS').flatMap((item) => [item.policyRateObservationDate, item.inflationObservationDate])), rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'World Bank CPI', endpoint: 'https://api.worldbank.org/v2/country', ...worldBank, latencyMs: snapshot.providerLatencyMs?.WORLD_BANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...worldBankCurrencies.map((item) => item.inflationObservationDate)), detail: bis.status === 'HEALTHY' ? 'STANDBY • BIS ACTIVE. World Bank CPI is a redundant fallback and is demoted while BIS G8 policy-rate and CPI coverage is healthy.' : undefined, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'U.S. Energy Information Administration (WTI / Brent)', endpoint: 'https://api.eia.gov/v2/seriesid/', ...eia, latencyMs: snapshot.providerLatencyMs?.EIA ?? null, lastSuccessfulSyncUtc: snapshot.energyMarkets?.wti.retrievedAtUtc ?? null, latestObservationDate: latestDate(snapshot.energyMarkets?.wti.observationDate, snapshot.energyMarkets?.brent.observationDate) ?? null, detail: bis.status === 'HEALTHY' ? 'WTI and Brent observation dates reflect the latest published EIA period.' : 'Latest published EIA observation dates for WTI and Brent.', rateLimitRemaining: null, circuitBreakerTripped: false },

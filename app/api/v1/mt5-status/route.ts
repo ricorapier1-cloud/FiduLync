@@ -61,7 +61,9 @@ export async function GET(request: Request) {
         && Number.isFinite(item.ask) && item.ask > item.bid;
     });
     const quote = freshQuotes.find((item) => /^(EURUSD|USDJPY)/i.test(item.symbol)) ?? freshQuotes[0];
-    const liveSpread = quote ? Number((quote.ask - quote.bid).toFixed(quote.digits)) : heartbeat.liveBrokerSpread;
+    const liveSpread = quote ? Number((quote.ask - quote.bid).toFixed(quote.digits))
+      : heartbeat.liveBrokerSpreadUnit === 'PRICE' ? heartbeat.liveBrokerSpread : null;
+    const heartbeatSpreadPoints = heartbeat.liveBrokerSpreadUnit === 'POINTS' ? heartbeat.liveBrokerSpread : null;
     const heartbeatAgeSeconds = Math.max(0, Math.floor(heartbeat.ageMs / 1000));
 
     return NextResponse.json({
@@ -77,7 +79,8 @@ export async function GET(request: Request) {
       accountEquity: heartbeat.accountEquity,
       accountBalance: heartbeat.accountBalance,
       liveSpread,
-      spreadPoints: quote?.spread_points ?? null,
+      liveSpreadUnit: liveSpread === null ? null : 'PRICE',
+      spreadPoints: quote?.spread_points ?? heartbeatSpreadPoints,
       spreadSymbol: quote?.symbol ?? heartbeat.spreadSymbol,
       spreadQuoteTimeUtc: quote?.quote_time ?? null,
       dailyTradeCount: heartbeat.dailyClosedTrades,

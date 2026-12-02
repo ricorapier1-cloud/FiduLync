@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 
-const HEARTBEAT_FRESH_MS = 120_000;
+const HEARTBEAT_FRESH_MS = 180_000;
 const MAX_FUTURE_SKEW_MS = 30_000;
 const MIN_HISTORY_SAMPLES = 1_000;
 
@@ -19,6 +19,7 @@ export type MT5HeartbeatPayload = {
   dailyStatsTimeBasis: 'BROKER_SERVER_DAY';
   openCurrencyLegs?: string[] | null;
   liveBrokerSpread?: number | null;
+  liveBrokerSpreadUnit?: 'PRICE' | 'POINTS' | null;
   spreadSymbol?: string | null;
   timestampUtc: string;
 };
@@ -35,6 +36,7 @@ export type StoredHeartbeat = {
   dailyStatsTimeBasis: 'BROKER_SERVER_DAY';
   openCurrencyLegs: string[] | null;
   liveBrokerSpread: number | null;
+  liveBrokerSpreadUnit: 'PRICE' | 'POINTS' | null;
   spreadSymbol: string | null;
   timestampUtc: string;
   receivedAtUtc: string;
@@ -58,6 +60,7 @@ type HeartbeatRow = {
   daily_stats_time_basis: 'BROKER_SERVER_DAY';
   open_currency_legs: unknown;
   live_broker_spread: number | string | null;
+  live_broker_spread_unit: 'PRICE' | 'POINTS' | null;
   spread_symbol: string | null;
   timestamp_utc: string;
   received_at: string;
@@ -114,6 +117,14 @@ export async function recordMT5Heartbeat(payload: MT5HeartbeatPayload): Promise<
     && (!Number.isFinite(payload.liveBrokerSpread) || payload.liveBrokerSpread < 0)) {
     throw new Error('MT5 heartbeat broker spread is invalid.');
   }
+  const hasSpread = payload.liveBrokerSpread !== null && payload.liveBrokerSpread !== undefined;
+  if ((hasSpread && payload.liveBrokerSpreadUnit !== 'PRICE' && payload.liveBrokerSpreadUnit !== 'POINTS')
+    || (!hasSpread && payload.liveBrokerSpreadUnit !== null && payload.liveBrokerSpreadUnit !== undefined)) {
+    throw new Error('MT5 heartbeat spread must include an explicit PRICE or POINTS unit.');
+  }
+  if (hasSpread && (!payload.spreadSymbol || !/^[A-Z0-9._-]{3,16}$/.test(payload.spreadSymbol.trim()))) {
+    throw new Error('MT5 heartbeat spread must identify its broker symbol.');
+  }
   const accountKey = deriveMT5AccountKey(login, server);
   if (payload.accountKey && payload.accountKey !== accountKey) {
     throw new Error('MT5 account key does not match the supplied broker login and server.');
@@ -145,6 +156,7 @@ export async function recordMT5Heartbeat(payload: MT5HeartbeatPayload): Promise<
       daily_losses: payload.dailyLosses,
       daily_stats_time_basis: payload.dailyStatsTimeBasis,
       live_broker_spread: payload.liveBrokerSpread ?? null,
+      live_broker_spread_unit: payload.liveBrokerSpreadUnit ?? null,
       spread_symbol: payload.spreadSymbol?.trim() || null,
       open_currency_legs: payload.openCurrencyLegs ?? null,
       timestamp_utc: new Date(Date.parse(timestampUtc)).toISOString(),
@@ -161,7 +173,7 @@ export async function getLatestMT5Heartbeat(accountKey?: string, includeStale = 
     const supabase = getSupabaseAdmin();
     let query = supabase
       .from('macrolinc_mt5_heartbeat_history')
-      .select('account_key,login,server,broker,account_equity,account_balance,daily_closed_trades,daily_losses,daily_stats_time_basis,open_currency_legs,live_broker_spread,spread_symbol,timestamp_utc,received_at')
+      .select('account_key,login,server,broker,account_equity,account_balance,daily_closed_trades,daily_losses,daily_stats_time_basis,open_currency_legs,live_broker_spread,live_broker_spread_unit,spread_symbol,timestamp_utc,received_at')
       .order('timestamp_utc', { ascending: false })
       .limit(accountKey ? 1 : 10);
     if (accountKey) query = query.eq('account_key', accountKey);
@@ -226,6 +238,7 @@ export async function getLatestMT5Heartbeat(accountKey?: string, includeStale = 
       dailyStatsTimeBasis: row.daily_stats_time_basis,
       openCurrencyLegs: normalizeLegs(row.open_currency_legs),
       liveBrokerSpread: numeric(row.live_broker_spread),
+      liveBrokerSpreadUnit: row.live_broker_spread_unit,
       spreadSymbol: row.spread_symbol,
       timestampUtc: row.timestamp_utc,
       receivedAtUtc: row.received_at,

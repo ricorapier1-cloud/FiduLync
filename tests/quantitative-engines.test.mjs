@@ -211,9 +211,7 @@ test('provider quotes reject stale, future, crossed and malformed MT5 observatio
   assert.match(feeds, /quoteAgeMs < -30_000 \|\| quoteAgeMs > MAX_QUOTE_AGE_MS/);
   assert.match(feeds, /now - quoteTimeMs < -30_000 \|\| now - quoteTimeMs > MAX_QUOTE_AGE_MS/);
   assert.match(feeds, /ask < bid/);
-  assert.match(macroContext, /rawAgeMs >= -5 \* 60_000/);
-  assert.match(macroContext, /timestampValid \? Math\.max\(0, rawAgeMs\) : null/);
-  assert.match(macroContext, /mid: freshness === 'STALE' \? null : quote\.price/);
+  assert.doesNotMatch(macroContext, /getMarketQuotes|live_quotes/);
 });
 test('FRED and Finnhub API keys are used only behind explicit provider approval', () => {
   const macroData = read('../lib/macroData.ts');
@@ -243,7 +241,8 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   assert.match(macroData, /if \(!response\.ok\) \{/);
   assert.match(macroData, /FairEconomy .* returned HTTP/);
   assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
-  assert.match(macroData, /Both endpoints returned schema-valid weekly arrays/);
+  assert.match(macroData, /const \[thisWeek, nextWeek\] = await Promise\.all\(\[/);
+  assert.match(macroData, /coverage is verified only when both/);
   assert.doesNotMatch(macroData, /candidate\.events\.length > 0/);
   assert.match(macroData, /coverageEnd >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
   assert.match(macroData, /coverageCurrencies: \['USD', 'EUR', 'JPY', 'GBP', 'CHF'\]/);
@@ -351,13 +350,9 @@ test('dashboard exposes anchored research workspaces and keeps BBO presentation 
 });
 test('MT5 macro bridge rejects unsupported instruments and withholds stale provider prices', () => {
   const route = read('../app/api/v1/macro-context/route.ts');
-  const types = read('../types/desk.ts');
   assert.match(route, /G8_PAIRS\.includes/);
-  assert.match(route, /ageMs > 120_000/);
-  assert.match(route, /freshness === 'STALE' \? null : quote\.price/);
-  assert.match(route, /age_ms: ageMs/);
-  assert.match(route, /rawAgeMs >= -5 \* 60_000/);
-  assert.match(types, /freshness: 'FRESH' \| 'STALE'/);
+  assert.doesNotMatch(route, /getMarketQuotes|live_quotes/);
+  assert.match(route, /decisionScope: 'MACRO_GATE_ONLY'/);
 });
 test('XAUUSD dashboard, intraday signals and MT5 context use the dedicated gold macro engine', () => {
   const page = read('../app/page.tsx');
@@ -368,7 +363,7 @@ test('XAUUSD dashboard, intraday signals and MT5 context use the dedicated gold 
   assert.match(page, /buildGoldMacroContext\(initialSnapshot\)/);
   assert.match(dashboard, /Gold Macro &amp; Liquidity Intelligence/);
   assert.match(signals, /isGold \? gold\.goldBiasScore/);
-  assert.match(route, /const goldContext = await buildGoldMacroContext\(snapshot\)/);
+  assert.match(route, /const goldContext = symbol === 'XAUUSD' \? await buildGoldMacroContext\(snapshot\) : null/);
   assert.match(route, /goldAvailable/);
   assert.match(route, /goldContext\?\.invalidationTriggers/);
   assert.match(goldRoute, /buildGoldMacroContext\(snapshot\)/);
@@ -620,7 +615,7 @@ test('Sovereign Shield fails closed when VIX evidence is missing or invalid', ()
   assert.match(deskTypes, /'DATA_UNAVAILABLE'/);
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const xauContext = read('../app/api/v1/xauusd-context/route.ts');
-  assert.match(macroContext, /drivers\.VIXCLS\.state === 'HEALTHY' \? goldContext\.drivers\.VIXCLS\.value : null/);
+  assert.match(macroContext, /const freshVix = snapshot\.vix\?\.freshness === 'LATEST PUBLISHED'/);
   assert.match(xauContext, /drivers\.VIXCLS\.state === 'HEALTHY' \? context\.drivers\.VIXCLS\.value : null/);
 });
 test('intraday candle adapter rejects malformed OHLC ranges and invalid timestamps', () => {
@@ -656,13 +651,14 @@ test('intraday candle adapter exposes real OHLCV with explicit freshness and no 
   assert.match(route, /intradayBars: \[\], dailyBars: \[\]/);
   assert.doesNotMatch(route, /Math\.random|synthetic|fallbackBars/);
 });
-test('authenticated EA macro context includes intraday signals and MQL5 read-only getters', () => {
+test('authenticated EA governance context is separate from intraday research signals', () => {
   const route = read('../app/api/v1/macro-context/route.ts');
   const types = read('../types/desk.ts');
   const bridge = read('../public/MacroLyncBridge.mqh');
-  assert.match(route, /api\/v1\/intraday-signals/);
-  assert.match(route, /signals: intradaySignals/);
-  assert.match(types, /signals: IntradaySignal\[\]/);
+  assert.doesNotMatch(route, /api\/v1\/intraday-signals/);
+  assert.match(route, /decisionScope: 'MACRO_GATE_ONLY'/);
+  assert.match(route, /allowedDirection: effectiveAllowed \? macroAllowedDirection/);
+  assert.doesNotMatch(types, /IntradaySignal/);
   assert.match(bridge, /GetSignalState/);
   assert.match(bridge, /GetSignalDirection/);
   assert.match(bridge, /GetRecommendedSL/);
@@ -870,6 +866,7 @@ test('MT5 account publisher transports broker quotes, closed M5/D1 bars and acco
   assert.match(publisher, /PERIOD_D1/);
   assert.match(publisher, /isClosed\\":true/);
   assert.match(publisher, /dailyStatsTimeBasis/);
+  assert.match(publisher, /liveBrokerSpreadUnit/);
   assert.match(publisher, /BuildDailyClosedStats/);
   assert.match(publisher, /openCurrencyLegs/);
   assert.match(publisher, /BROKER_SERVER_CURRENT_OFFSET/);
@@ -879,6 +876,7 @@ test('MT5 account publisher transports broker quotes, closed M5/D1 bars and acco
   assert.match(accountSync, /ageMs > 30_000/);
   assert.match(accountSync, /candle\.isClosed !== true/);
   assert.match(accountSync, /dailyStatsTimeBasis === 'BROKER_SERVER_DAY'/);
+  assert.match(accountSync, /spreadValid/);
   assert.doesNotMatch(publisher, /OrderSend|CTrade|PositionClose/);
 });
 
