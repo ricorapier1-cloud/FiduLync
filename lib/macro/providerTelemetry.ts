@@ -58,7 +58,9 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     : ecbPolicyRateHealthy || bisEuroPolicyRateHealthy
       ? { status: 'STANDBY' as const, freshness: 'LATEST PUBLISHED' as const }
       : ecbDirect;
-  const ecbDetail = ecbPolicyRateHealthy
+  const ecbDetail = ecbDirect.status === 'HEALTHY'
+    ? 'HEALTHY • ECB ACTIVE · Eurozone policy rate and HICP observations are fresh.'
+    : ecbPolicyRateHealthy
     ? 'STANDBY • ECB POLICY ACTIVE · Eurozone policy rate ' + eur!.policyRate.toFixed(2) + '% (' + eur!.policyRateObservationDate + '); inflation-series validation remains separate.'
     : bisEuroPolicyRateHealthy
       ? 'STANDBY • BIS ACTIVE · Eurozone policy rate ' + eur!.policyRate.toFixed(2) + '% (' + eur!.policyRateObservationDate + '); ECB SDMX is not the active policy-rate source.'
@@ -88,10 +90,13 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     isFresh(sek?.policyRateObservationDate, 'POLICY'), true);
   const norgesBank = feedStatus(nok?.policyRateProvider === 'Norges Bank',
     isFresh(nok?.policyRateObservationDate, 'POLICY'), true);
-  const worldBank = bis.status === 'HEALTHY'
+  const freshWorldBankCurrencies = worldBankCurrencies.filter((item) =>
+    isFreshInflationObservation(item.inflationObservationDate, item.inflationProvider));
+  const worldBankOnStandby = bis.status === 'HEALTHY' && freshWorldBankCurrencies.length === 0;
+  const worldBank = worldBankOnStandby
     ? { status: 'STANDBY' as const, freshness: 'UNAVAILABLE' as const }
     : feedStatus(worldBankCurrencies.length > 0,
-      worldBankCurrencies.some((item) => isFreshInflationObservation(item.inflationObservationDate, item.inflationProvider)), true);
+      freshWorldBankCurrencies.length > 0, true);
   const eiaConfigured = Boolean(process.env.EIA_API_KEY?.trim());
   const treasury = feedStatus(Boolean(snapshot.usTreasury),
     isFresh(snapshot.usTreasury?.observationDate, 'DAILY'), true);
@@ -107,8 +112,8 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     { name: 'Bank of Canada Valet', endpoint: 'https://www.bankofcanada.ca/valet/observations', ...boc, latencyMs: snapshot.providerLatencyMs?.BOC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(cad?.policyRateObservationDate, cad?.inflationObservationDate), rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'CFTC Commitments of Traders', endpoint: 'https://publicreporting.cftc.gov/resource/6dca-aqww.json', ...cftc, latencyMs: snapshot.providerLatencyMs?.CFTC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.cot.map((item) => item.reportDate)), detail: `${freshCotMarkets.size}/${requiredCotMarkets.length} required markets have a fresh weekly report date and 52-week percentile.`, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'BIS Statistics / G8 policy rates & CPI', endpoint: 'https://stats.bis.org/api/v2/data/dataflow/BIS', ...bis, detail: `Fresh BIS coverage: policy rates ${freshBisPolicyCoverage}/8; inflation ${freshBisInflationCoverage}/8.`, latencyMs: snapshot.providerLatencyMs?.BIS ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' || item.inflationProvider === 'BIS').flatMap((item) => [item.policyRateObservationDate, item.inflationObservationDate])), rateLimitRemaining: null, circuitBreakerTripped: false },
-    { name: 'World Bank CPI', endpoint: 'https://api.worldbank.org/v2/country', ...worldBank, latencyMs: snapshot.providerLatencyMs?.WORLD_BANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...worldBankCurrencies.map((item) => item.inflationObservationDate)), detail: bis.status === 'HEALTHY' ? 'STANDBY • BIS ACTIVE. World Bank CPI is a redundant fallback and is demoted while BIS G8 policy-rate and CPI coverage is healthy.' : undefined, rateLimitRemaining: null, circuitBreakerTripped: false },
-    { name: 'U.S. Energy Information Administration (WTI / Brent)', endpoint: 'https://api.eia.gov/v2/seriesid/', ...eia, latencyMs: snapshot.providerLatencyMs?.EIA ?? null, lastSuccessfulSyncUtc: snapshot.energyMarkets?.wti.retrievedAtUtc ?? null, latestObservationDate: latestDate(snapshot.energyMarkets?.wti.observationDate, snapshot.energyMarkets?.brent.observationDate) ?? null, detail: bis.status === 'HEALTHY' ? 'WTI and Brent observation dates reflect the latest published EIA period.' : 'Latest published EIA observation dates for WTI and Brent.', rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'World Bank CPI', endpoint: 'https://api.worldbank.org/v2/country', ...worldBank, latencyMs: snapshot.providerLatencyMs?.WORLD_BANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...worldBankCurrencies.map((item) => item.inflationObservationDate)), detail: worldBankOnStandby ? 'STANDBY • BIS ACTIVE. World Bank CPI is a redundant fallback while BIS G8 coverage is healthy.' : freshWorldBankCurrencies.length > 0 ? `ACTIVE FALLBACK • Fresh annual CPI for ${freshWorldBankCurrencies.length} currencies.` : undefined, rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'U.S. Energy Information Administration (WTI / Brent)', endpoint: 'https://api.eia.gov/v2/seriesid/', ...eia, latencyMs: snapshot.providerLatencyMs?.EIA ?? null, lastSuccessfulSyncUtc: snapshot.energyMarkets?.wti.retrievedAtUtc ?? null, latestObservationDate: latestDate(snapshot.energyMarkets?.wti.observationDate, snapshot.energyMarkets?.brent.observationDate) ?? null, detail: snapshot.energyMarkets ? `WTI observation: ${snapshot.energyMarkets.wti.observationDate}; Brent observation: ${snapshot.energyMarkets.brent.observationDate}. Health requires both observations to be fresh.` : 'No validated WTI and Brent observations are available.', rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'U.S. Treasury daily nominal and TIPS yield curves', endpoint: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml', ...treasury, latencyMs: snapshot.providerLatencyMs?.TREASURY ?? null, lastSuccessfulSyncUtc: snapshot.usTreasury?.retrievedAtUtc ?? null, latestObservationDate: snapshot.usTreasury?.observationDate ?? null, detail: 'Latest published observation date for nominal and TIPS yield curves.', rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Cboe VIX daily closing history', endpoint: 'https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv', ...cboeVix, latencyMs: snapshot.providerLatencyMs?.CBOE ?? null, lastSuccessfulSyncUtc: snapshot.vix?.retrievedAtUtc ?? null, latestObservationDate: snapshot.vix?.observationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Sveriges Riksbank policy rate', endpoint: 'https://api.riksbank.se/swea/v1/Observations/Latest/SECBREPOEFF', ...riksbank, latencyMs: snapshot.providerLatencyMs?.RIKSBANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: sek?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },

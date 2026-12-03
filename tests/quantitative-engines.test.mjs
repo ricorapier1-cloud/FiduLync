@@ -569,7 +569,7 @@ test('desk contains no intraday technical research cards or execution placeholde
   assert.match(desk, /Institutional monitoring and governance/);
   assert.doesNotMatch(desk, /INTRADAY RESEARCH|intradaySignals|zScore|hurstExponent|\bker\b|adrUsedPct|entryPrice|stopLoss|takeProfit/);
 });
-test('provider health includes real EIA and Treasury observation dates and BIS-backed World Bank standby', () => {
+test('provider health reports real EIA and Treasury dates and distinguishes active CPI fallbacks', () => {
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   const types = read('../types/macro.ts');
   const dashboard = read('../app/components/MacroDashboard.tsx');
@@ -578,6 +578,9 @@ test('provider health includes real EIA and Treasury observation dates and BIS-b
   assert.match(telemetry, /bis\.status === 'HEALTHY'/);
   assert.match(telemetry, /status: 'STANDBY'/);
   assert.match(telemetry, /eur\?\.policyRateProvider === 'ECB'/);
+  assert.match(telemetry, /ecbDirect\.status === 'HEALTHY'/);
+  assert.match(telemetry, /Fresh annual CPI for/);
+  assert.match(telemetry, /Health requires both observations to be fresh/);
   assert.match(types, /'STANDBY'/);
   assert.match(dashboard, /STANDBY • BIS ACTIVE/);
   assert.match(dashboard, /const eiaFresh = Boolean\(snapshot\.energyMarkets/);

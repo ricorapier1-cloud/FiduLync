@@ -81,10 +81,34 @@ export function isFreshInflationObservation(
   nowTimestamp = Date.now(),
 ): boolean {
   if (!observationPeriod) return false;
+  const normalizedPeriod = normalizeInflationObservationPeriod(observationPeriod, provider);
+  return isFreshByCadence(normalizedPeriod, provider === 'World Bank' ? 'ANNUAL' : 'MONTHLY', nowTimestamp);
+}
+
+export function normalizeInflationObservationPeriod(
+  observationPeriod: string,
+  provider: string | undefined,
+): string {
+  const raw = observationPeriod.trim();
   if (provider === 'World Bank') {
-    const annualPeriod = /^(\d{4})$/.exec(observationPeriod.trim());
-    return isFreshByCadence(annualPeriod ? `${annualPeriod[1]}-12` : observationPeriod, 'ANNUAL', nowTimestamp);
+    const annualPeriod = /^(\d{4})$/.exec(raw);
+    if (annualPeriod) return `${annualPeriod[1]}-12`;
   }
-  const monthlyPeriod = /^(\d{4})-(\d{2})-01$/.exec(observationPeriod.trim());
-  return isFreshByCadence(monthlyPeriod ? `${monthlyPeriod[1]}-${monthlyPeriod[2]}` : observationPeriod, 'MONTHLY', nowTimestamp);
+  const monthlyPeriod = /^(\d{4})-(\d{2})-01$/.exec(raw);
+  return monthlyPeriod ? `${monthlyPeriod[1]}-${monthlyPeriod[2]}` : raw;
+}
+
+export function shouldReplaceInflationObservation(
+  currentPeriod: string | undefined,
+  currentProvider: string | undefined,
+  incomingPeriod: string,
+  incomingProvider: string,
+  nowTimestamp = Date.now(),
+): boolean {
+  if (!isFreshInflationObservation(incomingPeriod, incomingProvider, nowTimestamp)) return false;
+  if (!currentPeriod || !isFreshInflationObservation(currentPeriod, currentProvider, nowTimestamp)) return true;
+  if (currentProvider !== 'BIS' && currentProvider !== 'World Bank') return false;
+  const currentTimestamp = normalizeObservationPeriod(normalizeInflationObservationPeriod(currentPeriod, currentProvider));
+  const incomingTimestamp = normalizeObservationPeriod(normalizeInflationObservationPeriod(incomingPeriod, incomingProvider));
+  return currentTimestamp !== null && incomingTimestamp !== null && incomingTimestamp > currentTimestamp;
 }

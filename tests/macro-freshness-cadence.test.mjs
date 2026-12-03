@@ -5,6 +5,7 @@ import {
   isFreshByCadence,
   isFreshInflationObservation,
   normalizeObservationPeriod,
+  shouldReplaceInflationObservation,
 } from '../lib/macro/freshnessCadence.ts';
 import { isObservationFresh } from '../lib/macro/freshness.ts';
 
@@ -29,6 +30,14 @@ test('inflation freshness treats monthly start dates as period-end and annual Wo
   assert.equal(isFreshInflationObservation('2026-09-01', 'BIS', now), false);
   assert.equal(isFreshInflationObservation('2025', 'World Bank', now), true);
   assert.equal(isFreshInflationObservation('2024', 'World Bank', now), false);
+});
+
+test('World Bank fallback replaces stale BIS CPI while fresh direct-source CPI keeps precedence', () => {
+  const now = Date.parse('2026-12-03T12:00:00.000Z');
+  assert.equal(shouldReplaceInflationObservation('2026-09-01', 'BIS', '2025', 'World Bank', now), true);
+  assert.equal(shouldReplaceInflationObservation('2025', 'World Bank', '2026-09-01', 'BIS', now), false);
+  assert.equal(shouldReplaceInflationObservation('2025', 'World Bank', '2026-10-01', 'BIS', now), true);
+  assert.equal(shouldReplaceInflationObservation('2026-10-01', 'ECB', '2026-11-01', 'BIS', now), false);
 });
 
 test('daily and policy observations use business-day rather than weekend calendar age', () => {

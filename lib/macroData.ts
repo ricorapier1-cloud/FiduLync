@@ -13,7 +13,7 @@ import { getCachedData } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import { getCboeVixHistory } from '@/lib/cboeVix';
-import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation, shouldReplaceInflationObservation } from '@/lib/macro/freshnessCadence';
 import { buildCotMarketFilter, getTrailingCotStatistics } from '@/lib/macro/cotStatistics';
 
 export const EMPTY_SNAPSHOT: MacroSnapshot = {
@@ -1167,12 +1167,17 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   if (worldBankResult.status === 'fulfilled') {
     for (const observation of worldBankResult.value) {
       const currency = snapshot.currencies.find((item) => item.code === observation.currency);
-      if (!currency || (currency.inflationSource === 'provider'
-        && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider))) continue;
+      const observationDate = observation.observationDate || observation.year;
+      if (!currency || !shouldReplaceInflationObservation(
+        currency.inflationObservationDate,
+        currency.inflationProvider,
+        observationDate,
+        'World Bank',
+      )) continue;
       currency.inflation = observation.inflation;
       currency.inflationLabel = `CPI (annual, ${observation.year})`;
       currency.inflationSource = 'provider';
-      currency.inflationObservationDate = observation.observationDate || observation.year;
+      currency.inflationObservationDate = observationDate;
       currency.inflationProvider = 'World Bank';
       hasMacroData = true;
         hasAnyProviderData = true;
@@ -1240,7 +1245,12 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
       }
       if (isFiniteNumber(observation.inflation)
         && observation.inflationDate
-        && (!currency.inflationObservationDate || Date.parse(observation.inflationDate) > Date.parse(currency.inflationObservationDate))) {
+        && shouldReplaceInflationObservation(
+          currency.inflationObservationDate,
+          currency.inflationProvider,
+          observation.inflationDate,
+          'BIS',
+        )) {
         currency.inflation = observation.inflation;
         currency.inflationLabel = 'CPI annual change';
         currency.inflationSource = 'provider';
