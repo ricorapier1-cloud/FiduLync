@@ -184,8 +184,8 @@ export type ProviderStatus = {
   freshness: DataFreshness;
 };
 
-export type EnergyMarketObservation = { valueUsdPerBarrel: number; observationDate: string; retrievedAtUtc: string; source: 'EIA'; freshness: 'LATEST PUBLISHED' | 'STALE' };
-export type EnergyMarkets = { wti: EnergyMarketObservation; brent: EnergyMarketObservation; brentWtiSpreadUsd: number };
+export type EnergyMarketObservation = { valueUsdPerBarrel: number | null; observationDate: string | null; retrievedAtUtc: string; source: 'EIA'; freshness: 'LATEST PUBLISHED' | 'STALE' | 'UNAVAILABLE' };
+export type EnergyMarkets = { wti: EnergyMarketObservation; brent: EnergyMarketObservation; brentWtiSpreadUsd: number | null };
 
 export type TreasuryYieldObservation = {
   date: string;

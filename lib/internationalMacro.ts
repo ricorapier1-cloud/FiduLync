@@ -1,6 +1,8 @@
 import 'server-only';
 
 import { getCachedData } from '@/lib/redisCache';
+import { parseProviderNumber } from '@/lib/macro/observationParsing';
+import { normalizeObservationPeriod } from '@/lib/macro/freshnessCadence';
 
 type Observation = { date: string; value: number };
 export type WorldBankInflation = { currency: string; inflation: number; year: string; observationDate: string };
@@ -45,7 +47,7 @@ async function getEcbSeries(series: string): Promise<{ value: number; date?: str
   const dataflow = series.slice(0, separator);
   const seriesKey = series.slice(separator + 1);
   const url = new URL(`https://data-api.ecb.europa.eu/service/data/${dataflow}/${seriesKey}`);
-  url.searchParams.set('lastNObservations', '1');
+  url.searchParams.set('lastNObservations', '12');
   url.searchParams.set('format', 'csvdata');
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
   if (!response.ok) throw new Error(`ECB returned ${response.status} for ${series}.`);
@@ -60,11 +62,9 @@ async function getEcbSeries(series: string): Promise<{ value: number; date?: str
     if (keyColumn < 0 || cells[keyColumn] !== series
       || valueColumn < 0 || dateColumn < 0
       || (statusColumn >= 0 && !['A', 'E', 'P'].includes(cells[statusColumn]))) return [];
-    const value = Number(cells[valueColumn]);
+    const value = parseProviderNumber(cells[valueColumn]);
     const date = cells[dateColumn];
-    if (!Number.isFinite(value) || !/^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?$/.test(date)
-      || !Number.isFinite(Date.parse(date))
-      || new Date(Date.parse(date)).toISOString().slice(0, date.length) !== date) return [];
+    if (value === undefined || normalizeObservationPeriod(date) === null) return [];
     return [{ value, date }];
   }).sort((left, right) => right.date.localeCompare(left.date));
   const latest = observations[0];
@@ -115,8 +115,8 @@ export async function getBankOfEnglandPolicyRate(): Promise<{ value: number; dat
   const dateColumn = header.findIndex((name) => name.toUpperCase() === 'DATE');
   for (const row of rows.slice(1).reverse()) {
     const cells = parseCsvRow(row);
-    const value = Number(cells[valueColumn]);
-    if (valueColumn >= 0 && Number.isFinite(value)) return { value, date: dateColumn >= 0 ? cells[dateColumn] : undefined };
+    const value = parseProviderNumber(cells[valueColumn]);
+    if (valueColumn >= 0 && value !== undefined) return { value, date: dateColumn >= 0 ? cells[dateColumn] : undefined };
   }
   throw new Error('Bank of England returned no usable official Bank Rate observation.');
 }
@@ -132,11 +132,10 @@ async function getBankOfCanadaObservations(series: string): Promise<Observation[
   }
   return payload.observations.flatMap((item): Observation[] => {
     if (!isRecord(item) || typeof item.d !== 'string'
-      || !/^\d{4}-\d{2}-\d{2}$/.test(item.d)
-      || !Number.isFinite(Date.parse(item.d))
+      || normalizeObservationPeriod(item.d) === null
       || !isRecord(item[series])) return [];
-    const value = Number(item[series].v);
-    return Number.isFinite(value) ? [{ date: item.d, value }] : [];
+    const value = parseProviderNumber(item[series].v);
+    return value !== undefined ? [{ date: item.d, value }] : [];
   }).sort((left, right) => right.date.localeCompare(left.date));
 }
 

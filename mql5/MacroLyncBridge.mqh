@@ -9,7 +9,7 @@
 #property version "2.00"
 
 input group "=== MacroLync Read-Only Macro Context ==="
-input string InpMacroEndpoint = "https://fidulync.vercel.app/api/v1/macro-context";
+input string InpMacroEndpoint = "https://fidulync.vercel.app/api/v2/macro-context";
 input string InpMacroApiToken = ""; // Set to the server-side MACRO_API_TOKEN value
 input string InpMt5IngestToken = ""; // Set when MT5_ACCOUNT_INGEST_TOKEN is configured
 input int    InpMacroTimeoutMs = 7000;
@@ -18,6 +18,8 @@ input bool   InpEnableRolloverShield = true; // EA-side execution safeguard only
 struct MacroLyncMacroContext
 {
    string symbol;
+   string research_status;
+   string research_direction;
    string fundamental_bias;
    string macro_regime;
    string decision_status;
@@ -130,6 +132,8 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
                           MacroLyncMacroContext &context, const int timeout_ms)
 {
    context.symbol = symbol;
+   context.research_status = "INSUFFICIENT_EVIDENCE";
+   context.research_direction = "NONE";
    context.fundamental_bias = "NEUTRAL";
    context.macro_regime = "INSUFFICIENT_EVIDENCE";
    context.decision_status = "INSUFFICIENT_EVIDENCE";
@@ -166,7 +170,8 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.disclaimer = "Read-only macroeconomic intelligence. No technical analysis or broker order execution.";
 
    string root = ML_BaseUrl(endpoint);
-   if(StringFind(root, "/api/v1/macro-context") < 0) root += "/api/v1/macro-context";
+   if(StringFind(root, "/api/v1/macro-context") < 0 && StringFind(root, "/api/v2/macro-context") < 0)
+      root += "/api/v2/macro-context";
    string normalized_symbol = symbol;
    StringToUpper(normalized_symbol);
    if(root == "" || token == "" || normalized_symbol == "") return false;
@@ -193,24 +198,38 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    if(response == "") return false;
 
    string response_symbol = ML_JsonString(response, "symbol");
+   string schema_version = ML_JsonString(response, "schema_version");
    string bias = ML_JsonString(response, "fundamental_bias");
    string regime = ML_JsonString(response, "macro_regime");
-   string decision = ML_JsonString(response, "decision_status");
+   string decision = ML_JsonString(response, "research_status");
+   if(decision == "") decision = ML_JsonString(response, "decision_status");
+   string research_direction = ML_JsonString(response, "research_direction");
    string confidence = ML_JsonString(response, "confidence");
    string score = ML_JsonScalar(response, "biasScore");
    if(score == "") score = ML_JsonScalar(response, "bias_score");
-   string directional = ML_JsonString(response, "directionalVerdict");
-   string allowed = ML_JsonScalar(response, "allowedToTrade");
-   string global_kill_switch = ML_JsonScalar(response, "killSwitchActive");
-   string allowed_direction = ML_JsonString(response, "allowedDirection");
-   string macro_score = ML_JsonScalar(response, "macroConvictionScore");
-   string volatility_regime = ML_JsonString(response, "volatilityRegime");
+   string directional = ML_JsonString(response, "directional_verdict");
+   if(directional == "") directional = ML_JsonString(response, "directionalVerdict");
+   string allowed = ML_JsonScalar(response, "authorized");
+   if(allowed == "") allowed = ML_JsonScalar(response, "allowedToTrade");
+   string global_kill_switch = ML_JsonScalar(response, "kill_switch_active");
+   if(global_kill_switch == "") global_kill_switch = ML_JsonScalar(response, "killSwitchActive");
+   string allowed_direction = ML_JsonString(response, "direction");
+   if(allowed_direction == "") allowed_direction = ML_JsonString(response, "allowedDirection");
+   string macro_score = ML_JsonScalar(response, "macro_conviction_score");
+   if(macro_score == "") macro_score = ML_JsonScalar(response, "macroConvictionScore");
+   string volatility_regime = ML_JsonString(response, "volatility_regime");
+   if(volatility_regime == "") volatility_regime = ML_JsonString(response, "volatilityRegime");
    string generated_at = ML_JsonString(response, "generated_at_utc");
-   string news_active = ML_JsonScalar(response, "newsLockoutActive");
-   string active_session = ML_JsonString(response, "activeSession");
-   string macro_risk_regime = ML_JsonString(response, "macroRiskRegime");
-   string shield_status = ML_JsonString(response, "status");
-   string shield_max_risk = ML_JsonScalar(response, "maxAllowedRiskPct");
+   string news_active = ML_JsonScalar(response, "news_lockout_active");
+   if(news_active == "") news_active = ML_JsonScalar(response, "newsLockoutActive");
+   string active_session = ML_JsonString(response, "active_session");
+   if(active_session == "") active_session = ML_JsonString(response, "activeSession");
+   string macro_risk_regime = ML_JsonString(response, "macro_risk_regime");
+   if(macro_risk_regime == "") macro_risk_regime = ML_JsonString(response, "macroRiskRegime");
+   string shield_status = ML_JsonString(response, "sovereign_shield_status");
+   if(shield_status == "") shield_status = ML_JsonString(response, "status");
+   string shield_max_risk = ML_JsonScalar(response, "sovereign_max_risk_pct");
+   if(shield_max_risk == "") shield_max_risk = ML_JsonScalar(response, "maxAllowedRiskPct");
    string calendar = ML_JsonScalar(response, "calendar_verified");
    string news = ML_JsonScalar(response, "news_lockout");
    string event_status = ML_JsonString(response, "event_risk_status");
@@ -219,7 +238,9 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    string cot_source = ML_JsonString(response, "cot_source");
    string as_of = ML_JsonString(response, "as_of_utc");
 
-   if(response_symbol != normalized_symbol || !ML_IsAllowedBias(bias) || regime == ""
+   if(response_symbol != normalized_symbol || (schema_version != "1.0.0" && schema_version != "2.0.0")
+      || !ML_IsAllowedBias(bias) || regime == ""
+      || (research_direction != "" && research_direction != "BUY" && research_direction != "SELL" && research_direction != "NONE")
       || (decision != "INSUFFICIENT_EVIDENCE" && decision != "RESEARCH_CONTEXT_AVAILABLE")
       || (confidence != "HIGH" && confidence != "MODERATE" && confidence != "LOW" && confidence != "INSUFFICIENT_EVIDENCE")
       || (calendar != "true" && calendar != "false")
@@ -233,7 +254,8 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
       || (active_session != "LONDON" && active_session != "NY" && active_session != "CLOSED")
       || (directional != "BULLISH" && directional != "BEARISH" && directional != "NEUTRAL" && directional != "INSUFFICIENT_EVIDENCE")
       || macro_risk_regime == ""
-      || (event_status != "PROVIDER_CALENDAR" && event_status != "UNVERIFIED_CALENDAR" && event_status != "DELEGATED_TO_MT5_EA")
+      || (event_status != "PROVIDER_CALENDAR" && event_status != "PAIR_EVENT_LOCKOUT"
+         && event_status != "UNVERIFIED_CALENDAR" && event_status != "DELEGATED_TO_MT5_EA")
       || (source_mode != "fallback" && source_mode != "provider" && source_mode != "partial")
       || (calendar_source != "unavailable" && calendar_source != "reference" && calendar_source != "provider")
       || (cot_source != "unavailable" && cot_source != "provider") || as_of == "")
@@ -243,6 +265,17 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    }
 
    context.symbol = response_symbol;
+   context.research_status = decision;
+   context.research_direction = research_direction;
+   if(context.research_direction == "")
+   {
+      if(decision == "RESEARCH_CONTEXT_AVAILABLE" && StringFind(bias, "BULLISH") >= 0)
+         context.research_direction = "BUY";
+      else if(decision == "RESEARCH_CONTEXT_AVAILABLE" && StringFind(bias, "BEARISH") >= 0)
+         context.research_direction = "SELL";
+      else
+         context.research_direction = "NONE";
+   }
    context.fundamental_bias = bias;
    context.macro_regime = regime;
    context.decision_status = decision;
@@ -265,16 +298,23 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.event_risk_status = event_status;
    context.news_lockout = delegated_event_risk ? decision == "INSUFFICIENT_EVIDENCE"
       : context.news_lockout_active || news == "true" || !context.calendar_verified || decision == "INSUFFICIENT_EVIDENCE";
-   context.desk_status = ML_JsonString(response, "deskStatus");
-   context.max_risk_pct = StringToDouble(ML_JsonScalar(response, "maxRiskPct"));
-   context.active_session_wat = ML_JsonString(response, "activeSessionWat");
-   context.desk_lockout_reason = ML_JsonString(response, "deskLockoutReason");
+   context.desk_status = ML_JsonString(response, "execution_status");
+   if(context.desk_status == "") context.desk_status = ML_JsonString(response, "deskStatus");
+   string risk_limit = ML_JsonScalar(response, "risk_limit_pct");
+   if(risk_limit == "") risk_limit = ML_JsonScalar(response, "maxRiskPct");
+   context.max_risk_pct = StringToDouble(risk_limit);
+   context.active_session_wat = ML_JsonString(response, "active_session_wat");
+   if(context.active_session_wat == "") context.active_session_wat = ML_JsonString(response, "activeSessionWat");
+   context.desk_lockout_reason = ML_JsonString(response, "lockout_reason");
+   if(context.desk_lockout_reason == "") context.desk_lockout_reason = ML_JsonString(response, "deskLockoutReason");
    context.allowed_to_trade = allowed == "true" && !context.news_lockout;
    context.global_kill_switch_active = global_kill_switch == "true";
    if(context.global_kill_switch_active) context.allowed_to_trade = false;
    context.sovereign_shield_status = shield_status == "" ? "UNVERIFIED" : shield_status;
    context.sovereign_max_risk_pct = StringToDouble(shield_max_risk);
-   context.sovereign_shield_blocked = shield_status == "BLACK_SWAN_LOCKOUT" || shield_max_risk == "" || context.sovereign_max_risk_pct <= 0.0;
+   string shield_blocked = ML_JsonScalar(response, "sovereign_shield_blocked");
+   context.sovereign_shield_blocked = shield_blocked == "true" || shield_status == "BLACK_SWAN_LOCKOUT"
+      || shield_max_risk == "" || context.sovereign_max_risk_pct <= 0.0;
    if(context.sovereign_shield_blocked) context.allowed_to_trade = false;
    if(context.desk_status != "CLEARED" && context.desk_status != "HALF_RISK" && context.desk_status != "LOCKOUT") return false;
    if(context.active_session_wat != "LONDON" && context.active_session_wat != "NEW_YORK" && context.active_session_wat != "OFF_SESSION") return false;

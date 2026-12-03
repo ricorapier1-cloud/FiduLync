@@ -10,6 +10,7 @@ import PairOpportunityBoard from '@/app/components/PairOpportunityBoard';
 import EABridgeDiagnostics from '@/app/components/EABridgeDiagnostics';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { getSynchronizedBrentWtiSpread, isFreshEnergyObservation } from '@/lib/macro/energyMarkets';
 
 type MacroDashboardProps = {
   initialSnapshot: MacroSnapshot;
@@ -66,9 +67,11 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
     .filter((catalyst) => now === null || Date.parse(catalyst.scheduledAt) >= now)
     .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt));
   const currencies = snapshot.currencies;
-  const eiaFresh = Boolean(snapshot.energyMarkets
-    && isFreshByCadence(snapshot.energyMarkets.wti.observationDate, 'DAILY')
-    && isFreshByCadence(snapshot.energyMarkets.brent.observationDate, 'DAILY'));
+  const wtiFresh = isFreshEnergyObservation(snapshot.energyMarkets?.wti);
+  const brentFresh = isFreshEnergyObservation(snapshot.energyMarkets?.brent);
+  const brentWtiSpread = snapshot.energyMarkets
+    ? getSynchronizedBrentWtiSpread(snapshot.energyMarkets.wti, snapshot.energyMarkets.brent)
+    : null;
   const divergenceRanked = useMemo(() => {
     return currencies
       .map((c) => {
@@ -559,23 +562,25 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             { label: 'US 2s10s curve', value: snapshot.usTreasury?.twoYearTenYearSpreadBps ?? null, unit: 'bps', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, stale: snapshot.usTreasury?.freshness === 'STALE' },
             { label: '10Y TIPS real yield', value: snapshot.usTreasury?.real10YPct ?? null, unit: '%', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, stale: snapshot.usTreasury?.freshness === 'STALE' },
             { label: 'CBOE VIX', value: snapshot.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix.value : null, unit: '', source: 'CBOE daily close', observationDate: snapshot.vix?.observationDate ?? null, stale: snapshot.vix?.freshness === 'STALE' },
-            { label: 'WTI crude oil', value: eiaFresh ? snapshot.energyMarkets?.wti.valueUsdPerBarrel ?? null : null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.wti.observationDate ?? null, stale: Boolean(snapshot.energyMarkets && !eiaFresh) },
-            { label: 'Brent crude oil', value: eiaFresh ? snapshot.energyMarkets?.brent.valueUsdPerBarrel ?? null : null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.brent.observationDate ?? null, stale: Boolean(snapshot.energyMarkets && !eiaFresh) },
-          ].map(({ label, value, unit, source, observationDate, stale }) => (
+            { label: 'WTI crude oil', value: wtiFresh ? snapshot.energyMarkets?.wti.valueUsdPerBarrel ?? null : null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.wti.observationDate ?? null, fresh: wtiFresh },
+            { label: 'Brent crude oil', value: brentFresh ? snapshot.energyMarkets?.brent.valueUsdPerBarrel ?? null : null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.brent.observationDate ?? null, fresh: brentFresh },
+          ].map(({ label, value, unit, source, observationDate, fresh }) => (
             <div className="macro-panel p-3" key={label}>
               <span className="text-[10px] font-mono text-slate-400 block">{label.toUpperCase()}</span>
               <strong className="text-sm font-mono text-slate-100 block mt-1">
                 {value !== null ? value.toFixed(2) + (unit ? ' ' + unit : '') : 'UNAVAILABLE'}
               </strong>
               <small className="text-[10px] text-amber-400 font-mono">
-                {observationDate ? source + ' · OBS ' + observationDate + (stale ? ' · STALE' : '') : source}
+                {observationDate ? source + ' · OBS ' + observationDate + (fresh ? '' : ' · STALE') : source + ' · UNAVAILABLE'}
               </small>
             </div>
           ))}
         </div>
         {snapshot.energyMarkets && (
           <p className="text-[10px] text-slate-500 font-mono mt-2">
-            EIA Brent–WTI spot spread: {eiaFresh ? 'USD ' + snapshot.energyMarkets.brentWtiSpreadUsd.toFixed(2) + '/barrel' : 'UNAVAILABLE · STALE'} · WTI obs {snapshot.energyMarkets.wti.observationDate} / Brent obs {snapshot.energyMarkets.brent.observationDate} · Retrieved {snapshot.energyMarkets.wti.retrievedAtUtc} · Daily published spot observations, not intraday futures or live ticks.
+            EIA Brent–WTI spot spread: {brentWtiSpread !== null
+              ? 'USD ' + brentWtiSpread.toFixed(2) + '/barrel'
+              : 'UNAVAILABLE · LEGS STALE OR DATES UNSYNCHRONIZED'} · WTI obs {snapshot.energyMarkets.wti.observationDate ?? 'UNAVAILABLE'} / Brent obs {snapshot.energyMarkets.brent.observationDate ?? 'UNAVAILABLE'} · Retrieved WTI {snapshot.energyMarkets.wti.observationDate ? snapshot.energyMarkets.wti.retrievedAtUtc : 'unavailable'} / Brent {snapshot.energyMarkets.brent.observationDate ? snapshot.energyMarkets.brent.retrievedAtUtc : 'unavailable'} · Daily published spot observations, not intraday futures or live ticks.
           </p>
         )}
         {snapshot.usTreasury && (

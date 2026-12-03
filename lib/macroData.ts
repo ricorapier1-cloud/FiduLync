@@ -13,8 +13,10 @@ import { getCachedData } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import { getCboeVixHistory } from '@/lib/cboeVix';
-import { isFreshByCadence, isFreshInflationObservation, shouldReplaceInflationObservation } from '@/lib/macro/freshnessCadence';
-import { buildCotMarketFilter, getTrailingCotStatistics } from '@/lib/macro/cotStatistics';
+import { isFreshByCadence, isFreshInflationObservation, normalizeObservationPeriod, shouldReplaceInflationObservation } from '@/lib/macro/freshnessCadence';
+import { buildCotMarketFilter, getTrailingCotStatistics, parseCotNumber } from '@/lib/macro/cotStatistics';
+import { getSynchronizedBrentWtiSpread } from '@/lib/macro/energyMarkets';
+import { parseProviderNumber } from '@/lib/macro/observationParsing';
 
 export const EMPTY_SNAPSHOT: MacroSnapshot = {
   asOf: '',
@@ -181,12 +183,37 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
       ...(calendarLatencyMs !== undefined ? { calendarLatencyMs } : {}),
     } : {}),
     ...(providerLatencyMs ? { providerLatencyMs } : {}),
-    ...(isRecord(value.energyMarkets) && isRecord(value.energyMarkets.wti) && isRecord(value.energyMarkets.brent)
-      && isFiniteNumber(value.energyMarkets.wti.valueUsdPerBarrel) && isFiniteNumber(value.energyMarkets.brent.valueUsdPerBarrel)
-      && typeof value.energyMarkets.wti.observationDate === 'string' && typeof value.energyMarkets.brent.observationDate === 'string'
-      && value.energyMarkets.wti.source === 'EIA' && value.energyMarkets.brent.source === 'EIA'
-      && isFiniteNumber(value.energyMarkets.brentWtiSpreadUsd)
-      ? { energyMarkets: value.energyMarkets as unknown as MacroSnapshot['energyMarkets'] } : {}),
+    ...(isRecord(value.energyMarkets)
+      ? (() => {
+        const parseEnergyObservation = (raw: unknown): NonNullable<MacroSnapshot['energyMarkets']>['wti'] | null => {
+          if (!isRecord(raw) || raw.source !== 'EIA'
+            || (raw.freshness !== 'LATEST PUBLISHED' && raw.freshness !== 'STALE' && raw.freshness !== 'UNAVAILABLE')
+            || typeof raw.retrievedAtUtc !== 'string' || !Number.isFinite(Date.parse(raw.retrievedAtUtc))
+            || (raw.valueUsdPerBarrel !== null && (!isFiniteNumber(raw.valueUsdPerBarrel) || raw.valueUsdPerBarrel <= 0))
+            || (raw.observationDate !== null && typeof raw.observationDate !== 'string')) return null;
+          const valueUsdPerBarrel = isFiniteNumber(raw.valueUsdPerBarrel) ? raw.valueUsdPerBarrel : null;
+          const observationDate = typeof raw.observationDate === 'string' ? raw.observationDate : null;
+          if (raw.freshness === 'UNAVAILABLE'
+            ? valueUsdPerBarrel !== null || observationDate !== null
+            : valueUsdPerBarrel === null || observationDate === null) return null;
+          return {
+            valueUsdPerBarrel,
+            observationDate,
+            retrievedAtUtc: raw.retrievedAtUtc,
+            source: 'EIA',
+            freshness: raw.freshness,
+          };
+        };
+        const wti = parseEnergyObservation(value.energyMarkets.wti);
+        const brent = parseEnergyObservation(value.energyMarkets.brent);
+        return wti && brent ? {
+          energyMarkets: {
+            wti,
+            brent,
+            brentWtiSpreadUsd: getSynchronizedBrentWtiSpread(wti, brent),
+          },
+        } : {};
+      })() : {}),
     ...(isRecord(value.usTreasury)
       && value.usTreasury.source === 'US TREASURY'
       && typeof value.usTreasury.observationDate === 'string'
@@ -212,7 +239,7 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
   };
 }
 
-type EiaOilObservation = { period: string; value: number };
+type EiaOilObservation = { period: string; value: number; retrievedAtUtc: string };
 
 async function getEiaOilSeries(seriesId: 'PET.RWTC.D' | 'PET.RBRTE.D', apiKey: string): Promise<EiaOilObservation> {
   const url = new URL('https://api.eia.gov/v2/seriesid/' + seriesId);
@@ -226,23 +253,52 @@ async function getEiaOilSeries(seriesId: 'PET.RWTC.D' | 'PET.RBRTE.D', apiKey: s
   if (!isRecord(payload) || !isRecord(payload.response) || !Array.isArray(payload.response.data)) throw new Error('EIA returned an invalid ' + seriesId + ' response.');
   const observations = payload.response.data.flatMap((row): EiaOilObservation[] => {
     if (!isRecord(row) || typeof row.period !== 'string') return [];
-    const value = typeof row.value === 'number' ? row.value : Number(row.value);
-    return /^\d{4}-\d{2}-\d{2}$/.test(row.period) && Number.isFinite(value) && value > 0 ? [{ period: row.period, value }] : [];
+    const value = parseProviderNumber(row.value);
+    return normalizeObservationPeriod(row.period) !== null && value !== undefined && value > 0
+      ? [{ period: row.period, value, retrievedAtUtc: new Date().toISOString() }] : [];
   }).sort((a, b) => b.period.localeCompare(a.period));
   const latest = observations[0];
   if (!latest) throw new Error('EIA returned no usable daily observation for ' + seriesId + '.');
-  const ageDays = (Date.now() - Date.parse(latest.period)) / 86_400_000;
-  if (!Number.isFinite(ageDays) || ageDays < -1 || ageDays > 10) throw new Error('EIA latest observation is stale or invalid for ' + seriesId + ': ' + latest.period);
   return latest;
 }
 
 async function getEiaEnergyMarkets(apiKey: string): Promise<NonNullable<MacroSnapshot['energyMarkets']>> {
-  const results = await Promise.all([getEiaOilSeries('PET.RWTC.D', apiKey), getEiaOilSeries('PET.RBRTE.D', apiKey)]);
-  const wti = results[0]; const brent = results[1]; const retrievedAtUtc = new Date().toISOString();
+  const [wtiResult, brentResult] = await Promise.allSettled([
+    getCachedData('macro:eia-wti-v2', () => getEiaOilSeries('PET.RWTC.D', apiKey), 6 * 60 * 60),
+    getCachedData('macro:eia-brent-v2', () => getEiaOilSeries('PET.RBRTE.D', apiKey), 6 * 60 * 60),
+  ]);
+  if (wtiResult.status === 'rejected' && brentResult.status === 'rejected') {
+    throw new Error('EIA returned no validated WTI or Brent observations.');
+  }
+  const nowUtc = new Date().toISOString();
+  const toObservation = (
+    result: PromiseSettledResult<EiaOilObservation>,
+    series: string,
+  ): NonNullable<MacroSnapshot['energyMarkets']>['wti'] => {
+    if (result.status === 'rejected') {
+      console.warn(`EIA ${series} observations are unavailable; retaining independent coverage for the other leg.`);
+      return {
+        valueUsdPerBarrel: null,
+        observationDate: null,
+        retrievedAtUtc: nowUtc,
+        source: 'EIA',
+        freshness: 'UNAVAILABLE',
+      };
+    }
+    return {
+      valueUsdPerBarrel: result.value.value,
+      observationDate: result.value.period,
+      retrievedAtUtc: result.value.retrievedAtUtc,
+      source: 'EIA',
+      freshness: isFreshByCadence(result.value.period, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
+    };
+  };
+  const wti = toObservation(wtiResult, 'WTI');
+  const brent = toObservation(brentResult, 'Brent');
   return {
-    wti: { valueUsdPerBarrel: wti.value, observationDate: wti.period, retrievedAtUtc, source: 'EIA', freshness: 'LATEST PUBLISHED' },
-    brent: { valueUsdPerBarrel: brent.value, observationDate: brent.period, retrievedAtUtc, source: 'EIA', freshness: 'LATEST PUBLISHED' },
-    brentWtiSpreadUsd: Number((brent.value - wti.value).toFixed(2)),
+    wti,
+    brent,
+    brentWtiSpreadUsd: getSynchronizedBrentWtiSpread(wti, brent),
   };
 }
 
@@ -266,8 +322,8 @@ async function getFredObservations(seriesId: string, apiKey: string): Promise<Ob
   }
   return payload.observations.flatMap((item): Observation[] => {
     if (!isRecord(item) || typeof item.date !== 'string' || typeof item.value !== 'string') return [];
-    const value = Number(item.value);
-    return /^\d{4}-\d{2}-\d{2}$/.test(item.date) && Number.isFinite(Date.parse(item.date)) && Number.isFinite(value)
+    const value = parseProviderNumber(item.value);
+    return normalizeObservationPeriod(item.date) !== null && value !== undefined
       ? [{ date: item.date, value }] : [];
   }).sort((left, right) => right.date.localeCompare(left.date));
 }
@@ -336,8 +392,8 @@ async function getBlsUsdUpdates(apiKey?: string) {
     const observations = rawSeries.data.flatMap((raw): Observation[] => {
       if (!isRecord(raw) || typeof raw.year !== 'string' || typeof raw.period !== 'string' || typeof raw.value !== 'string') return [];
       const date = blsPeriodDate(raw.year, raw.period);
-      const value = Number(raw.value);
-      return date && Number.isFinite(value) ? [{ date, value }] : [];
+      const value = parseProviderNumber(raw.value);
+      return date && value !== undefined ? [{ date, value }] : [];
     }).sort((a, b) => b.date.localeCompare(a.date));
     seriesMap.set(rawSeries.seriesID, observations);
   }
@@ -452,8 +508,8 @@ async function getBisG8MacroInputs() {
   for (const row of policies) {
     const code = currencyMap[row.REF_AREA];
     const date = row.TIME_PERIOD;
-    const value = Number(row.OBS_VALUE);
-    if (!code || !date || !Number.isFinite(value)
+    const value = parseProviderNumber(row.OBS_VALUE);
+    if (!code || !date || normalizeObservationPeriod(date) === null || value === undefined
       || (row.OBS_STATUS && !['A', 'E', 'P'].includes(row.OBS_STATUS))) continue;
     const current = latest.get(code) ?? {};
     if (!current.policyDate || date > current.policyDate) {
@@ -463,8 +519,8 @@ async function getBisG8MacroInputs() {
   for (const row of inflationRows) {
     const code = currencyMap[row.REF_AREA];
     const date = row.TIME_PERIOD;
-    const value = Number(row.OBS_VALUE);
-    if (!code || !date || !Number.isFinite(value)
+    const value = parseProviderNumber(row.OBS_VALUE);
+    if (!code || !date || normalizeObservationPeriod(date) === null || value === undefined
       || (row.OBS_STATUS && !['A', 'E', 'P'].includes(row.OBS_STATUS))) continue;
     const current = latest.get(code) ?? {};
     if (!current.inflationDate || date > current.inflationDate) {
@@ -657,8 +713,8 @@ async function getAlphaVantageObservations(functionName: 'FEDERAL_FUNDS_RATE' | 
   if (!isRecord(payload) || !Array.isArray(payload.data)) throw new Error('Alpha Vantage observation payload is unavailable.');
   return payload.data.flatMap((item): Observation[] => {
     if (!isRecord(item) || typeof item.date !== 'string') return [];
-    const value = typeof item.value === 'number' ? item.value : Number(item.value);
-    return Number.isFinite(value) ? [{ date: item.date, value }] : [];
+    const value = parseProviderNumber(item.value);
+    return normalizeObservationPeriod(item.date) !== null && value !== undefined ? [{ date: item.date, value }] : [];
   }).sort((left, right) => Date.parse(right.date) - Date.parse(left.date));
 }
 
@@ -754,7 +810,7 @@ async function getCotProvider(urlValue: string, token?: string): Promise<CotPosi
 async function getCftcCot(): Promise<CotPosition[]> {
   // COT is a weekly publication. Cache successful provider responses for six hours
   // to reduce repeated upstream load and smooth over intermittent CFTC latency.
-  return getCachedData('macro:cftc-cot-v3', async () => {
+  return getCachedData('macro:cftc-cot-v4', async () => {
   const providerUrl = new URL('https://publicreporting.cftc.gov/resource/6dca-aqww.json');
   const cutoff = new Date(Date.now() - 3 * 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const markets = [
@@ -793,18 +849,18 @@ async function getCftcCot(): Promise<CotPosition[]> {
       || typeof row.report_date_as_yyyy_mm_dd !== 'string') continue;
     const marketName = row.market_and_exchange_names.toUpperCase();
     const reportDate = row.report_date_as_yyyy_mm_dd;
-    if (!Number.isFinite(Date.parse(reportDate))) continue;
+    if (normalizeObservationPeriod(reportDate.slice(0, 10)) === null) continue;
     const market = markets.find(([name]) => marketName === name)?.[1];
     if (!market) continue;
-    const long = Number(row.noncomm_positions_long_all);
-    const short = Number(row.noncomm_positions_short_all);
-    if (!Number.isFinite(long) || !Number.isFinite(short)) continue;
-    const changeLong = Number(row.change_in_noncomm_long_all);
-    const changeShort = Number(row.change_in_noncomm_short_all);
+    const long = parseCotNumber(row.noncomm_positions_long_all);
+    const short = parseCotNumber(row.noncomm_positions_short_all);
+    if (long === undefined || short === undefined) continue;
+    const changeLong = parseCotNumber(row.change_in_noncomm_long_all);
+    const changeShort = parseCotNumber(row.change_in_noncomm_short_all);
     const position = {
       date: reportDate,
       netContracts: long - short,
-      weeklyChange: Number.isFinite(changeLong) && Number.isFinite(changeShort)
+      weeklyChange: changeLong !== undefined && changeShort !== undefined
         ? changeLong - changeShort : null,
     };
     const history = byMarket.get(market) ?? [];
@@ -905,7 +961,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     measureProvider(providerLatencyMs, 'BIS', getBisG8MacroInputs()),
     measureProvider(providerLatencyMs, 'RIKSBANK', getRiksbankPolicyRate()),
     measureProvider(providerLatencyMs, 'NORGES_BANK', getNorgesBankPolicyRate()),
-    eiaApiKey ? measureProvider(providerLatencyMs, 'EIA', getCachedData('macro:eia-energy-markets-v1', () => getEiaEnergyMarkets(eiaApiKey), 6 * 60 * 60)) : Promise.resolve(null),
+    eiaApiKey ? measureProvider(providerLatencyMs, 'EIA', getEiaEnergyMarkets(eiaApiKey)) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'TREASURY', getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
     measureProvider(providerLatencyMs, 'CBOE', getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
   ]);

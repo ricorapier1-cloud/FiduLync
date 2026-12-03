@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getMacroSnapshot } from '@/lib/macroEngine';
+import { isFreshEnergyObservation } from '@/lib/macro/energyMarkets';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -19,6 +20,10 @@ function utc(value?: string) {
 export default async function MacroResearchPage() {
   const snapshot = await getMacroSnapshot();
   const currencies = new Map(snapshot.currencies.map((item) => [item.code, item]));
+  const freshWti = isFreshEnergyObservation(snapshot.energyMarkets?.wti)
+    ? snapshot.energyMarkets.wti.valueUsdPerBarrel : null;
+  const freshBrent = isFreshEnergyObservation(snapshot.energyMarkets?.brent)
+    ? snapshot.energyMarkets.brent.valueUsdPerBarrel : null;
   const policyInflationCount = G8.filter((code) => {
     const item = currencies.get(code);
     return item?.policyRateSource === 'provider' && item?.inflationSource === 'provider'
@@ -33,8 +38,7 @@ export default async function MacroResearchPage() {
   const crossAssetCount = [
     snapshot.usTreasury?.nominal2YPct, snapshot.usTreasury?.nominal10YPct,
     snapshot.usTreasury?.real10YPct, snapshot.usTreasury?.breakevenTenYearPct,
-    snapshot.vix?.value, snapshot.energyMarkets?.wti.valueUsdPerBarrel,
-    snapshot.energyMarkets?.brent.valueUsdPerBarrel, snapshot.crossAsset?.broadTradeWeightedUsd,
+    snapshot.vix?.value, freshWti, freshBrent, snapshot.crossAsset?.broadTradeWeightedUsd,
     snapshot.crossAsset?.highYieldSpreadBps,
   ].filter((value) => typeof value === 'number' && Number.isFinite(value)).length;
   const calendarState = snapshot.calendarSource === 'provider' ? 'PROVIDER SNAPSHOT' : 'UNVERIFIED / UNAVAILABLE';

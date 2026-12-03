@@ -152,8 +152,9 @@ test('EIA adapter validates daily WTI and Brent observations and preserves publi
   assert.match(macroData, /process\.env\.EIA_API_KEY/);
   assert.match(macroData, /PET\.RWTC\.D/);
   assert.match(macroData, /PET\.RBRTE\.D/);
-  assert.match(macroData, /EIA latest observation is stale or invalid/);
-  assert.match(macroData, /observationDate: wti\.period/);
+  assert.match(macroData, /Promise\.allSettled\(\[/);
+  assert.match(macroData, /freshness: isFreshByCadence\(result\.value\.period, 'DAILY'\)/);
+  assert.match(macroData, /observationDate: result\.value\.period/);
   assert.match(macroTypes, /energyMarkets\?: EnergyMarkets/);
   assert.match(dashboard, /EIA Brent–WTI spot spread/);
   assert.match(dashboard, /not intraday futures or live ticks/);
@@ -168,7 +169,7 @@ test('EIA crude feed is reported independently and cannot promote macro snapshot
 test('CFTC COT retrieval is cached between weekly publications and tolerates slower official responses', () => {
   const macroData = read('../lib/macroData.ts');
   const cftc = macroData.slice(macroData.indexOf('async function getCftcCot'), macroData.indexOf('async function getLiveProviderSnapshot'));
-  assert.match(cftc, /getCachedData\('macro:cftc-cot-v3'/);
+  assert.match(cftc, /getCachedData\('macro:cftc-cot-v4'/);
   assert.match(cftc, /AbortSignal\.timeout\(20_000\)/);
   assert.match(cftc, /6 \* 60 \* 60/);
   assert.match(cftc, /reportDate: latest\.date\.slice\(0, 10\)/);
@@ -452,13 +453,14 @@ test('Cboe daily VIX closes populate cross-asset risk telemetry without claiming
   assert.ok(dashboard.includes('Not an intraday volatility quote'));
   assert.ok(goldEngine.includes('getCboeVixHistory'));
 });
-test('provider resilience handles Riksbank single-observation payloads, caches EIA and gates Gemini by default', () => {
+test('provider resilience handles Riksbank single-observation payloads, independently caches EIA legs and gates Gemini by default', () => {
   const international = read('../lib/internationalMacro.ts');
   const macroData = read('../lib/macroData.ts');
   const aiBrief = read('../lib/aiBrief.ts');
   assert.ok(international.includes('nested && Array.isArray(nested.observations)'));
   assert.ok(international.includes("typeof item.date === 'string'"));
-  assert.ok(macroData.includes("getCachedData('macro:eia-energy-markets-v1'"));
+  assert.ok(macroData.includes("getCachedData('macro:eia-wti-v2'"));
+  assert.ok(macroData.includes("getCachedData('macro:eia-brent-v2'"));
   assert.ok(macroData.includes('AbortSignal.timeout(15_000)'));
   assert.ok(aiBrief.includes("GEMINI_MACRO_BRIEF_ENABLED !== 'true'"));
   assert.ok(aiBrief.includes("'macro:ai-brief:v4'"));
@@ -580,12 +582,14 @@ test('provider health reports real EIA and Treasury dates and distinguishes acti
   assert.match(telemetry, /eur\?\.policyRateProvider === 'ECB'/);
   assert.match(telemetry, /ecbDirect\.status === 'HEALTHY'/);
   assert.match(telemetry, /Fresh annual CPI for/);
-  assert.match(telemetry, /Health requires both observations to be fresh/);
+  assert.match(telemetry, /Spread requires both fresh legs on the same observation date/);
+  assert.match(telemetry, /TOTAL OUTAGE/);
+  assert.match(telemetry, /freshG8Policy\.length/);
   assert.match(types, /'STANDBY'/);
   assert.match(dashboard, /STANDBY • BIS ACTIVE/);
-  assert.match(dashboard, /const eiaFresh = Boolean\(snapshot\.energyMarkets/);
-  assert.match(dashboard, /eiaFresh \? snapshot\.energyMarkets\?\.wti\.valueUsdPerBarrel/);
-  assert.match(dashboard, /stale: Boolean\(snapshot\.energyMarkets && !eiaFresh\)/);
+  assert.match(dashboard, /const wtiFresh = isFreshEnergyObservation/);
+  assert.match(dashboard, /const brentFresh = isFreshEnergyObservation/);
+  assert.match(dashboard, /getSynchronizedBrentWtiSpread/);
   assert.match(dashboard, /snapshot\.usTreasury\?\.freshness === 'STALE'/);
 });
 test('all distributable MacroLync MT5 bridge copies share one authenticated read-only contract', () => {

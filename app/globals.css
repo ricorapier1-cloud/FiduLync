@@ -17,7 +17,7 @@
 
 * { box-sizing: border-box; }
 
-html { min-height: 100%; background: var(--background); }
+html { min-height: 100%; scroll-padding-top: 104px; background: var(--background); }
 
 body {
   min-height: 100vh;
@@ -204,7 +204,7 @@ button { color: inherit; }
   color: #e8eef0;
 }
 .portfolio-nav-cta { min-height: 44px; gap: 7px; color: #b8f5de; }
-.portfolio-section { padding: 66px 0 0; scroll-margin-top: 92px; }
+.portfolio-section { padding: 66px 0 0; scroll-margin-top: 104px; }
 .market-strip {
   display: grid;
   min-height: 62px;
@@ -332,7 +332,7 @@ button { color: inherit; }
 .service-commercial { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 13px; border-top: 1px solid rgba(167, 187, 194, .09); }
 .service-commercial .metric-label { font-family: var(--mono); font-size: 7px; }
 .service-commercial strong { color: #c0cccf; font-family: var(--mono); font-size: 8px; font-weight: 500; }
-.inquiry-section { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: start; gap: 48px; margin-top: 73px; padding: 30px; border: 1px solid rgba(167, 187, 194, .13); border-radius: 11px; background: radial-gradient(ellipse at 0% 5%, rgba(16, 185, 129, .075), transparent 43%), linear-gradient(125deg, rgba(15, 23, 28, .96), rgba(9, 14, 19, .97)); scroll-margin-top: 90px; }
+.inquiry-section { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: start; gap: 48px; margin-top: 73px; padding: 30px; border: 1px solid rgba(167, 187, 194, .13); border-radius: 11px; background: radial-gradient(ellipse at 0% 5%, rgba(16, 185, 129, .075), transparent 43%), linear-gradient(125deg, rgba(15, 23, 28, .96), rgba(9, 14, 19, .97)); scroll-margin-top: 104px; }
 .inquiry-copy { padding-top: 10px; }
 .inquiry-copy h2 { max-width: 360px; margin: 14px 0 0; font-size: 27px; font-weight: 550; line-height: 1.28; letter-spacing: 0; }
 .inquiry-copy > p { max-width: 365px; margin: 13px 0 0; color: #95a3a8; font-size: 11px; line-height: 1.8; }
@@ -413,8 +413,9 @@ button { color: inherit; }
   .drawer-footer { margin-top: auto; padding: 15px 3px; border-top: 1px solid var(--line); color: #72808a; font-family: var(--mono); font-size: 10px; }
 }
 @media (max-width: 720px) {
+  html { scroll-padding-top: 112px; }
   .portfolio-page { width: calc(100% - 32px); }
-  .portfolio-section { padding-top: 52px; }
+  .portfolio-section { padding-top: 52px; scroll-margin-top: 112px; }
   .topbar-inner .desktop-nav { display: none; }
   .topbar-inner .portfolio-nav-cta { min-height: 44px; padding: 0 10px; font-size: 10px; }
   .market-strip { grid-template-columns: 1fr auto; gap: 12px 8px; margin-top: 14px; padding: 11px; }
@@ -452,7 +453,7 @@ button { color: inherit; }
   .service-item h3 { margin-top: 12px; }
   .service-item p { min-height: auto; max-width: 440px; }
   .service-tags { min-height: auto; }
-  .inquiry-section { grid-template-columns: minmax(0, 1fr); gap: 23px; margin-top: 55px; padding: 19px 14px; }
+  .inquiry-section { grid-template-columns: minmax(0, 1fr); gap: 23px; margin-top: 55px; padding: 19px 14px; scroll-margin-top: 112px; }
   .inquiry-copy { padding: 0 2px; }
   .inquiry-copy h2 { max-width: 440px; font-size: 25px; }
   .inquiry-form { padding: 13px 11px; }

@@ -89,6 +89,34 @@ test('architecture: macro context API is read-only and contains no order executi
   assert.match(macroContextRoute, /pointInTimeIntegrity\.status === 'VERIFIED'/);
   assert.match(macroContextRoute, /Retry-After/);
 });
+test('macro-context v1 preserves its UTC contract and denies permission when required evidence is absent', () => {
+  assert.match(macroContextRoute, /schema_version: '1\.0\.0'/);
+  assert.match(macroContextRoute, /generated_at_utc: new Date\(\)\.toISOString\(\)/);
+  assert.match(macroContextRoute, /const allowedToTrade = Boolean\(/);
+  assert.match(macroContextRoute, /const effectiveAllowed = allowedToTrade/);
+  assert.match(macroContextRoute, /allowedToTrade: effectiveAllowed/);
+  assert.match(macroContextRoute, /allowedDirection: effectiveAllowed \? macroAllowedDirection : 'NONE'/);
+  assert.match(macroContextRoute, /maxRiskPct: effectiveAllowed && !globalKillSwitch\.active \? sovereignShield\.maxAllowedRiskPct : 0/);
+});
+test('macro-context v2 separates fundamental research from execution clearance while retaining v1', () => {
+  const v2Route = read('../app/api/v2/macro-context/route.ts');
+  const v2Builder = read('../lib/macroContextV2.ts');
+  assert.match(v2Route, /getMacroContextV1\(request\)/);
+  assert.match(v2Route, /buildMacroContextV2\(payload\)/);
+  assert.match(v2Builder, /schema_version: '2\.0\.0'/);
+  assert.match(v2Builder, /research_direction: getResearchDirection/);
+  assert.match(v2Builder, /authorized: payload\.allowedToTrade/);
+  assert.match(v2Builder, /daily_governance: payload\.daily_governance/);
+  assert.doesNotMatch(v2Builder.slice(v2Builder.indexOf('research_context:'), v2Builder.indexOf('execution_clearance:')), /daily_governance|allowedToTrade|killSwitchActive/);
+});
+test('section anchor targets reserve space below the sticky navigation on mobile', () => {
+  const globalCss = read('../app/globals.css');
+  const macroCss = read('../app/macro.css');
+  const opportunities = read('../app/components/PairOpportunityBoard.tsx');
+  assert.match(globalCss, /@media \(max-width: 720px\)[\s\S]*html \{ scroll-padding-top: 112px; \}/);
+  assert.match(macroCss, /\.macro-page section\[id\] \{ scroll-margin-top: 112px; \}/);
+  assert.match(opportunities, /<section id="opportunities" className="macro-section/);
+});
 test('architecture: manual journal is retired and legacy route redirects to account intelligence', () => {
   assert.match(notebookPage, /redirect\('\/research\/notebook'\)/);
   const shell = read('../components/PlatformShell.tsx');
@@ -103,7 +131,11 @@ test('architecture: manual journal is retired and legacy route redirects to acco
 
 test('public MT5 bridge is read-only macro context with no licensing, heartbeat or synthetic tester path', () => {
   const bridge = read('../public/mql5/MacroLyncBridge.mqh');
+  assert.match(bridge, /api\/v2\/macro-context/);
   assert.match(bridge, /api\/v1\/macro-context/);
+  assert.match(bridge, /research_direction/);
+  assert.match(bridge, /research_status/);
+  assert.match(bridge, /authorized/);
   assert.match(bridge, /x-macro-key/);
   assert.match(bridge, /allowedToTrade/);
   assert.match(bridge, /newsLockoutActive/);
