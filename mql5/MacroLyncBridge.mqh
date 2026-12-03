@@ -36,17 +36,6 @@ struct MacroLyncMacroContext
    string generated_at_utc;
    string active_session_wat;
    string desk_lockout_reason;
-   double z_score;
-   double hurst_exponent;
-   double ker;
-   double adr_used_pct;
-   double pdh;
-   double pdl;
-   double entry_price;
-   double stop_loss;
-   double take_profit1;
-   double take_profit2;
-   bool   has_execution_metrics;
    bool   news_lockout_active;
    string active_session;
    string macro_risk_regime;
@@ -66,52 +55,6 @@ struct MacroLyncMacroContext
    string cot_source;
    string as_of_utc;
    string disclaimer;
-   string intraday_signal_state;
-   string intraday_signal_direction;
-   double recommended_sl;
-};
-
-// Compatibility structure for existing EAs. The bridge deliberately never
-// grants execution permission or supplies technical stops/targets.
-struct MacroLyncSignal
-{
-   string symbol;
-   string bias;
-   string regime;
-   string session;
-   string correlation_group;
-   string roro_regime;
-   int    confluence_score;
-   double csi_spread;
-   string killzone_active;
-   double risk_multiplier;
-   double atr_sl_pips;
-   double atr_tp_pips;
-   bool   news_lockout;
-   bool   macro_allowed_to_trade;
-   bool   safe_to_trade;
-   string timestamp_utc;
-   string decision_status;
-   string confidence;
-   bool   calendar_verified;
-   string intraday_signal_state;
-   string intraday_signal_direction;
-   double recommended_sl;
-   string desk_status;
-   double max_risk_pct;
-   string active_session_wat;
-   string desk_lockout_reason;
-   double z_score;
-   double hurst_exponent;
-   double ker;
-   double adr_used_pct;
-   double pdh;
-   double pdl;
-   double entry_price;
-   double stop_loss;
-   double take_profit1;
-   double take_profit2;
-   bool   has_execution_metrics;
 };
 
 string ML_JsonString(const string json, const string key)
@@ -205,9 +148,6 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.generated_at_utc = "";
    context.active_session_wat = "OFF_SESSION";
    context.desk_lockout_reason = "Unverified or unavailable macro context";
-   context.z_score = 0.0; context.hurst_exponent = 0.0; context.ker = 0.0; context.adr_used_pct = 0.0;
-   context.pdh = 0.0; context.pdl = 0.0; context.entry_price = 0.0; context.stop_loss = 0.0;
-   context.take_profit1 = 0.0; context.take_profit2 = 0.0; context.has_execution_metrics = false;
    context.news_lockout_active = true;
    context.active_session = "CLOSED";
    context.macro_risk_regime = "INSUFFICIENT_EVIDENCE";
@@ -224,9 +164,6 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.cot_source = "unavailable";
    context.as_of_utc = "";
    context.disclaimer = "Read-only macroeconomic intelligence. No technical analysis or broker order execution.";
-   context.intraday_signal_state = "WAIT_NO_SETUP";
-   context.intraday_signal_direction = "NONE";
-   context.recommended_sl = 0.0;
 
    string root = ML_BaseUrl(endpoint);
    if(StringFind(root, "/api/v1/macro-context") < 0) root += "/api/v1/macro-context";
@@ -355,45 +292,6 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.cot_source = cot_source;
    context.as_of_utc = as_of;
    context.disclaimer = ML_JsonString(response, "disclaimer");
-   // Locate the selected symbol only inside the structured signals array.
-   int signals_position = StringFind(response, "\"signals\"");
-   if(signals_position >= 0)
-   {
-      string signals_json = StringSubstr(response, signals_position);
-      string signal_symbol_needle = "\"symbol\":\"" + normalized_symbol + "\"";
-      int selected_signal_position = StringFind(signals_json, signal_symbol_needle);
-      if(selected_signal_position >= 0)
-      {
-         string selected_signal_json = StringSubstr(signals_json, selected_signal_position);
-         context.intraday_signal_state = ML_JsonString(selected_signal_json, "signalState");
-         context.intraday_signal_direction = ML_JsonString(selected_signal_json, "direction");
-         string selected_sl = ML_JsonScalar(selected_signal_json, "stopLoss");
-         context.recommended_sl = selected_sl == "" || selected_sl == "null" ? 0.0 : StringToDouble(selected_sl);
-         string z = ML_JsonScalar(selected_signal_json, "zScore");
-         string h = ML_JsonScalar(selected_signal_json, "hurst");
-         string k = ML_JsonScalar(selected_signal_json, "ker");
-         string adr = ML_JsonScalar(selected_signal_json, "adrUsedPct");
-         string pdh_value = ML_JsonScalar(selected_signal_json, "pdh");
-         string pdl_value = ML_JsonScalar(selected_signal_json, "pdl");
-         string entry = ML_JsonScalar(selected_signal_json, "entryPrice");
-         string sl = ML_JsonScalar(selected_signal_json, "stopLoss");
-         string tp1 = ML_JsonScalar(selected_signal_json, "takeProfit1");
-         string tp2 = ML_JsonScalar(selected_signal_json, "takeProfit2");
-         context.has_execution_metrics = z != "" && z != "null" && h != "" && h != "null" && k != "" && k != "null" && adr != "" && adr != "null";
-         context.z_score = context.has_execution_metrics ? StringToDouble(z) : 0.0;
-         context.hurst_exponent = context.has_execution_metrics ? StringToDouble(h) : 0.0;
-         context.ker = context.has_execution_metrics ? StringToDouble(k) : 0.0;
-         context.adr_used_pct = context.has_execution_metrics ? StringToDouble(adr) : 0.0;
-         context.pdh = pdh_value == "" || pdh_value == "null" ? 0.0 : StringToDouble(pdh_value);
-         context.pdl = pdl_value == "" || pdl_value == "null" ? 0.0 : StringToDouble(pdl_value);
-         context.entry_price = entry == "" || entry == "null" ? 0.0 : StringToDouble(entry);
-         context.stop_loss = sl == "" || sl == "null" ? 0.0 : StringToDouble(sl);
-         context.take_profit1 = tp1 == "" || tp1 == "null" ? 0.0 : StringToDouble(tp1);
-         context.take_profit2 = tp2 == "" || tp2 == "null" ? 0.0 : StringToDouble(tp2);
-      }
-   }
-   if(context.intraday_signal_state == "") context.intraday_signal_state = "WAIT_NO_SETUP";
-   if(context.intraday_signal_direction == "") context.intraday_signal_direction = "NONE";
 
    // Enforce the terminal-native calendar on every bridge read, before an EA can use this context.
    // The helper caches successful responses and throttles failed retries; an unverified feed locks.
@@ -418,82 +316,6 @@ bool MacroLyncGetMacroContext(const string symbol, MacroLyncMacroContext &contex
    return ML_FetchMacroContext(symbol, InpMacroEndpoint, InpMacroApiToken, context, InpMacroTimeoutMs);
 }
 
-// Backward-compatible read-only adapter. safe_to_trade is always false:
-// entries, exits, stops, sizing and execution remain exclusively with the EA.
-bool MacroLyncGetSignal(const string symbol, const string endpoint, const string api_token,
-                        MacroLyncSignal &signal, const int timeout_ms = 7000)
-{
-   MacroLyncMacroContext context;
-   if(!ML_FetchMacroContext(symbol, endpoint, api_token, context, timeout_ms))
-   {
-      signal.symbol = symbol;
-      signal.bias = "NEUTRAL";
-      signal.regime = "INSUFFICIENT_EVIDENCE";
-      signal.confluence_score = 0;
-      signal.risk_multiplier = 0.0;
-      signal.atr_sl_pips = 0.0;
-      signal.atr_tp_pips = 0.0;
-      signal.news_lockout = true;
-      signal.macro_allowed_to_trade = false;
-      signal.safe_to_trade = false;
-      signal.intraday_signal_state = "WAIT_NO_SETUP";
-      signal.intraday_signal_direction = "NONE";
-      signal.recommended_sl = 0.0;
-      signal.desk_status = "LOCKOUT"; signal.max_risk_pct = 0.0;
-      signal.active_session_wat = "OFF_SESSION"; signal.desk_lockout_reason = "Macro context unavailable";
-      signal.z_score = 0.0; signal.hurst_exponent = 0.0; signal.ker = 0.0; signal.adr_used_pct = 0.0;
-      signal.pdh = 0.0; signal.pdl = 0.0; signal.entry_price = 0.0; signal.stop_loss = 0.0;
-      signal.take_profit1 = 0.0; signal.take_profit2 = 0.0; signal.has_execution_metrics = false;
-      return false;
-   }
-   signal.symbol = context.symbol;
-   signal.bias = context.fundamental_bias;
-   signal.regime = context.macro_regime;
-   signal.session = context.active_session;
-   signal.correlation_group = "NOT_PROVIDED";
-   signal.roro_regime = context.macro_risk_regime;
-   signal.confluence_score = context.has_bias_score ? context.bias_score : 0;
-   signal.csi_spread = 0.0;
-   signal.killzone_active = "NOT_PROVIDED";
-   signal.risk_multiplier = 0.0;
-   signal.atr_sl_pips = 0.0;
-   signal.atr_tp_pips = 0.0;
-   signal.news_lockout = context.news_lockout;
-   signal.macro_allowed_to_trade = context.allowed_to_trade;
-   signal.safe_to_trade = false;
-   signal.timestamp_utc = context.as_of_utc;
-   signal.decision_status = context.decision_status;
-   signal.confidence = context.confidence;
-   signal.calendar_verified = context.calendar_verified;
-   signal.intraday_signal_state = context.intraday_signal_state;
-   signal.intraday_signal_direction = context.intraday_signal_direction;
-   signal.recommended_sl = context.recommended_sl;
-   signal.desk_status = context.desk_status; signal.max_risk_pct = context.max_risk_pct;
-   signal.active_session_wat = context.active_session_wat; signal.desk_lockout_reason = context.desk_lockout_reason;
-   signal.z_score = context.z_score; signal.hurst_exponent = context.hurst_exponent;
-   signal.ker = context.ker; signal.adr_used_pct = context.adr_used_pct;
-   signal.pdh = context.pdh; signal.pdl = context.pdl; signal.entry_price = context.entry_price;
-   signal.stop_loss = context.stop_loss; signal.take_profit1 = context.take_profit1;
-   signal.take_profit2 = context.take_profit2; signal.has_execution_metrics = context.has_execution_metrics;
-   return true;
-}
-
-
-string GetSignalState(const MacroLyncSignal &signal)
-{
-   return signal.intraday_signal_state;
-}
-
-string GetSignalDirection(const MacroLyncSignal &signal)
-{
-   return signal.intraday_signal_direction;
-}
-
-double GetRecommendedSL(const MacroLyncSignal &signal)
-{
-   return signal.recommended_sl;
-}
-
 bool CheckRolloverWindow()
 {
    if(!InpEnableRolloverShield) return false;
@@ -511,7 +333,6 @@ struct MacroLyncAccountGuardian
    int      daily_closed_trades;
    int      daily_losses;
    int      open_currency_legs_count;
-   double   live_broker_spread;
    datetime last_heartbeat_time;
    bool     heartbeat_posted;
    bool     kill_switch_active;
@@ -519,7 +340,6 @@ struct MacroLyncAccountGuardian
    string   desk_status;
    string   allowed_direction;
    double   max_risk_pct;
-   double   stop_loss_distance;
    bool     news_lockout_active;
 };
 
@@ -530,15 +350,11 @@ bool MacroLyncEvaluateAccountGuardian(MacroLyncAccountGuardian &guardian, const 
    guardian.kill_switch_reason = "Broker telemetry or risk inputs are unverified";
    guardian.account_equity = AccountInfoDouble(ACCOUNT_EQUITY);
    guardian.account_balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    guardian.daily_closed_trades = -1;
    guardian.daily_losses = -1;
    if(!MathIsValidNumber(guardian.account_equity) || guardian.account_equity <= 0
-      || !MathIsValidNumber(guardian.account_balance) || guardian.account_balance <= 0
-      || !MathIsValidNumber(ask) || !MathIsValidNumber(bid) || bid <= 0 || ask <= bid)
+      || !MathIsValidNumber(guardian.account_balance) || guardian.account_balance <= 0)
       return false;
-   guardian.live_broker_spread = ask - bid;
 
    datetime startOfDay = iTime(_Symbol, PERIOD_D1, 0);
    if(startOfDay <= 0 || !HistorySelect(startOfDay, TimeCurrent()))
@@ -606,7 +422,7 @@ bool MacroLyncEvaluateAccountGuardian(MacroLyncAccountGuardian &guardian, const 
    return !guardian.kill_switch_active;
 }
 
-// JSON escaping for broker/server/symbol identifiers supplied by the terminal.
+// JSON escaping for account identifiers supplied by the terminal.
 string MacroLyncJsonEscape(string value)
 {
    StringReplace(value, "\\", "\\\\");
@@ -643,7 +459,6 @@ bool MacroLyncPostBrokerHeartbeat(
    string login = IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN));
    string server = MacroLyncJsonEscape(AccountInfoString(ACCOUNT_SERVER));
    string broker = MacroLyncJsonEscape(AccountInfoString(ACCOUNT_COMPANY));
-   string spread_symbol = MacroLyncJsonEscape(_Symbol);
 
    if(StringLen(login) == 0 || StringLen(server) == 0
       || guardian.account_equity <= 0 || guardian.account_balance <= 0
@@ -661,11 +476,11 @@ bool MacroLyncPostBrokerHeartbeat(
    string url = root + "/api/v1/mt5-heartbeat";
    string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + heartbeat_token + "\r\n";
    string payload = StringFormat(
-      "{\"login\":\"%s\",\"server\":\"%s\",\"broker\":\"%s\",\"accountEquity\":%.2f,\"accountBalance\":%.2f,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\",\"liveBrokerSpread\":%.8f,\"liveBrokerSpreadUnit\":\"PRICE\",\"spreadSymbol\":\"%s\",\"timestampUtc\":\"%s\"}",
+      "{\"login\":\"%s\",\"server\":\"%s\",\"broker\":\"%s\",\"accountEquity\":%.2f,\"accountBalance\":%.2f,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\",\"timestampUtc\":\"%s\"}",
       login, server, broker,
       guardian.account_equity, guardian.account_balance,
       guardian.daily_closed_trades, guardian.daily_losses,
-      guardian.live_broker_spread, spread_symbol, timestamp_utc
+      timestamp_utc
    );
 
    char post_data[];

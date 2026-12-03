@@ -8,7 +8,7 @@ import type {
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
 
 export const G8_PAIRS = [
   'EURUSD', 'USDJPY', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDCAD', 'USDCHF',
@@ -51,12 +51,12 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
 
   const quoteVerified = quoteCcy?.policyRateSource === 'provider' && quoteCcy.inflationSource === 'provider'
     && isFreshByCadence(quoteCcy.policyRateObservationDate, 'POLICY')
-    && isFreshByCadence(quoteCcy.inflationObservationDate, 'MONTHLY');
+    && isFreshInflationObservation(quoteCcy.inflationObservationDate, quoteCcy.inflationProvider);
   const baseVerified = isGold
     ? false
     : baseCcy?.policyRateSource === 'provider' && baseCcy.inflationSource === 'provider'
       && isFreshByCadence(baseCcy.policyRateObservationDate, 'POLICY')
-      && isFreshByCadence(baseCcy.inflationObservationDate, 'MONTHLY');
+      && isFreshInflationObservation(baseCcy.inflationObservationDate, baseCcy.inflationProvider);
   const essentialEvidenceVerified = quoteVerified && baseVerified;
   let confidence: ConfidenceLevel = 'INSUFFICIENT_EVIDENCE';
   if (essentialEvidenceVerified && missingComponents === 0) confidence = 'HIGH';

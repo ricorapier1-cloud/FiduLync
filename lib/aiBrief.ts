@@ -3,7 +3,7 @@ import 'server-only';
 import { getCachedData } from '@/lib/redisCache';
 import { getEightCurrencyRelativeValue } from '@/lib/macro/macroConviction';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 
 export type MacroBrief = { bullets: string[]; source: 'gemini' | 'rules' };
@@ -59,7 +59,7 @@ async function generateGeminiBrief(
   const inputs = {
     rateDifferentials: snapshot.currencies.filter((currency) => currency.policyRateSource === 'provider' && currency.inflationSource === 'provider'
       && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
-      && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY')).map((currency) => ({
+      && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider)).map((currency) => ({
       currency: currency.code,
       policyRatePct: currency.policyRate,
       inflationPct: currency.inflation,

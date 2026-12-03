@@ -40,26 +40,42 @@ function parseCsvRow(row: string): string[] {
 }
 
 async function getEcbSeries(series: string): Promise<{ value: number; date?: string } | undefined> {
-  const url = new URL(`https://data-api.ecb.europa.eu/service/data/${series.replace('.', '/')}`);
+  const separator = series.indexOf('.');
+  if (separator <= 0 || separator === series.length - 1) throw new Error(`ECB series key is invalid: ${series}.`);
+  const dataflow = series.slice(0, separator);
+  const seriesKey = series.slice(separator + 1);
+  const url = new URL(`https://data-api.ecb.europa.eu/service/data/${dataflow}/${seriesKey}`);
   url.searchParams.set('lastNObservations', '1');
   url.searchParams.set('format', 'csvdata');
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
   if (!response.ok) throw new Error(`ECB returned ${response.status} for ${series}.`);
   const rows = (await response.text()).trim().split(/\r?\n/);
   const header = parseCsvRow(rows[0] ?? '');
+  const keyColumn = header.indexOf('KEY');
   const valueColumn = header.indexOf('OBS_VALUE');
   const dateColumn = header.indexOf('TIME_PERIOD');
-  const last = parseCsvRow(rows.at(-1) ?? '');
-  const value = Number(last[valueColumn]);
-  const date = dateColumn >= 0 ? last[dateColumn] : undefined;
-  if (valueColumn < 0 || !Number.isFinite(value)) throw new Error(`ECB returned no usable observation for ${series}.`);
-  return { value, date };
+  const statusColumn = header.indexOf('OBS_STATUS');
+  const observations = rows.slice(1).flatMap((row) => {
+    const cells = parseCsvRow(row);
+    if (keyColumn < 0 || cells[keyColumn] !== series
+      || valueColumn < 0 || dateColumn < 0
+      || (statusColumn >= 0 && !['A', 'E', 'P'].includes(cells[statusColumn]))) return [];
+    const value = Number(cells[valueColumn]);
+    const date = cells[dateColumn];
+    if (!Number.isFinite(value) || !/^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?$/.test(date)
+      || !Number.isFinite(Date.parse(date))
+      || new Date(Date.parse(date)).toISOString().slice(0, date.length) !== date) return [];
+    return [{ value, date }];
+  }).sort((left, right) => right.date.localeCompare(left.date));
+  const latest = observations[0];
+  if (!latest) throw new Error(`ECB returned no validated observation for ${series}.`);
+  return latest;
 }
 
 export async function getEcbMacroInputs() {
   const [policyResult, inflationResult, yieldResult] = await Promise.allSettled([
     getEcbSeries('FM.D.U2.EUR.4F.KR.MRR_FR.LEV'),
-    getEcbSeries('ICP.M.U2.N.000000.4.ANR'),
+    getEcbSeries('HICP.M.U2.N.000000.4D0.ANR'),
     getEcbSeries('YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y'),
   ]);
   if (policyResult.status === 'rejected') console.warn('ECB policy rate is unavailable:', policyResult.reason);
@@ -108,14 +124,17 @@ export async function getBankOfEnglandPolicyRate(): Promise<{ value: number; dat
 async function getBankOfCanadaObservations(series: string): Promise<Observation[]> {
   const url = new URL(`https://www.bankofcanada.ca/valet/observations/${series}/json`);
   url.searchParams.set('recent', '24');
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error(`Bank of Canada Valet returned ${response.status} for ${series}.`);
   const payload: unknown = await response.json();
   if (!isRecord(payload) || !Array.isArray(payload.observations)) {
     throw new Error(`Bank of Canada Valet returned invalid ${series} observations.`);
   }
   return payload.observations.flatMap((item): Observation[] => {
-    if (!isRecord(item) || typeof item.d !== 'string' || !isRecord(item[series])) return [];
+    if (!isRecord(item) || typeof item.d !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}$/.test(item.d)
+      || !Number.isFinite(Date.parse(item.d))
+      || !isRecord(item[series])) return [];
     const value = Number(item[series].v);
     return Number.isFinite(value) ? [{ date: item.d, value }] : [];
   }).sort((left, right) => right.date.localeCompare(left.date));
@@ -154,8 +173,14 @@ async function getWorldBankInflation(countryCode: string, currency: string): Pro
       throw new Error(`World Bank returned invalid ${countryCode} CPI data.`);
     }
     const observation = payload[1].find((item) =>
-      isRecord(item) && typeof item.date === 'string' && typeof item.value === 'number' && Number.isFinite(item.value));
+      isRecord(item)
+      && item.indicator && isRecord(item.indicator)
+      && item.indicator.id === 'FP.CPI.TOTL.ZG'
+      && item.countryiso3code === countryCode
+      && typeof item.date === 'string' && /^\d{4}$/.test(item.date)
+      && typeof item.value === 'number' && Number.isFinite(item.value));
     if (!isRecord(observation) || typeof observation.date !== 'string'
+      || !/^\d{4}$/.test(observation.date)
       || typeof observation.value !== 'number' || !Number.isFinite(observation.value)) {
       throw new Error(`World Bank returned no usable ${countryCode} CPI observation.`);
     }

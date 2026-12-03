@@ -13,7 +13,8 @@ import { getCachedData } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import { getCboeVixHistory } from '@/lib/cboeVix';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { buildCotMarketFilter, getTrailingCotStatistics } from '@/lib/macro/cotStatistics';
 
 export const EMPTY_SNAPSHOT: MacroSnapshot = {
   asOf: '',
@@ -266,13 +267,14 @@ async function getFredObservations(seriesId: string, apiKey: string): Promise<Ob
   return payload.observations.flatMap((item): Observation[] => {
     if (!isRecord(item) || typeof item.date !== 'string' || typeof item.value !== 'string') return [];
     const value = Number(item.value);
-    return Number.isFinite(value) ? [{ date: item.date, value }] : [];
-  });
+    return /^\d{4}-\d{2}-\d{2}$/.test(item.date) && Number.isFinite(Date.parse(item.date)) && Number.isFinite(value)
+      ? [{ date: item.date, value }] : [];
+  }).sort((left, right) => right.date.localeCompare(left.date));
 }
 
 async function getFredUsdUpdates(apiKey: string) {
   const [rateResult, pceResult, cpiResult, twoYearResult, broadUsdResult] = await Promise.allSettled([
-    getFredObservations('DFF', apiKey), getFredObservations('PCEPILFE', apiKey),
+    getFredObservations('DFEDTARU', apiKey), getFredObservations('PCEPILFE', apiKey),
     getFredObservations('CPIAUCSL', apiKey), getFredObservations('DGS2', apiKey),
     getFredObservations('DTWEXBGS', apiKey),
   ]);
@@ -423,7 +425,7 @@ async function fetchBisCsv(url: URL): Promise<Array<Record<string, string>>> {
 
 async function getBisG8MacroInputs() {
   const startPolicy = new Date(Date.now() - 120 * 24 * 60 * 60 * 1_000).toISOString().slice(0, 10);
-  const startCpi = `${new Date().getUTCFullYear() - 2}-01-01`;
+  const startCpi = `${new Date().getUTCFullYear() - 2}-01`;
   const policyDailyUrl = new URL('https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/D.');
   policyDailyUrl.searchParams.set('startPeriod', startPolicy);
   policyDailyUrl.searchParams.set('format', 'csvfile');
@@ -451,7 +453,8 @@ async function getBisG8MacroInputs() {
     const code = currencyMap[row.REF_AREA];
     const date = row.TIME_PERIOD;
     const value = Number(row.OBS_VALUE);
-    if (!code || !date || !Number.isFinite(value)) continue;
+    if (!code || !date || !Number.isFinite(value)
+      || (row.OBS_STATUS && !['A', 'E', 'P'].includes(row.OBS_STATUS))) continue;
     const current = latest.get(code) ?? {};
     if (!current.policyDate || date > current.policyDate) {
       latest.set(code, { ...current, policyRate: value, policyDate: date });
@@ -461,7 +464,8 @@ async function getBisG8MacroInputs() {
     const code = currencyMap[row.REF_AREA];
     const date = row.TIME_PERIOD;
     const value = Number(row.OBS_VALUE);
-    if (!code || !date || !Number.isFinite(value)) continue;
+    if (!code || !date || !Number.isFinite(value)
+      || (row.OBS_STATUS && !['A', 'E', 'P'].includes(row.OBS_STATUS))) continue;
     const current = latest.get(code) ?? {};
     if (!current.inflationDate || date > current.inflationDate) {
       latest.set(code, { ...current, inflation: value, inflationDate: date });
@@ -750,19 +754,19 @@ async function getCotProvider(urlValue: string, token?: string): Promise<CotPosi
 async function getCftcCot(): Promise<CotPosition[]> {
   // COT is a weekly publication. Cache successful provider responses for six hours
   // to reduce repeated upstream load and smooth over intermittent CFTC latency.
-  return getCachedData('macro:cftc-cot-v2', async () => {
+  return getCachedData('macro:cftc-cot-v3', async () => {
   const providerUrl = new URL('https://publicreporting.cftc.gov/resource/6dca-aqww.json');
   const cutoff = new Date(Date.now() - 3 * 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const markets = [
-    'EURO FX',
-    'JAPANESE YEN',
-    'BRITISH POUND',
-    'AUSTRALIAN DOLLAR',
-    'SWISS FRANC',
-    'CANADIAN DOLLAR',
-    'GOLD',
-  ];
-  const marketFilter = markets.map((market) => `market_and_exchange_names like '%${market}%'`).join(' OR ');
+    ['EURO FX - CHICAGO MERCANTILE EXCHANGE', 'EUR'],
+    ['JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE', 'JPY'],
+    ['BRITISH POUND - CHICAGO MERCANTILE EXCHANGE', 'GBP'],
+    ['AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE', 'AUD'],
+    ['SWISS FRANC - CHICAGO MERCANTILE EXCHANGE', 'CHF'],
+    ['CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE', 'CAD'],
+    ['GOLD - COMMODITY EXCHANGE INC.', 'GOLD'],
+  ] as const;
+  const marketFilter = buildCotMarketFilter(markets.map(([name]) => name));
   providerUrl.searchParams.set('$select', [
     'report_date_as_yyyy_mm_dd',
     'market_and_exchange_names',
@@ -783,15 +787,6 @@ async function getCftcCot(): Promise<CotPosition[]> {
   const payload: unknown = await response.json();
   if (!Array.isArray(payload)) throw new Error('CFTC positioning payload is unavailable.');
 
-  const marketCodes: Array<[string, string]> = [
-    ['EURO FX - CHICAGO MERCANTILE EXCHANGE', 'EUR'],
-    ['JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE', 'JPY'],
-    ['BRITISH POUND - CHICAGO MERCANTILE EXCHANGE', 'GBP'],
-    ['AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE', 'AUD'],
-    ['SWISS FRANC - CHICAGO MERCANTILE EXCHANGE', 'CHF'],
-    ['CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE', 'CAD'],
-    ['GOLD - COMMODITY EXCHANGE INC.', 'GOLD'],
-  ];
   const byMarket = new Map<string, Array<{ date: string; netContracts: number; weeklyChange: number | null }>>();
   for (const row of payload) {
     if (!isRecord(row) || typeof row.market_and_exchange_names !== 'string'
@@ -799,7 +794,7 @@ async function getCftcCot(): Promise<CotPosition[]> {
     const marketName = row.market_and_exchange_names.toUpperCase();
     const reportDate = row.report_date_as_yyyy_mm_dd;
     if (!Number.isFinite(Date.parse(reportDate))) continue;
-    const market = marketCodes.find(([name]) => marketName === name)?.[1];
+    const market = markets.find(([name]) => marketName === name)?.[1];
     if (!market) continue;
     const long = Number(row.noncomm_positions_long_all);
     const short = Number(row.noncomm_positions_short_all);
@@ -821,19 +816,14 @@ async function getCftcCot(): Promise<CotPosition[]> {
     history.sort((left, right) => Date.parse(right.date) - Date.parse(left.date));
     const latest = history[0];
     if (!latest) return [];
-    const below = history.filter((item) => item.netContracts < latest.netContracts).length;
-    const equal = history.filter((item) => item.netContracts === latest.netContracts).length;
-    const sampleSize = history.length;
-    const percentile = sampleSize >= 52
-      ? Math.round(((below + equal / 2) / sampleSize) * 100)
-      : null;
+    const { percentile, sampleSize } = getTrailingCotStatistics(history);
     return [{
       market,
       netContracts: latest.netContracts,
       percentile,
       weeklyChange: latest.weeklyChange,
       sampleSize,
-      reportDate: latest.date,
+      reportDate: latest.date.slice(0, 10),
       freshness: 'LATEST PUBLISHED',
     }];
   });
@@ -951,7 +941,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
       : usd?.policyRate;
     const corePce = isFiniteNumber(fredResult.value.corePce) ? fredResult.value.corePce : usd?.corePce;
     const cpi = isFiniteNumber(fredResult.value.cpi) ? fredResult.value.cpi : usd?.cpi;
-    const inflation = corePce ?? cpi ?? usd?.inflation;
+    const inflation = cpi ?? corePce ?? usd?.inflation;
     if (policyRate !== undefined && inflation !== undefined) {
       if (!usd) {
         usd = {
@@ -959,7 +949,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
           centralBank: 'Federal Reserve',
           policyRate,
           inflation,
-          inflationLabel: corePce !== undefined ? 'Core PCE' : 'CPI',
+          inflationLabel: cpi !== undefined ? 'CPI' : 'Core PCE',
           stance: 'Live observations',
         };
         snapshot.currencies.push(usd);
@@ -973,19 +963,22 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
         hasAnyProviderData = true;
       }
       if (isFiniteNumber(fredResult.value.corePce)) {
-        usd.inflation = fredResult.value.corePce;
-        usd.inflationLabel = 'Core PCE';
         usd.corePce = fredResult.value.corePce;
-        usd.inflationSource = 'provider';
-        usd.inflationObservationDate = typeof fredResult.value.corePceObservationDate === 'string' ? fredResult.value.corePceObservationDate : undefined;
-        usd.inflationProvider = 'FRED';
-        hasMacroData = true;
-        hasAnyProviderData = true;
       }
       if (isFiniteNumber(fredResult.value.cpi)) {
         usd.cpi = fredResult.value.cpi;
+        usd.inflation = fredResult.value.cpi;
+        usd.inflationLabel = 'CPI';
         usd.inflationSource = 'provider';
         usd.inflationObservationDate = typeof fredResult.value.cpiObservationDate === 'string' ? fredResult.value.cpiObservationDate : undefined;
+        usd.inflationProvider = 'FRED';
+        hasMacroData = true;
+        hasAnyProviderData = true;
+      } else if (isFiniteNumber(fredResult.value.corePce)) {
+        usd.inflation = fredResult.value.corePce;
+        usd.inflationLabel = 'Core PCE';
+        usd.inflationSource = 'provider';
+        usd.inflationObservationDate = typeof fredResult.value.corePceObservationDate === 'string' ? fredResult.value.corePceObservationDate : undefined;
         usd.inflationProvider = 'FRED';
         hasMacroData = true;
         hasAnyProviderData = true;
@@ -997,11 +990,6 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
         usd.twoYearYieldObservationDate = typeof fredResult.value.twoYearYieldObservationDate === 'string' ? fredResult.value.twoYearYieldObservationDate : undefined;
         hasMacroData = true;
         hasAnyProviderData = true;
-      }
-      if (!isFiniteNumber(fredResult.value.corePce) && isFiniteNumber(fredResult.value.cpi)) {
-        usd.inflation = fredResult.value.cpi;
-        usd.inflationLabel = 'CPI';
-        usd.inflationSource = 'provider';
       }
     }
   } else if (fredResult.status === 'rejected') {
@@ -1179,7 +1167,8 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   if (worldBankResult.status === 'fulfilled') {
     for (const observation of worldBankResult.value) {
       const currency = snapshot.currencies.find((item) => item.code === observation.currency);
-      if (!currency || currency.inflationSource === 'provider') continue;
+      if (!currency || (currency.inflationSource === 'provider'
+        && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider))) continue;
       currency.inflation = observation.inflation;
       currency.inflationLabel = `CPI (annual, ${observation.year})`;
       currency.inflationSource = 'provider';
@@ -1324,7 +1313,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
       return currency?.policyRateSource === 'provider'
         && currency.inflationSource === 'provider'
         && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
-        && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY');
+        && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider);
     });
     // A live calendar, COT report or reference FX rate cannot make a partial
     // macro snapshot look fully provider-verified.

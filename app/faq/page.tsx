@@ -20,7 +20,7 @@ const faqs = [
   },
   {
     q: 'What data sources power MacroLync?',
-    a: 'MacroLync prioritizes official sources: ECB, Bank of England, Bank of Canada, BIS, Sveriges Riksbank, Norges Bank, US BLS, US BEA, CFTC, US Treasury and Cboe. FRED is optional and subject to its data-use/storage permission gate; EIA supplies daily WTI/Brent observations; FairEconomy supplies the public high-impact event calendar. Live bid/ask quotes use the public Swissquote BBO feed; intraday OHLCV bars use Yahoo Finance; Frankfurter daily exchange rates are indicative references, not executable broker prices. Provider health is based on actual observations, not merely configured API keys.',
+    a: 'MacroLync prioritizes official sources: ECB, Bank of England, Bank of Canada, BIS, Sveriges Riksbank, Norges Bank, US BLS, US BEA, CFTC, US Treasury and Cboe. FRED is optional and subject to its data-use/storage permission gate; EIA supplies daily WTI/Brent observations; FairEconomy supplies the public high-impact event calendar. Frankfurter daily exchange rates are reference-only. Macro scores do not use broker quotes or intraday price data, and provider health is based on actual observations, not merely configured API keys.',
   },
   {
     q: 'What is point-in-time vintage integrity?',
@@ -28,7 +28,7 @@ const faqs = [
   },
   {
     q: 'How does Portfolio & Accounts connect to MT5?',
-    a: 'The optional Portfolio & Accounts workspace uses a read-only publisher running inside your MT5 terminal. It sends account snapshots, open positions, deal history, broker bid/ask quotes and closed M5/D1 candles through a private ingestion token. A separate read token protects the dashboard. Broker master/investor passwords are never requested or transmitted; the connector has no order execution functions.',
+    a: 'The optional Portfolio & Accounts workspace uses a read-only publisher running inside your MT5 terminal. It sends account snapshots, open-position exposure, deal history and broker-server-day governance telemetry through a private ingestion token. It does not send quotes or candles. A separate read token protects the dashboard. Broker master/investor passwords are never requested or transmitted; the connector has no order execution functions.',
   },
   {
     q: 'Does MacroLync execute trades or provide financial advice?',

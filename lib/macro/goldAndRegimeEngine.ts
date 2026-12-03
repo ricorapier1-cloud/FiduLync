@@ -13,19 +13,6 @@ type Observation = {
 
 type FeedState = 'HEALTHY' | 'STALE' | 'UNAVAILABLE' | 'UNCONFIGURED';
 
-export type GoldQuote = {
-  source: 'SWISSQUOTE' | 'XAUS' | 'UNAVAILABLE';
-  bid: number | null;
-  ask: number | null;
-  mid: number | null;
-  spreadUsd: number | null;
-  quoteTimestampUtc: string | null;
-  retrievedAtUtc: string;
-  latencyMs: number | null;
-  isStale: boolean;
-  state: FeedState;
-};
-
 export type DriverObservation = {
   seriesId: string;
   value: number | null;
@@ -39,7 +26,6 @@ export type DriverObservation = {
 
 export type GoldMacroContext = {
   generatedAtUtc: string;
-  quoteTimestampUtc: string | null;
   cftcReportDate: string | null;
   overallState: 'AVAILABLE' | 'INSUFFICIENT_EVIDENCE' | 'UNAVAILABLE';
   liquidityRegime:
@@ -57,11 +43,11 @@ export type GoldMacroContext = {
   supportingEvidence: string[];
   contradictingEvidence: string[];
   invalidationTriggers: string[];
-  quote: GoldQuote;
   drivers: {
     DFII10: DriverObservation;
     T10YIE: DriverObservation;
     DGS2: DriverObservation;
+    DGS10: DriverObservation;
     DTB3: DriverObservation;
     BAMLH0A0HYM2: DriverObservation;
     VIXCLS: DriverObservation;
@@ -69,9 +55,9 @@ export type GoldMacroContext = {
   };
   cot: {
     market: string;
-    nonCommercialLong: number | null;
-    nonCommercialShort: number | null;
     nonCommercialNet: number | null;
+    percentile: number | null;
+    sampleSize: number;
     reportDate: string | null;
     retrievedAtUtc: string | null;
     latencyMs: number | null;
@@ -82,12 +68,10 @@ export type GoldMacroContext = {
     fredLatencyMs: number | null;
     treasuryLatencyMs: number | null;
     cftcLatencyMs: number | null;
-    quoteLatencyMs: number | null;
   };
   methodology: {
     rollingWindowObservations: 65;
     rollingZScoreFormula: string;
-    quoteStaleAfterMinutes: 60;
     dailyMacroSeriesCadence: 'PUBLISHED_DAILY';
     cftcCadence: 'WEEKLY';
     interpretation: string;
@@ -108,32 +92,16 @@ type TimedResult<T> = {
   retrievedAtUtc: string;
 };
 
-type QuoteCandidate = {
-  bid: number | null;
-  ask: number | null;
-  mid: number;
-  timestampUtc: string;
-};
-
-type CftcPosition = {
-  market: string;
-  long: number;
-  short: number;
-  net: number;
-  reportDate: string;
-};
-
 const FRED_SERIES = [
   'DFII10',
   'T10YIE',
   'DGS2',
+  'DGS10',
   'DTB3',
   'BAMLH0A0HYM2',
   'VIXCLS',
 ] as const;
 
-const QUOTE_MAX_AGE_MS = 60 * 60 * 1000;
-const CFTC_MAX_AGE_MS = 10 * 24 * 60 * 60 * 1000;
 const FRED_WINDOW = 65;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -147,34 +115,6 @@ function finiteNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
-}
-
-function parseTimestamp(value: unknown): string | null {
-  if (typeof value === 'number' || (typeof value === 'string' && /^\d{10,13}$/.test(value))) {
-    const numeric = Number(value);
-    const milliseconds = numeric < 1_000_000_000_000 ? numeric * 1000 : numeric;
-    const date = new Date(milliseconds);
-    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
-  }
-  if (typeof value !== 'string') return null;
-  const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
-}
-
-function ageMs(timestampUtc: string | null): number | null {
-  if (!timestampUtc) return null;
-  const timestamp = Date.parse(timestampUtc);
-  if (!Number.isFinite(timestamp)) return null;
-  return Math.max(0, Date.now() - timestamp);
-}
-
-function stateForObservation(date: string | null, maxAgeMs: number): FeedState {
-  if (!date) return 'UNAVAILABLE';
-  const timestamp = Date.parse(date);
-  if (!Number.isFinite(timestamp)) return 'UNAVAILABLE';
-  const age = Date.now() - timestamp;
-  if (age < -5 * 60_000) return 'UNAVAILABLE';
-  return age <= maxAgeMs ? 'HEALTHY' : 'STALE';
 }
 
 function parseObservationRows(payload: unknown): Observation[] {
@@ -279,149 +219,6 @@ function makeDriver(
   };
 }
 
-function extractSwissquoteQuote(payload: unknown): QuoteCandidate | null {
-  if (!Array.isArray(payload)) return null;
-  for (const item of payload) {
-    if (!isRecord(item) || !Array.isArray(item.spreadProfilePrices)) continue;
-    for (const raw of item.spreadProfilePrices) {
-      if (!isRecord(raw)) continue;
-      const bid = finiteNumber(raw.bid);
-      const ask = finiteNumber(raw.ask);
-      const timestampUtc = parseTimestamp(raw.ts ?? item.ts);
-      if (bid === null || ask === null || bid <= 0 || ask <= 0 || ask < bid || !timestampUtc) continue;
-      return {
-        bid,
-        ask,
-        mid: (bid + ask) / 2,
-        timestampUtc,
-      };
-    }
-  }
-  return null;
-}
-
-async function fetchSwissquoteQuote(): Promise<TimedResult<QuoteCandidate>> {
-  return timedFetch(async () => {
-    const response = await fetch(
-      'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD',
-      { cache: 'no-store', signal: AbortSignal.timeout(8_000) },
-    );
-    if (!response.ok) throw new Error('Swissquote returned HTTP ' + response.status + '.');
-    const quote = extractSwissquoteQuote(await response.json() as unknown);
-    if (!quote) throw new Error('Swissquote returned no valid XAU/USD bid/ask quote.');
-    return quote;
-  });
-}
-
-async function fetchXausQuote(): Promise<TimedResult<QuoteCandidate>> {
-  return timedFetch(async () => {
-    const response = await fetch('https://xaus.com/api/v1/spot?compact=1', {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) throw new Error('XAUS returned HTTP ' + response.status + '.');
-    const payload: unknown = await response.json();
-    if (!isRecord(payload)) throw new Error('XAUS returned an invalid spot payload.');
-    const mid = finiteNumber(payload.spot_usd_oz);
-    const timestampUtc = parseTimestamp(payload.price_as_of) ?? parseTimestamp(payload.updated_at);
-    if (mid === null || mid <= 0 || !timestampUtc) throw new Error('XAUS returned no valid USD gold spot observation.');
-    return { bid: null, ask: null, mid, timestampUtc };
-  });
-}
-
-async function fetchGoldQuote(): Promise<GoldQuote> {
-  let primary: TimedResult<QuoteCandidate> | null = null;
-  let primaryFailureLatencyMs = 0;
-  try {
-    primary = await getCachedData('xau:spot:swissquote:v1', fetchSwissquoteQuote, 10);
-    const stale = (ageMs(primary.value.timestampUtc) ?? Number.POSITIVE_INFINITY) > QUOTE_MAX_AGE_MS;
-    if (!stale) {
-      return {
-        source: 'SWISSQUOTE',
-        bid: primary.value.bid,
-        ask: primary.value.ask,
-        mid: primary.value.mid,
-        spreadUsd: primary.value.ask !== null && primary.value.bid !== null
-          ? primary.value.ask - primary.value.bid
-          : null,
-        quoteTimestampUtc: primary.value.timestampUtc,
-        retrievedAtUtc: primary.retrievedAtUtc,
-        latencyMs: primary.latencyMs,
-        isStale: false,
-        state: 'HEALTHY',
-      };
-    }
-  } catch (error) {
-    primaryFailureLatencyMs = failedLatency(error) ?? 0;
-    primary = null;
-  }
-
-  try {
-    const fallback = await getCachedData('xau:spot:xaus:v1', fetchXausQuote, 30);
-    const stale = (ageMs(fallback.value.timestampUtc) ?? Number.POSITIVE_INFINITY) > QUOTE_MAX_AGE_MS;
-    return {
-      source: 'XAUS',
-      bid: fallback.value.bid,
-      ask: fallback.value.ask,
-      mid: fallback.value.mid,
-      spreadUsd: null,
-      quoteTimestampUtc: fallback.value.timestampUtc,
-      retrievedAtUtc: fallback.retrievedAtUtc,
-      latencyMs: fallback.latencyMs + (primary?.latencyMs ?? primaryFailureLatencyMs),
-      isStale: stale,
-      state: stale ? 'STALE' : 'HEALTHY',
-    };
-  } catch (error) {
-    const fallbackFailureLatencyMs = failedLatency(error) ?? 0;
-    return {
-      source: 'UNAVAILABLE',
-      bid: null,
-      ask: null,
-      mid: null,
-      spreadUsd: null,
-      quoteTimestampUtc: null,
-      retrievedAtUtc: new Date().toISOString(),
-      latencyMs: (primary?.latencyMs ?? primaryFailureLatencyMs) + fallbackFailureLatencyMs,
-      isStale: true,
-      state: 'UNAVAILABLE',
-    };
-  }
-}
-
-async function fetchCftcGoldPosition(): Promise<TimedResult<CftcPosition>> {
-  return timedFetch(async () => {
-    const url = new URL('https://publicreporting.cftc.gov/resource/6dca-aqww.json');
-    url.searchParams.set('$select', 'report_date_as_yyyy_mm_dd,cftc_contract_market_code,noncomm_positions_long_all,noncomm_positions_short_all');
-    url.searchParams.set('$where', "cftc_contract_market_code='088691'");
-    url.searchParams.set('$order', 'report_date_as_yyyy_mm_dd DESC');
-    url.searchParams.set('$limit', '1');
-
-    const response = await fetch(url, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15_000),
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) throw new Error('CFTC returned HTTP ' + response.status + '.');
-    const payload: unknown = await response.json();
-    if (!Array.isArray(payload)) throw new Error('CFTC returned an invalid positioning payload.');
-    const raw = payload.find((item): item is Record<string, unknown> => isRecord(item));
-    if (!raw) throw new Error('CFTC returned no COMEX Gold row.');
-    const reportDate = parseTimestamp(raw.report_date_as_yyyy_mm_dd);
-    const long = finiteNumber(raw.noncomm_positions_long_all);
-    const short = finiteNumber(raw.noncomm_positions_short_all);
-    if (!reportDate || long === null || short === null || long < 0 || short < 0) {
-      throw new Error('CFTC COMEX Gold row failed validation.');
-    }
-    return {
-      market: 'COMEX GOLD (088691)',
-      long,
-      short,
-      net: long - short,
-      reportDate: reportDate.slice(0, 10),
-    };
-  });
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -431,31 +228,20 @@ function latestChange(observations: Observation[], lookback: number): number | n
   return observations[0].value - observations[lookback].value;
 }
 
-function unavailableCot(): GoldMacroContext['cot'] {
+function getGoldCot(snapshot: MacroSnapshot): GoldMacroContext['cot'] {
+  const position = snapshot.cot.find((item) => item.market === 'GOLD');
+  const fresh = snapshot.cotSource === 'provider'
+    && position?.sampleSize !== undefined && position.sampleSize >= 52
+    && position.percentile !== null && isObservationFresh(position.reportDate ?? '', 'WEEKLY');
   return {
     market: 'COMEX GOLD (088691)',
-    nonCommercialLong: null,
-    nonCommercialShort: null,
-    nonCommercialNet: null,
-    reportDate: null,
-    retrievedAtUtc: null,
-    latencyMs: null,
-    state: 'UNAVAILABLE',
-  };
-}
-
-function unavailableQuote(): GoldQuote {
-  return {
-    source: 'UNAVAILABLE',
-    bid: null,
-    ask: null,
-    mid: null,
-    spreadUsd: null,
-    quoteTimestampUtc: null,
-    retrievedAtUtc: new Date().toISOString(),
-    latencyMs: null,
-    isStale: true,
-    state: 'UNAVAILABLE',
+    nonCommercialNet: fresh ? position.netContracts : null,
+    percentile: fresh ? position.percentile : null,
+    sampleSize: position?.sampleSize ?? 0,
+    reportDate: fresh ? position.reportDate ?? null : null,
+    retrievedAtUtc: fresh ? snapshot.asOf : null,
+    latencyMs: snapshot.providerLatencyMs?.CFTC ?? null,
+    state: fresh ? 'HEALTHY' : position ? 'STALE' : 'UNAVAILABLE',
   };
 }
 
@@ -476,20 +262,14 @@ function classifyRegime(
   return 'NEUTRAL_BALANCED';
 }
 
-export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<GoldMacroContext> {
+export async function buildGoldMacroContext(snapshot: MacroSnapshot): Promise<GoldMacroContext> {
   const totalStarted = performance.now();
   const fredApiKey = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false' ? process.env.FRED_API_KEY?.trim() ?? '' : '';
 
-  const quotePromise = fetchGoldQuote();
   const treasuryStarted = performance.now();
   const treasuryPromise = getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60).catch(() => null);
   const cboeVixStarted = performance.now();
   const cboeVixPromise = getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60).catch(() => null);
-  let cftcFailureLatencyMs = 0;
-  const cotPromise = getCachedData('xau:cot:cftc-088691:v1', fetchCftcGoldPosition, 6 * 60 * 60).catch((error: unknown) => {
-    cftcFailureLatencyMs = failedLatency(error) ?? 0;
-    return null;
-  });
   const fredPromises = fredApiKey
     ? FRED_SERIES.map(async (seriesId) => {
       try {
@@ -500,8 +280,8 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
     })
     : FRED_SERIES.map(async (seriesId) => [seriesId, null, null] as const);
 
-  const [quoteResult, cotResult, fredResults, cboeVixResult, treasuryResult] = await Promise.all([
-    quotePromise.catch(() => unavailableQuote()), cotPromise, Promise.all(fredPromises), cboeVixPromise, treasuryPromise,
+  const [fredResults, cboeVixResult, treasuryResult] = await Promise.all([
+    Promise.all(fredPromises), cboeVixPromise, treasuryPromise,
   ]);
   const treasuryLatencyMs = Math.max(0, Math.round(performance.now() - treasuryStarted));
 
@@ -509,7 +289,7 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
   for (const [seriesId, result] of fredResults) fredBySeries.set(seriesId, result);
   // Prefer the validated snapshot observation so gold research and the
   // cross-asset board use the same current CBOE vintage.
-  const snapshotVix = snapshot?.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix : null;
+  const snapshotVix = snapshot.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix : null;
   if (snapshotVix) {
     fredBySeries.set('VIXCLS', {
       value: [
@@ -526,7 +306,7 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
       retrievedAtUtc: cboeVixResult.retrievedAtUtc,
     });
   }
-  const snapshotTreasury = snapshot?.usTreasury;
+  const snapshotTreasury = snapshot.usTreasury;
   const treasuryHistory = snapshotTreasury?.history?.length
     ? snapshotTreasury.history
     : treasuryResult?.history?.length
@@ -546,6 +326,7 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
     DFII10: newestFirst(treasuryHistory.map((item) => ({ date: item.date, value: item.real10YPct }))),
     T10YIE: newestFirst(treasuryHistory.map((item) => ({ date: item.date, value: item.breakevenTenYearPct }))),
     DGS2: newestFirst(treasuryHistory.map((item) => ({ date: item.date, value: item.nominal2YPct }))),
+    DGS10: newestFirst(treasuryHistory.map((item) => ({ date: item.date, value: item.nominal10YPct }))),
     DTB3: newestFirst(treasuryHistory.map((item) => ({ date: item.date, value: item.nominal3MPct }))),
   };
   if (treasuryHistory.length > 0) for (const [seriesId, observations] of Object.entries(treasurySeries)) {
@@ -561,6 +342,7 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
     DFII10: makeDriver('DFII10', fredBySeries.get('DFII10') ?? null),
     T10YIE: makeDriver('T10YIE', fredBySeries.get('T10YIE') ?? null),
     DGS2: makeDriver('DGS2', fredBySeries.get('DGS2') ?? null),
+    DGS10: makeDriver('DGS10', fredBySeries.get('DGS10') ?? null),
     DTB3: makeDriver('DTB3', fredBySeries.get('DTB3') ?? null),
     BAMLH0A0HYM2: makeDriver('BAMLH0A0HYM2', fredBySeries.get('BAMLH0A0HYM2') ?? null),
     VIXCLS: makeDriver('VIXCLS', fredBySeries.get('VIXCLS') ?? null),
@@ -577,32 +359,17 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
     for (const seriesId of ['DFII10', 'T10YIE', 'DGS2', 'DTB3'] as const) drivers[seriesId].latencyMs = null;
   }
 
-  const cot = cotResult
-    ? {
-      market: cotResult.value.market,
-      nonCommercialLong: cotResult.value.long,
-      nonCommercialShort: cotResult.value.short,
-      nonCommercialNet: cotResult.value.net,
-      reportDate: cotResult.value.reportDate,
-      retrievedAtUtc: cotResult.retrievedAtUtc,
-      latencyMs: cotResult.latencyMs,
-      state: stateForObservation(cotResult.value.reportDate, CFTC_MAX_AGE_MS),
-    } satisfies GoldMacroContext['cot']
-    : unavailableCot();
-
+  const cot = getGoldCot(snapshot);
   const cotReportDate = cot.reportDate;
-  const quoteTimestampUtc = quoteResult.quoteTimestampUtc;
   const fredLatencyValues = fredResults.flatMap(([, result, failureLatency]) => result ? [result.latencyMs] : failureLatency === null ? [] : [failureLatency]);
   const fredLatencyMs = fredLatencyValues.length
     ? Math.max(...fredLatencyValues)
     : null;
-  const cftcLatencyMs = cotResult?.latencyMs ?? (cftcFailureLatencyMs > 0 ? cftcFailureLatencyMs : null);
-  const quoteLatencyMs = quoteResult.latencyMs;
+  const cftcLatencyMs = cot.latencyMs;
   const totalLatencyMs = Math.max(0, Math.round(performance.now() - totalStarted));
 
-  const requiredDailySeries = ['DFII10', 'T10YIE', 'DGS2', 'DTB3', 'VIXCLS'] as const;
-  const requiredFeedsHealthy = Boolean(quoteResult.mid !== null && quoteResult.state === 'HEALTHY'
-    && cot.state === 'HEALTHY'
+  const requiredDailySeries = ['DFII10', 'T10YIE', 'DGS2', 'DGS10', 'DTB3', 'VIXCLS'] as const;
+  const requiredFeedsHealthy = Boolean(cot.state === 'HEALTHY'
     && requiredDailySeries.every((seriesId) => drivers[seriesId].state === 'HEALTHY' && drivers[seriesId].value !== null)
     && drivers.twoYearMinusThreeMonthPct !== null);
 
@@ -631,13 +398,13 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
     && breakevenLevel !== null
     && forwardSpread !== null
     && cotNet !== null) {
-    const cotDirection = clamp(cotNet / Math.max(Math.abs(cot.nonCommercialLong ?? 0) + Math.abs(cot.nonCommercialShort ?? 0), 1), -1, 1);
+    const cotDirection = cot.percentile === null ? 0 : clamp((cot.percentile - 50) / 40, -1, 1);
     const components: Array<{ name: string; score: number; weight: number; evidence: string }> = [
       { name: '10Y real-yield pressure', weight: 35, score: -35 * clamp(realYieldSignal / 0.5, -1, 1), evidence: 'US Treasury 10Y TIPS real yield ' + realYield.toFixed(2) + '% (bearish-gold threshold 2.25%)' },
       { name: 'breakeven inflation', weight: 15, score: 15 * clamp((breakevenChange ?? (breakevenLevel - 2.0)) / 0.5, -1, 1), evidence: breakevenChange === null ? 'US Treasury 10Y breakeven level ' + breakevenLevel.toFixed(2) + '% (20-observation momentum unavailable)' : 'US Treasury 10Y breakeven 20-observation change ' + breakevenChange.toFixed(3) + ' percentage points' },
       { name: '2Y minus 3M curve', weight: 10, score: 10 * clamp(forwardSpread / 1.5, -1, 1), evidence: 'US Treasury 2Y minus 3M curve ' + forwardSpread.toFixed(3) + ' percentage points' },
       { name: 'volatility stress', weight: 10, score: 10 * clamp((vix - 20) / 20, -1, 1), evidence: 'CBOE VIX latest published value ' + vix.toFixed(2) },
-      { name: 'CFTC non-commercial positioning', weight: 10, score: 10 * cotDirection, evidence: 'CFTC COMEX Gold non-commercial net ' + cotNet.toLocaleString('en-US') + ' contracts' },
+      { name: 'CFTC non-commercial positioning', weight: 10, score: 10 * cotDirection, evidence: 'CFTC COMEX Gold non-commercial positioning at the ' + cot.percentile + 'th percentile (52-week sample)' },
     ];
     if (creditOasZ !== null && drivers.BAMLH0A0HYM2.state === 'HEALTHY') components.push({
       name: 'high-yield credit stress', weight: 20,
@@ -671,8 +438,7 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
     if (invalidationTriggers.length === 0) invalidationTriggers.push('Reassess the score when any required official observation is revised or a new release is published.');
   }
 
-  const anyEvidence = quoteResult.mid !== null
-    || FRED_SERIES.some((seriesId) => drivers[seriesId].value !== null)
+  const anyEvidence = FRED_SERIES.some((seriesId) => drivers[seriesId].value !== null)
     || cot.reportDate !== null;
   const overallState = requiredFeedsHealthy && goldBiasScore !== null
     ? 'AVAILABLE'
@@ -680,7 +446,6 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
 
   return {
     generatedAtUtc: new Date().toISOString(),
-    quoteTimestampUtc,
     cftcReportDate: cotReportDate,
     overallState,
     liquidityRegime,
@@ -690,7 +455,6 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
     supportingEvidence,
     contradictingEvidence,
     invalidationTriggers,
-    quote: quoteResult,
     drivers,
     cot,
     telemetry: {
@@ -698,15 +462,13 @@ export async function buildGoldMacroContext(snapshot?: MacroSnapshot): Promise<G
       fredLatencyMs,
       treasuryLatencyMs: treasuryObservedLatencyMs,
       cftcLatencyMs,
-      quoteLatencyMs,
     },
     methodology: {
       rollingWindowObservations: FRED_WINDOW,
       rollingZScoreFormula: 'Z = (latest observation - arithmetic mean of latest 65 valid observations) / population standard deviation of those 65 observations.',
-      quoteStaleAfterMinutes: 60,
       dailyMacroSeriesCadence: 'PUBLISHED_DAILY',
       cftcCadence: 'WEEKLY',
-      interpretation: 'Deterministic research heuristic, not a calibrated probability or trading instruction. The core score requires a fresh spot quote, Treasury-derived real yield, breakeven, 2Y/3M curve, CBOE VIX and current CFTC report. The 10Y real-yield level above 2.25% applies a bearish-gold directional override. A 65-observation z-score and 20-observation breakeven change are supplementary diagnostics, not hard data gates. High-yield OAS is an optional 20% input when approved FRED access is enabled. DGS2 minus DTB3 is a 2-year versus 3-month yield-curve spread, not a directly observed forward rate.',
+      interpretation: 'Deterministic fundamental research heuristic, not a calibrated probability or trading instruction. The core score requires fresh Treasury nominal and real yields, breakeven inflation, CBOE VIX and a current CFTC 52-week positioning percentile. The 10Y real-yield level above 2.25% applies a bearish-gold directional override. A 65-observation z-score and 20-observation breakeven change are supplementary diagnostics, not hard data gates. High-yield OAS is an optional 20% input when approved FRED access is enabled. No broker quote, candle, or spread input enters the score.',
       scoreWeights: {
         DFII10RealYieldZ: 35,
         HighYieldOasZ: 20,

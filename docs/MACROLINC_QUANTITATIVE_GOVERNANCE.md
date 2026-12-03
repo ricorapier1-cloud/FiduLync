@@ -2,9 +2,9 @@
 
 ## Governance boundaries
 
-MacroLync publishes read-only macro context and risk governance. It never places, modifies, or closes broker orders. The MT5 EA remains responsible for broker quotes, technical entries/exits, order handling, account-side risk limits, and an independent native economic-calendar check.
+MacroLync publishes read-only macro context and risk governance. It never places, modifies, or closes broker orders. The MT5 EA remains responsible for broker quotes, technical entries/exits, order handling, account-side risk limits, and an independent native economic-calendar check. Quotes and technical calculations remain in the EA and are not ingested by the web research terminal.
 
-The macro-context contract is version 1.1.0. Its trade-permission field is a composite gate, not a trade signal. It requires strategy validation, point-in-time provenance, account governance, market-risk clearance, a verified forward calendar, macro conviction of at least 65/100, aligned regime, and the configured UTC liquidity window.
+The macro-context contract is version 1.1.0. Its permission field is a composite governance state, not a trade signal. It requires strategy validation, point-in-time provenance, account governance, market-risk clearance, a verified forward calendar, macro conviction of at least 65/100, aligned regime, and the configured UTC liquidity window.
 
 ## Economic calendar
 
@@ -42,7 +42,6 @@ Production currently has Upstash Redis and a Finnhub API key. The Finnhub plan-a
 | Monthly BLS CPI / labour and PCE | 45 days |
 | Weekly CFTC COT | 10 days |
 | Daily yields and VIX | 2 business days |
-| Intraday quotes | Adapter-specific seconds/minutes |
 | Event-driven policy-rate observations | 180 days unless a newer official decision is published |
 
 Policy rates are event-driven state observations, not daily market prices. Their effective date alone must not make a rate appear stale every day; freshness is separately constrained by the official observation provenance. Quarterly BEA periods such as 2026Q3 are parsed as period labels, not passed to Date.parse.

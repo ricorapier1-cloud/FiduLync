@@ -41,16 +41,18 @@ test('country profile engine does not publish hardcoded macro baselines', () => 
   assert.match(profiles, /return \[\]/);
   assert.doesNotMatch(profiles, /gdpGrowthYoY: 2\.7|unemploymentRate: 4\.1/);
 });
-test('G8 relative value uses only fresh provider-sourced sovereign yields, policy paths and CFTC positioning', () => {
+test('G8 relative value requires fresh policy and inflation evidence and uses available yields and CFTC positioning', () => {
   const conviction = read('../lib/macro/macroConviction.ts');
   assert.match(conviction, /twoYearYieldSource === 'provider'/);
   assert.match(conviction, /tenYearYieldSource === 'provider'/);
   assert.match(conviction, /policyRateSource === 'provider'/);
-  assert.match(conviction, /forwardPolicyRateSource === 'provider'/);
+  assert.match(conviction, /inflationSource === 'provider'/);
+  assert.doesNotMatch(conviction, /forwardPolicyRateSource/);
   assert.match(conviction, /snapshot\.cotSource !== 'provider'/);
   assert.match(conviction, /sampleSize < 52/);
   assert.match(conviction, /XAU: 'GOLD'/);
-  assert.match(conviction, /if \(COT_MARKET\[currency\] && cot === null\)/);
+  assert.match(conviction, /baseCotRequired = Boolean\(COT_MARKET\[base\]\)/);
+  assert.match(conviction, /PAIR_COT_PERCENTILE_CROWDING_INPUT_UNAVAILABLE/);
   assert.match(conviction, /const baseCotRequired = Boolean\(COT_MARKET\[base\]\)/);
   assert.match(conviction, /INSUFFICIENT_EVIDENCE/);
 });
@@ -128,7 +130,7 @@ test('G10 Nordic policy rates use official no-key central-bank sources', () => {
 test('complete G10 status uses release-cadence-aware provider observations', () => {
   const macroData = read('../lib/macroData.ts');
   assert.match(macroData, /isFreshByCadence\(currency\.policyRateObservationDate, 'POLICY'\)/);
-  assert.match(macroData, /isFreshByCadence\(currency\.inflationObservationDate, 'MONTHLY'\)/);
+  assert.match(macroData, /isFreshInflationObservation\(currency\.inflationObservationDate, currency\.inflationProvider\)/);
 });
 test('BIS monthly CPI adapter maps Sweden and Norway when official observations exist', () => {
   const macroData = read('../lib/macroData.ts');
@@ -166,10 +168,10 @@ test('EIA crude feed is reported independently and cannot promote macro snapshot
 test('CFTC COT retrieval is cached between weekly publications and tolerates slower official responses', () => {
   const macroData = read('../lib/macroData.ts');
   const cftc = macroData.slice(macroData.indexOf('async function getCftcCot'), macroData.indexOf('async function getLiveProviderSnapshot'));
-  assert.match(cftc, /getCachedData\('macro:cftc-cot-v2'/);
+  assert.match(cftc, /getCachedData\('macro:cftc-cot-v3'/);
   assert.match(cftc, /AbortSignal\.timeout\(20_000\)/);
   assert.match(cftc, /6 \* 60 \* 60/);
-  assert.match(cftc, /reportDate: latest\.date/);
+  assert.match(cftc, /reportDate: latest\.date\.slice\(0, 10\)/);
 });
 test('macro fallback is empty and never synthesizes zero policy or inflation observations', () => {
   const macroData = read('../lib/macroData.ts');
@@ -190,28 +192,12 @@ test('pair dossier does not fabricate fallback policy or inflation rates when mi
   const dossier = read('../lib/macro/dossierEngine.ts');
   assert.doesNotMatch(dossier, /\?\? 3\.5|\?\? 4\.75|\?\? 2\.5|\?\? 2\.8/);
 });
-test('market quote feeds include G8 currency pairs for Finnhub and Frankfurter', () => {
-  const marketFeeds = read('../lib/marketFeeds.ts');
-  for (const symbol of ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'XAUUSD']) {
-    assert.match(marketFeeds, new RegExp(symbol));
-  }
-});
-test('Frankfurter daily ECB reference rates are never promoted to timestamped intraday market quotes', () => {
+test('Frankfurter daily ECB reference rates remain separate from any market quote feed', () => {
   const macroData = read('../lib/macroData.ts');
-  const feeds = read('../lib/marketFeeds.ts');
   const types = read('../types/macro.ts');
   assert.match(macroData, /async function getFrankfurterRates/);
   assert.match(macroData, /snapshot\.ecbRates = frankfurterResult\.value/);
   assert.match(types, /ecbRates\?: Record<string, number>/);
-  assert.doesNotMatch(feeds, /Frankfurter|payload\.date/);
-});
-test('provider quotes reject stale, future, crossed and malformed MT5 observations before macro use', () => {
-  const feeds = read('../lib/marketFeeds.ts');
-  const macroContext = read('../app/api/v1/macro-context/route.ts');
-  assert.match(feeds, /quoteAgeMs < -30_000 \|\| quoteAgeMs > MAX_QUOTE_AGE_MS/);
-  assert.match(feeds, /now - quoteTimeMs < -30_000 \|\| now - quoteTimeMs > MAX_QUOTE_AGE_MS/);
-  assert.match(feeds, /ask < bid/);
-  assert.doesNotMatch(macroContext, /getMarketQuotes|live_quotes/);
 });
 test('FRED and Finnhub API keys are used only behind explicit provider approval', () => {
   const macroData = read('../lib/macroData.ts');
@@ -236,7 +222,6 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   const macroData = read('../lib/macroData.ts');
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
-  const signals = read('../app/api/v1/intraday-signals/route.ts');
   assert.match(macroData, /getFairEconomyCatalysts\(\)/);
   assert.match(macroData, /if \(!response\.ok\) \{/);
   assert.match(macroData, /FairEconomy .* returned HTTP/);
@@ -256,12 +241,6 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   assert.match(macroContext, /calendar_verified: calendarVerified/);
   assert.match(macroContext, /evaluatePairEventRisk\(snapshot, symbol/);
   assert.match(macroContext, /const newsLockoutActive = pairEventRisk\.lockoutActive \|\| dossier\.eventRiskLockout/);
-  assert.match(signals, /evaluatePairEventRisk\(snapshot, symbol/);
-});
-test('Swissquote quote caching is per instrument so satellite selection cannot refetch every core pair', () => {
-  const route = read('../app/api/v1/live-quotes/route.ts');
-  assert.match(route, /macro:swissquote-bbo-v1:' \+ instrument\.symbol/);
-  assert.doesNotMatch(route, /macro:swissquote-bbo-v1' \+ ':' \+ \(satelliteInstrument/);
 });
 test('Supabase REST helper uses the canonical server credential and remains strictly read-only', () => {
   const adapter = read('../lib/supabaseAdmin.ts');
@@ -273,11 +252,6 @@ test('Supabase REST helper uses the canonical server credential and remains stri
   assert.match(adapter, /export async function supabaseRead/);
   assert.doesNotMatch(adapter, /persistLicense|recordTransaction|upsertHeartbeat|supabaseInsert|method: 'POST'|method: 'PATCH'|method: 'DELETE'/);
 });
-test('live quote API rounds each instrument to its display precision before JSON serialization', () => {
-  const route = read('../app/api/v1/live-quotes/route.ts');
-  assert.match(route, /quote\.symbol === 'XAUUSD' \? 2 : quote\.symbol === 'USDJPY' \? 3 : 5/);
-  assert.match(route, /Number\(value\.toFixed\(digits\)\)/);
-});
 test('gold research cards wrap long values and desk execution workflow is placed once before research detail', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
   assert.equal((dashboard.match(/07 \/ XAUUSD DEDICATED RESEARCH/g) ?? []).length, 1);
@@ -287,7 +261,7 @@ test('gold research cards wrap long values and desk execution workflow is placed
   assert.match(dashboard, /text-sm sm:text-lg/);
   assert.match(dashboard, /3M CMT · TREASURY PROXY/);
 });
-test('XAUUSD macro context engine requires verified spot, official macro series, and weekly CFTC evidence', () => {
+test('XAUUSD macro context engine requires official macro series and weekly CFTC evidence, not broker spot', () => {
   const engine = read('../lib/macro/goldAndRegimeEngine.ts');
   const route = read('../app/api/v1/xauusd-context/route.ts');
   assert.match(engine, /DFII10/);
@@ -296,11 +270,13 @@ test('XAUUSD macro context engine requires verified spot, official macro series,
   assert.match(engine, /DTB3/);
   assert.match(engine, /BAMLH0A0HYM2/);
   assert.match(engine, /VIXCLS/);
-  assert.match(engine, /cftc_contract_market_code/);
+  assert.match(engine, /getGoldCot\(snapshot\)/);
+  assert.match(engine, /market === 'GOLD'/);
   assert.match(engine, /088691/);
   assert.match(engine, /rollingZScore/);
   assert.match(engine, /FRED_WINDOW = 65/);
-  assert.match(engine, /QUOTE_MAX_AGE_MS = 60 \* 60 \* 1000/);
+  assert.match(engine, /requiredDailySeries = \['DFII10', 'T10YIE', 'DGS2', 'DGS10', 'DTB3', 'VIXCLS'\]/);
+  assert.doesNotMatch(engine, /QUOTE_MAX_AGE_MS|Swissquote|XAUS/);
   assert.match(engine, /INSUFFICIENT_EVIDENCE/);
   assert.match(engine, /latencyMs/);
   assert.match(engine, /goldBiasScore: number \| null/);
@@ -309,11 +285,10 @@ test('XAUUSD macro context engine requires verified spot, official macro series,
   assert.match(route, /status: 401/);
   assert.match(route, /timingSafeEqual/);
 });
-test('XAUUSD fallback spot never fabricates bid, ask, or spread from a mid-only feed', () => {
+test('XAUUSD fundamental context does not include broker spot or spread fields', () => {
   const engine = read('../lib/macro/goldAndRegimeEngine.ts');
-  assert.match(engine, /source: 'XAUS'/);
-  assert.match(engine, /bid: null, ask: null, mid/);
-  assert.match(engine, /spreadUsd: null/);
+  assert.match(engine, /getGoldCot\(snapshot\)/);
+  assert.doesNotMatch(engine, /source: 'XAUS'|spreadUsd|Swissquote/);
 });
 test('authenticated macro bridge accepts the configured MACRO_API_TOKEN through constant-time comparison', () => {
   const route = read('../app/api/v1/macro-context/route.ts');
@@ -322,30 +297,20 @@ test('authenticated macro bridge accepts the configured MACRO_API_TOKEN through 
   assert.match(route, /candidate, secret/);
   assert.match(route, /consumePersistentRateLimit/);
 });
-test('intraday signal engine blocks stale quotes, weak macro bias and missing shield evidence while leaving lot sizing to the EA', () => {
+test('web research terminal does not render server-side intraday technical signals', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
-  const engine = read('../lib/quant/intradaySignalEngine.ts');
-  const route = read('../app/api/v1/intraday-signals/route.ts');
-  assert.match(desk, /intradaySignals\.map/);
-  assert.match(route, /buildIntradaySignal/);
-  assert.match(route, /evaluateMarketRiskShield/);
-  assert.match(engine, /input\.macroScore !== null && input\.macroScore >= \(isGold \? 20 : 25\)/);
-  assert.match(engine, /LIVE_BBO_UNAVAILABLE_OR_STALE/);
-  assert.match(engine, /INTRADAY_CANDLES_STALE/);
-  assert.match(engine, /VIX_UNAVAILABLE/);
-  assert.match(engine, /CALENDAR_UNVERIFIED/);
-  assert.match(engine, /SHIELD_BLOCKED/);
-  assert.doesNotMatch(desk, /lots >= 0\.01|setSl\(|setTp\(/);
+  assert.match(desk, /MT5 BRIDGE · MONITORING ONLY/);
+  assert.doesNotMatch(desk, /intradaySignals|INTRADAY RESEARCH|zScore|hurstExponent|Kaufman|ADR|Entry|Stop|Take Profit/);
 });
-test('dashboard exposes anchored research workspaces and keeps BBO presentation in the desk terminal', () => {
+test('dashboard exposes macro research workspaces and keeps account monitoring quote-free', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
   const desk = read('../app/components/DeskTerminal.tsx');
   for (const anchor of ['desk-terminal', 'matrix', 'bias', 'regimes', 'gold-research', 'positioning', 'catalysts', 'health']) {
     assert.match(dashboard, new RegExp('href="#' + anchor + '"'));
   }
   assert.match(desk, /id="desk-terminal"/);
-  assert.match(desk, /PUBLIC REFERENCE BBO/);
-  assert.match(desk, /BROKER-VERIFIED MT5 QUOTES/);
+  assert.match(desk, /MT5 BRIDGE · MONITORING ONLY/);
+  assert.doesNotMatch(desk, /PUBLIC REFERENCE BBO|BROKER-VERIFIED MT5 QUOTES|live-quotes|intraday-candles/);
   assert.doesNotMatch(dashboard, /api\/macro\/quotes|macro-quote-strip|LIVE · FINNHUB/);
 });
 test('MT5 macro bridge rejects unsupported instruments and withholds stale provider prices', () => {
@@ -354,15 +319,13 @@ test('MT5 macro bridge rejects unsupported instruments and withholds stale provi
   assert.doesNotMatch(route, /getMarketQuotes|live_quotes/);
   assert.match(route, /decisionScope: 'MACRO_GATE_ONLY'/);
 });
-test('XAUUSD dashboard, intraday signals and MT5 context use the dedicated gold macro engine', () => {
+test('XAUUSD dashboard and MT5 context use the dedicated gold macro engine', () => {
   const page = read('../app/page.tsx');
   const dashboard = read('../app/components/MacroDashboard.tsx');
-  const signals = read('../app/api/v1/intraday-signals/route.ts');
   const route = read('../app/api/v1/macro-context/route.ts');
   const goldRoute = read('../app/api/v1/xauusd-context/route.ts');
   assert.match(page, /buildGoldMacroContext\(initialSnapshot\)/);
   assert.match(dashboard, /Gold Macro &amp; Liquidity Intelligence/);
-  assert.match(signals, /isGold \? gold\.goldBiasScore/);
   assert.match(route, /const goldContext = symbol === 'XAUUSD' \? await buildGoldMacroContext\(snapshot\) : null/);
   assert.match(route, /goldAvailable/);
   assert.match(route, /goldContext\?\.invalidationTriggers/);
@@ -371,26 +334,11 @@ test('XAUUSD dashboard, intraday signals and MT5 context use the dedicated gold 
 });
 test('keyed providers remain approval-gated while the public economic calendar works without a key', () => {
   const macroData = read('../lib/macroData.ts');
-  const marketFeeds = read('../lib/marketFeeds.ts');
   const goldEngine = read('../lib/macro/goldAndRegimeEngine.ts');
   assert.match(macroData, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
   assert.match(macroData, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true'/);
   assert.match(macroData, /getFairEconomyCatalysts\(\)/);
-  assert.match(marketFeeds, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true' && process\.env\.FINNHUB_API_KEY/);
   assert.match(goldEngine, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
-});
-test('Swissquote BBO future timestamps are bounded by the same 30-second clock-skew tolerance as intraday signals', () => {
-  const quotes = read('../app/api/v1/live-quotes/route.ts');
-  const engine = read('../lib/quant/intradaySignalEngine.ts');
-  assert.match(quotes, /quoteTimestamp <= Date\.now\(\) \+ 30_000/);
-  assert.match(engine, /quoteAge < -30_000/);
-});
-test('Swissquote BBO timestamp parsing accepts parent-level item timestamps and numeric Unix timestamps', () => {
-  const quotes = read('../app/api/v1/live-quotes/route.ts');
-  assert.ok(quotes.includes('raw.ts ?? item.ts'));
-  assert.ok(quotes.includes('/^\\d{10,13}$/'));
-  assert.match(quotes, /getCachedData\('macro:swissquote-bbo-v1:' \+ instrument\.symbol/);
-  assert.ok(quotes.includes("ageMs > 60_000 ? 'STALE'"));
 });
 test('GDP quarter parsing uses a real digit matcher', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
@@ -419,12 +367,13 @@ test('cached FRED observations are excluded when storage permission is not appro
   assert.match(read('../types/macro.ts'), /twoYearYieldProvider\?: string/);
   assert.match(engine, /xau:fred:\$\{seriesId\}:v1/);
 });
-test('gold quote parser uses parent-level Swissquote timestamps and Treasury daily history when FRED storage is disabled', () => {
+test('gold macro engine uses official Treasury yields and snapshot COT when FRED storage is disabled', () => {
   const gold = read('../lib/macro/goldAndRegimeEngine.ts');
   const treasury = read('../lib/treasuryData.ts');
-  assert.ok(gold.includes('raw.ts ?? item.ts'));
+  assert.ok(gold.includes('getGoldCot(snapshot)'));
+  assert.ok(!gold.includes('Swissquote'));
   assert.ok(gold.includes('macro:us-treasury-yields-history-v2'));
-  assert.ok(gold.includes("requiredDailySeries = ['DFII10', 'T10YIE', 'DGS2', 'DTB3', 'VIXCLS']"));
+  assert.ok(gold.includes("requiredDailySeries = ['DFII10', 'T10YIE', 'DGS2', 'DGS10', 'DTB3', 'VIXCLS']"));
   assert.ok(gold.includes('evidenceCoveragePct'));
   assert.ok(gold.includes('snapshotTreasury?.history'));
   assert.ok(gold.includes('treasuryObservedLatencyMs'));
@@ -448,15 +397,16 @@ test('pair scenario probabilities remain uncalibrated until point-in-time backte
   assert.match(types, /probabilityPct: number \| null/);
   assert.match(dashboard, /PROBABILITY NOT CALIBRATED/);
 });
-test('pair ranking only publishes provider-evidenced candidates and never labels scores as win probabilities', () => {
+test('pair ranking publishes macro evidence and reports calendar risk separately from opportunity scores', () => {
   const route = read('../app/api/v1/top-pairs/route.ts');
   const board = read('../app/components/PairOpportunityBoard.tsx');
   assert.match(route, /confidence === 'HIGH' \|\| dossier\.confidence === 'MODERATE'/);
   assert.match(route, /Math\.abs\(dossier\.biasScore\) >= 20/);
-  assert.match(route, /BLOCKED_EVENT_LOCKOUT/);
+  assert.match(route, /eventRiskStatus/);
+  assert.doesNotMatch(route, /BLOCKED_EVENT_LOCKOUT/);
   assert.match(route, /G8_PAIRS/);
   assert.match(route, /buildGoldMacroContext/);
-  assert.match(route, /not a calibrated win probability/);
+  assert.match(route, /not a win probability/);
   assert.match(board, /NO QUALIFIED MACRO OPPORTUNITIES/);
   assert.match(board, /No historical win probability is claimed/);
 });
@@ -556,54 +506,23 @@ test('public FairEconomy calendar health requires recent retrieval and verified 
 });
 test('manual journal and calculator workflows are retired while the macro currency matrix remains', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
+  const dashboard = read('../app/components/MacroDashboard.tsx');
   assert.doesNotMatch(desk, /exportJournal|calculatorInputsValid|LIVE RISK CALCULATOR|desk-position-sizing/);
-  assert.match(desk, /A \/ UNIFIED CURRENCY MATRIX/);
+  assert.match(dashboard, /Global Central Bank Policy Matrix/);
   const diagnostics = read('../app/components/EABridgeDiagnostics.tsx');
   assert.match(diagnostics, /ZONE 4/);
   assert.match(diagnostics, /MacroLyncBridge\.mqh/);
 });
-test('Force Sync refreshes the macro snapshot, gold context, BBO and spot reference inputs', () => {
+test('Force Sync refreshes macro snapshot and gold fundamental context only', () => {
   const snapshotRoute = read('../app/api/macro/snapshot/route.ts');
   const desk = read('../app/components/DeskTerminal.tsx');
   assert.match(snapshotRoute, /new URL\(request\.url\)\.searchParams\.get\('force'\) === 'true'/);
   assert.match(snapshotRoute, /getMacroSnapshot\(forceRefresh\)/);
   assert.match(desk, /api\/macro\/snapshot\?force=true/);
   assert.match(desk, /api\/macro\/gold-context/);
-  assert.match(desk, /onSnapshotChange\(freshSnapshot\)/);
-  assert.match(desk, /goldResult\.value\.ok/);
-  assert.match(desk, /onGoldContextChange\(freshGold as GoldMacroContext\)/);
-});
-test('intraday signal engine enforces macro threshold, trend quality, live sessions, shield gates and ATR-calibrated levels', () => {
-  const engine = read('../lib/quant/intradaySignalEngine.ts');
-  const route = read('../app/api/v1/intraday-signals/route.ts');
-  assert.match(engine, /isGold \? 20 : 25/);
-  assert.match(engine, /isGold \? -20 : -25/);
-  assert.match(engine, /calculateKaufmanEfficiencyRatio\(closes, 14\)/);
-  assert.match(engine, /estimateHurstExponent/);
-  assert.match(engine, /hurst <= 0\.52/);
-  assert.match(engine, /MEAN_REVERSION_ONLY/);
-  assert.match(engine, /zScoreZone/);
-  assert.match(engine, /adrUsedPct >= 85/);
-  assert.match(engine, /ker < 0\.30/);
-  assert.match(engine, /const stopAtrMultiple = finite\(input\.vix\) && input\.vix >= 25 \? 1\.5 : 1\.35/);
-  assert.match(engine, /riskDistance \* 2/);
-  assert.match(engine, /riskDistance \* 3/);
-  assert.match(engine, /VIX_BLACK_SWAN_LOCKOUT/);
-  assert.match(engine, /input\.marketShield && !input\.marketShield\.marketConditionsClear/);
-  assert.match(engine, /marketRiskCeilingPct/);
-  assert.match(route, /evaluateMarketRiskShield/);
-  assert.match(route, /intradayRangeAtrMultiple/);
-  assert.match(route, /cotPercentiles/);
-  assert.match(engine, /MACRO_SCORE_BELOW_\$\{isGold \? 20 : 25\}_THRESHOLD/);
-  assert.match(engine, /sessionTimeZone = session === 'LONDON'/);
-  assert.match(engine, /SPREAD_BLOWOUT_BLOCK/);
-  assert.match(engine, /SPREAD_BASELINE_UNAVAILABLE/);
-  assert.match(engine, /TIER_ONE_EVENT_LOCKOUT/);
-  assert.match(engine, /CENTRAL_BANK_RATE_DECISION_LOCKOUT/);
-  assert.match(engine, /CENTRAL_BANK_EVENT_TIME_UNVERIFIED/);
-  assert.match(engine, /America\/New_York/);
-  assert.match(route, /classifyWATSession/);
-  assert.match(engine, /INTRADAY_CANDLES_STALE/);
+  assert.match(desk, /onSnapshotChange\(freshSnapshot as unknown as MacroSnapshot\)/);
+  assert.match(desk, /goldResponse\.ok/);
+  assert.match(desk, /onGoldContextChange\(goldContext\)/);
 });
 test('Sovereign Shield fails closed when VIX evidence is missing or invalid', () => {
   const shield = read('../lib/quant/sovereignShield.ts');
@@ -617,13 +536,6 @@ test('Sovereign Shield fails closed when VIX evidence is missing or invalid', ()
   const xauContext = read('../app/api/v1/xauusd-context/route.ts');
   assert.match(macroContext, /const freshVix = snapshot\.vix\?\.freshness === 'LATEST PUBLISHED'/);
   assert.match(xauContext, /drivers\.VIXCLS\.state === 'HEALTHY' \? context\.drivers\.VIXCLS\.value : null/);
-});
-test('intraday candle adapter rejects malformed OHLC ranges and invalid timestamps', () => {
-  const route = read('../app/api/v1/intraday-candles/route.ts');
-  assert.match(route, /high! < Math\.max\(open!, close!\)/);
-  assert.match(route, /low! > Math\.min\(open!, close!\)/);
-  assert.match(route, /Number\.isFinite\(epochSeconds\)/);
-  assert.match(route, /bars\.sort\(\(left, right\)/);
 });
 test('broker trade history derives outcomes only from reconciled MT5 deals, without synthetic journal context', () => {
   const accounts = read('../app/accounts/page.tsx');
@@ -642,16 +554,7 @@ test('account history attribution uses the broker-recorded position instrument a
   assert.match(accounts, /positionId/);
   assert.doesNotMatch(accounts, /generatePairDossier|journalSymbol|calculator/i);
 });
-test('intraday candle adapter exposes real OHLCV with explicit freshness and no synthetic fallback', () => {
-  const route = read('../app/api/v1/intraday-candles/route.ts');
-  assert.match(route, /query1\.finance\.yahoo\.com\/v8\/finance\/chart/);
-  assert.match(route, /loadBars\(symbol, '5m', '5d'\)/);
-  assert.match(route, /loadBars\(symbol, '1d', '1mo'\)/);
-  assert.match(route, /status: fresh && intraday\.length >= 60/);
-  assert.match(route, /intradayBars: \[\], dailyBars: \[\]/);
-  assert.doesNotMatch(route, /Math\.random|synthetic|fallbackBars/);
-});
-test('authenticated EA governance context is separate from intraday research signals', () => {
+test('authenticated EA governance context is separate from retired web technical endpoints', () => {
   const route = read('../app/api/v1/macro-context/route.ts');
   const types = read('../types/desk.ts');
   const bridge = read('../public/MacroLyncBridge.mqh');
@@ -659,20 +562,12 @@ test('authenticated EA governance context is separate from intraday research sig
   assert.match(route, /decisionScope: 'MACRO_GATE_ONLY'/);
   assert.match(route, /allowedDirection: effectiveAllowed \? macroAllowedDirection/);
   assert.doesNotMatch(types, /IntradaySignal/);
-  assert.match(bridge, /GetSignalState/);
-  assert.match(bridge, /GetSignalDirection/);
-  assert.match(bridge, /GetRecommendedSL/);
-  assert.match(bridge, /safe_to_trade = false/);
+  assert.doesNotMatch(bridge, /MacroLyncSignal|GetSignal|GetRecommendedSL|selected_signal_json|atr_sl_pips|atr_tp_pips/);
 });
-test('desk exposes macro-aligned intraday signals as research context without calculator or order execution', () => {
+test('desk contains no intraday technical research cards or execution placeholders', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
-  const signals = read('../app/api/v1/intraday-signals/route.ts');
-  assert.match(desk, /INTRADAY RESEARCH · NO EXECUTION AUTHORITY/);
-  assert.match(desk, /intradaySignals\.map/);
-  assert.match(desk, /Research context only/);
-  assert.match(desk, /REFRESH SIGNALS/);
-  assert.match(signals, /executionAuthority: 'RESEARCH_ONLY_NO_EXECUTION_APPROVAL'/);
-  assert.doesNotMatch(desk, /LOAD INTO CALCULATOR|setSl\(|setTp\(|OrderSend/);
+  assert.match(desk, /Institutional monitoring and governance/);
+  assert.doesNotMatch(desk, /INTRADAY RESEARCH|intradaySignals|zScore|hurstExponent|\bker\b|adrUsedPct|entryPrice|stopLoss|takeProfit/);
 });
 test('provider health includes real EIA and Treasury observation dates and BIS-backed World Bank standby', () => {
   const telemetry = read('../lib/macro/providerTelemetry.ts');
@@ -690,49 +585,14 @@ test('provider health includes real EIA and Treasury observation dates and BIS-b
   assert.match(dashboard, /stale: Boolean\(snapshot\.energyMarkets && !eiaFresh\)/);
   assert.match(dashboard, /snapshot\.usTreasury\?\.freshness === 'STALE'/);
 });
-test('spread blowout protection requires measured same-session Redis history and never substitutes configured references', () => {
-  const baseline = read('../lib/quant/spreadBaseline.ts');
-  const route = read('../app/api/v1/intraday-signals/route.ts');
-  const desk = read('../app/components/DeskTerminal.tsx');
-  assert.match(baseline, /redis\.lpush/);
-  assert.match(baseline, /redis\.lrange/);
-  assert.doesNotMatch(baseline, /REFERENCE_SPREADS|CONFIGURED_REFERENCE|0\.00018|0\.00022|0\.020|0\.85/);
-  assert.match(baseline, /values\.length < 20/);
-  assert.match(baseline, /spread \/ medianSpread/);
-  assert.match(route, /recordAndEvaluateSpreadBaseline/);
-  assert.match(route, /quote\?\.freshness === 'LIVE' \? quote\.spread : null/);
-  assert.match(route, /evaluateMarketRiskShield/);
-  assert.match(route, /intradayRangeAtrMultiple/);
-  assert.match(route, /cotPercentiles/);
-  assert.match(route, /spreadMultipleOfBaseline: baseline\.multiple/);
-  assert.match(desk, /Spread guard:/);
-  assert.match(desk, /XAUUSD ±20 directional threshold/);
-  assert.match(desk, /goldResult\.value\.ok/);
-  assert.match(desk, /activeSatelliteSymbol/);
-});
 test('all distributable MacroLync MT5 bridge copies share one authenticated read-only contract', () => {
   const canonicalBridge = read('../public/MacroLyncBridge.mqh');
   assert.equal(read('../mql5/MacroLyncBridge.mqh'), canonicalBridge);
   assert.equal(read('../public/mql5/MacroLyncBridge.mqh'), canonicalBridge);
   assert.match(canonicalBridge, /x-macro-key/);
-  assert.match(canonicalBridge, /safe_to_trade = false/);
-  assert.doesNotMatch(canonicalBridge, /OrderSend|PositionModify|PositionClose/);
+  assert.doesNotMatch(canonicalBridge, /OrderSend|PositionModify|PositionClose|MacroLyncSignal|GetSignal|live_broker_spread/);
 });
-test('institutional technical confluence exposes Hurst, Gaussian Z-score and ADR/liquidity metrics with fail-closed gates', () => {
-  const engine = read('../lib/quant/intradaySignalEngine.ts');
-  const confluence = read('../lib/quant/technicalConfluence.ts');
-  assert.match(engine, /estimateHurstExponent\(closes\)/);
-  assert.match(engine, /hurst <= 0\.52/);
-  assert.match(engine, /MEAN_REVERSION_ONLY/);
-  assert.match(engine, /zScoreZone/);
-  assert.match(engine, /Math\.abs\(zScore\) > 2\.5/);
-  assert.match(engine, /adrUsedPct >= 85/);
-  assert.match(engine, /asianRangeHigh/);
-  assert.match(engine, /pdh: priorDay\?\.high/);
-  assert.match(confluence, /zScore20/);
-  assert.match(confluence, /value > 0\.52/);
-});
-test('macro context exposes zero-ambiguity executive desk fields and bridge parses them fail-closed', () => {
+test('macro context exposes macro governance only and bridge does not parse technical placeholders', () => {
   const route = read('../app/api/v1/macro-context/route.ts');
   const types = read('../types/desk.ts');
   const bridge = read('../public/MacroLyncBridge.mqh');
@@ -740,23 +600,23 @@ test('macro context exposes zero-ambiguity executive desk fields and bridge pars
   assert.match(route, /maxRiskPct/);
   assert.match(route, /activeSessionWat/);
   assert.match(route, /deskLockoutReason/);
-  for (const field of ['zScore','hurstExponent','ker','adrUsedPct','pdh','pdl','entryPrice','stopLoss','takeProfit1','takeProfit2']) {
-    assert.match(route, new RegExp(field));
-    assert.match(types, new RegExp(field));
+  for (const field of ['zScore','hurstExponent','ker','adrUsedPct','pdh','pdl','entryPrice','stopLoss','takeProfit1','takeProfit2','spreadBlowoutBlock']) {
+    assert.doesNotMatch(route, new RegExp('\\b' + field + '\\b'));
+    assert.doesNotMatch(types, new RegExp('\\b' + field + '\\b'));
   }
-  for (const field of ['z_score','hurst_exponent','ker','adr_used_pct','pdh','pdl','entry_price','stop_loss','take_profit1','take_profit2']) assert.match(bridge, new RegExp(field));
-  assert.match(bridge, /ML_JsonScalar\(selected_signal_json, "hurst"\)/);
+  for (const field of ['z_score','hurst_exponent','ker','adr_used_pct','pdh','pdl','entry_price','stop_loss','take_profit1','take_profit2','intraday_signal_state','recommended_sl']) {
+    assert.doesNotMatch(bridge, new RegExp('\\b' + field + '\\b'));
+  }
+  assert.doesNotMatch(bridge, /selected_signal_json|signalState|takeProfit/);
   assert.match(bridge, /context\.desk_status == "LOCKOUT" && context\.max_risk_pct != 0\.0/);
   assert.match(bridge, /context\.allowed_to_trade = false/);
 });
 test('London uses fixed WAT hours and New York follows its DST-aware local session', async () => {
-  const engine = read('../lib/quant/intradaySignalEngine.ts');
   const route = read('../app/api/v1/macro-context/route.ts');
   const desk = read('../app/components/DeskTerminal.tsx');
   const sessions = await import('../lib/marketSessions.ts');
-  assert.match(engine, /getActiveMarketSession/);
   assert.match(route, /getActiveMarketSession/);
-  assert.match(desk, /getActiveMarketSession/);
+  assert.doesNotMatch(desk, /getActiveMarketSession|liquidityWindowActive/);
   assert.equal(sessions.getActiveMarketSession(new Date('2026-01-12T13:30:00Z')), 'NEW_YORK');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-07-13T12:30:00Z')), 'NEW_YORK');
   assert.equal(sessions.getActiveMarketSession(new Date('2026-01-12T12:30:00Z')), 'CLOSED');
@@ -765,18 +625,17 @@ test('London uses fixed WAT hours and New York follows its DST-aware local sessi
   assert.equal(sessions.isForexMarketWeekendClosed(new Date('2026-07-12T20:30:00Z')), true);
   assert.equal(sessions.isForexMarketWeekendClosed(new Date('2026-07-12T21:30:00Z')), false);
   assert.match(sessions.getNextMarketSessionOpenUtc.toString(), /America\/New_York/);
-  assert.match(desk, /EXECUTIVE DESK COMMAND/);
-  assert.match(desk, /BROKER GOVERNANCE \/ MARKET DATA NOT VERIFIED/);
-  assert.match(desk, /NOT CONNECTED \/ NOT VERIFIED/);
+  assert.match(desk, /Monitoring &amp; Governance/);
+  assert.match(desk, /MT5 BRIDGE · MONITORING ONLY/);
+  assert.match(desk, /No fresh MT5 heartbeat/);
 });
-test('desk quote grid always reserves a fourth satellite slot and labels core instruments explicitly', () => {
+test('desk shows governance monitoring without broker quote grid or satellite-selection controls', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
-  assert.match(desk, /const activeSatelliteSymbol = satelliteSymbol/);
-  assert.match(desk, /CORE #1 · EURUSD/);
-  assert.match(desk, /CORE #3 · XAUUSD/);
-  assert.match(desk, /CORE #4 · USDJPY/);
-  assert.match(desk, /SATELLITE · /);
-  assert.match(desk, /const displaySymbols = activeSatelliteSymbol \? \[\.\.\.symbols, activeSatelliteSymbol\] : symbols/);
+  assert.match(desk, /OPEN EXPOSURE/);
+  assert.match(desk, /EQUITY/);
+  assert.match(desk, /BALANCE/);
+  assert.match(desk, /GLOBAL EA KILL SWITCH/);
+  assert.doesNotMatch(desk, /activeSatelliteSymbol|CORE #1|SATELLITE ·|live-quotes/);
 });
 test('Gold real-yield driver prefers the same canonical Treasury snapshot vintage as cross-asset telemetry', () => {
   const gold = read('../lib/macro/goldAndRegimeEngine.ts');
@@ -803,10 +662,9 @@ test('production desk uses authenticated broker account data and contains no man
   const accounts = read('../app/accounts/page.tsx');
   assert.match(desk, /accountReadToken/);
   assert.match(desk, /accountKey/);
-  assert.match(desk, /accountMode/);
-  assert.match(desk, /PUBLIC REFERENCE BBO · NOT BROKER/);
-  assert.match(desk, /BROKER-VERIFIED MT5 QUOTES/);
-  assert.match(desk, /No manual journal, risk calculator, lot-size estimate or daily trade quota/);
+  assert.match(desk, /No fresh MT5 heartbeat/);
+  assert.match(desk, /GLOBAL EA KILL SWITCH/);
+  assert.doesNotMatch(desk, /PUBLIC REFERENCE BBO|BROKER-VERIFIED MT5 QUOTES|live-quotes/);
   assert.doesNotMatch(desk, /ticketBalance|manualClosedTradesPnl|currentManualEquity|LIVE RISK CALCULATOR|desk-position-sizing/);
   assert.match(accounts, /selected\.equity/);
   assert.match(accounts, /account_mode/);
@@ -857,57 +715,42 @@ test('research objectives have no daily trade-count quota and PIT provenance gat
   assert.match(macroContext, /pointInTimeIntegrity\.status === 'VERIFIED'/);
 });
 
-test('MT5 account publisher transports broker quotes, closed M5/D1 bars and account governance telemetry', () => {
+test('MT5 account publisher sends account-health and governance telemetry only', () => {
   const publisher = read('../public/MacroLyncAccountPublisher.mq5');
   const accountSync = read('../app/api/v1/account-sync/route.ts');
   assert.match(publisher, /InpSyncIntervalSeconds = 15/);
-  assert.match(publisher, /BuildQuotes\(\)/);
-  assert.match(publisher, /PERIOD_M5/);
-  assert.match(publisher, /PERIOD_D1/);
-  assert.match(publisher, /isClosed\\":true/);
   assert.match(publisher, /dailyStatsTimeBasis/);
-  assert.match(publisher, /liveBrokerSpreadUnit/);
   assert.match(publisher, /BuildDailyClosedStats/);
   assert.match(publisher, /openCurrencyLegs/);
-  assert.match(publisher, /BROKER_SERVER_CURRENT_OFFSET/);
+  assert.doesNotMatch(publisher, /BuildQuotes|PERIOD_M5|PERIOD_D1|liveBrokerSpread|spreadSymbol|bid|ask/);
   assert.match(accountSync, /recordMT5Heartbeat/);
-  assert.match(accountSync, /macrolinc_market_quotes/);
-  assert.match(accountSync, /macrolinc_market_candles/);
-  assert.match(accountSync, /ageMs > 30_000/);
-  assert.match(accountSync, /candle\.isClosed !== true/);
   assert.match(accountSync, /dailyStatsTimeBasis === 'BROKER_SERVER_DAY'/);
-  assert.match(accountSync, /spreadValid/);
+  assert.match(accountSync, /ignoredLegacyFields/);
+  assert.doesNotMatch(accountSync, /macrolinc_market_quotes|macrolinc_market_candles|spreadValid/);
   assert.doesNotMatch(publisher, /OrderSend|CTrade|PositionClose/);
 });
 
-test('account-specific market routes require the private read token and fail closed on demo or stale feeds', () => {
-  const helper = read('../lib/mt5AccountMarketData.ts');
-  const quotes = read('../app/api/v1/live-quotes/route.ts');
-  const candles = read('../app/api/v1/intraday-candles/route.ts');
+test('web technical endpoints are retired and MT5 read access is limited to account identity', () => {
+  const helper = read('../lib/mt5AccountAccess.ts');
+  for (const route of ['live-quotes', 'intraday-candles', 'intraday-signals']) {
+    assert.equal(existsSync(new URL('../app/api/v1/' + route + '/route.ts', import.meta.url)), false);
+  }
   assert.match(helper, /MT5_ACCOUNT_READ_TOKEN/);
   assert.match(helper, /timingSafeEqual/);
-  assert.match(quotes, /isAuthorizedMt5AccountRead\(request\)/);
-  assert.match(quotes, /account\.account_mode === 'REAL'/);
-  assert.match(quotes, /required = \['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD'\]/);
-  assert.match(quotes, /executionGrade: false/);
-  assert.match(candles, /intradayBars\.length >= 60 && dailyBars\.length >= 15/);
-  assert.match(candles, /intradayAgeMs <= 10 \* 60_000/);
-  assert.match(candles, /dailyAgeMs <= 2 \* 86_400_000/);
-  assert.match(candles, /timeBasis/);
+  assert.match(helper, /getMt5AccountMarketIdentity/);
+  assert.doesNotMatch(helper, /macrolinc_market_(quotes|candles)|getMt5AccountQuotes|getMt5AccountCandles/);
 });
 
 test('desk consumes the selected private MT5 account and labels public reference data honestly', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
   const accounts = read('../app/accounts/page.tsx');
-  const quotes = read('../app/api/v1/live-quotes/route.ts');
   assert.match(desk, /macrolinc-account-read-token/);
   assert.match(desk, /macrolinc-selected-account-key/);
   assert.match(desk, /accountKey/);
-  assert.match(desk, /PUBLIC REFERENCE BBO · NOT BROKER/);
-  assert.match(desk, /BROKER-VERIFIED MT5 QUOTES/);
+  assert.match(desk, /OPEN EXPOSURE/);
+  assert.match(desk, /EQUITY/);
+  assert.doesNotMatch(desk, /PUBLIC REFERENCE BBO|BROKER-VERIFIED MT5 QUOTES|live-quotes/);
   assert.match(accounts, /macrolinc-selected-account-key/);
-  assert.match(quotes, /Swissquote public BBO reference feed/);
-  assert.match(quotes, /executionGrade: false/);
 });
 
 
@@ -918,7 +761,7 @@ test('MT5 accounts page is a read-only broker ledger with no manual trade journa
   assert.match(page, /closed broker trade history/i);
   assert.match(page, /deal_time_server/);
   assert.match(page, /MT5_ACCOUNT_READ_TOKEN/);
-  assert.match(page, /BROKER DATA VERIFIED/);
+  assert.match(page, /LATEST EA HEARTBEAT/);
   assert.doesNotMatch(page, /manualTrades|profitSweeps|handleAddManualTrade|handleAddSweep|circuitBreakerTripped|tradesToday\.length/);
   assert.match(accountSync, /snapshot\.account_mode === 'REAL'/);
   assert.match(heartbeat, /linkedAccount\.account_mode !== 'REAL'/);

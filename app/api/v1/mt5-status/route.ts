@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getLatestMT5Heartbeat } from '@/lib/quant/mt5Heartbeat';
-import { getMt5AccountQuotes, isAuthorizedMt5AccountRead } from '@/lib/mt5AccountMarketData';
+import { isAuthorizedMt5AccountRead } from '@/lib/mt5AccountAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       authStatus: 'INVALID TOKEN', status: 'UNAUTHORIZED', lastHeartbeatUtc: null, heartbeatAgeSeconds: null,
       connectedBroker: null, connectedBrokerServer: null, accountEquity: null, accountBalance: null,
-      liveSpread: null, spreadPoints: null, spreadSymbol: null, dailyTradeCount: null, dailyLossCount: null,
+      dailyTradeCount: null, dailyLossCount: null,
+      openCurrencyLegs: null,
       dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false, reason: 'The supplied read token is invalid.',
     }, { status: 401, headers });
   }
@@ -34,9 +35,7 @@ export async function GET(request: Request) {
         connectedBrokerServer: null,
         accountEquity: null,
         accountBalance: null,
-        liveSpread: null,
-        spreadPoints: null,
-        spreadSymbol: null,
+        openCurrencyLegs: null,
         dailyTradeCount: null,
         dailyLossCount: null,
         dailyLossLimit: 2,
@@ -49,21 +48,6 @@ export async function GET(request: Request) {
       }, { status: 200, headers });
     }
 
-    const quotes = await getMt5AccountQuotes(heartbeat.accountKey).catch((error) => {
-      console.warn('MT5 status quote lookup unavailable:', error);
-      return [];
-    });
-    const now = Date.now();
-    const freshQuotes = quotes.filter((item) => {
-      const age = now - Date.parse(item.quote_time);
-      return Number.isFinite(age) && age >= -30_000 && age <= 30_000
-        && Number.isFinite(item.bid) && item.bid > 0
-        && Number.isFinite(item.ask) && item.ask > item.bid;
-    });
-    const quote = freshQuotes.find((item) => /^(EURUSD|USDJPY)/i.test(item.symbol)) ?? freshQuotes[0];
-    const liveSpread = quote ? Number((quote.ask - quote.bid).toFixed(quote.digits))
-      : heartbeat.liveBrokerSpreadUnit === 'PRICE' ? heartbeat.liveBrokerSpread : null;
-    const heartbeatSpreadPoints = heartbeat.liveBrokerSpreadUnit === 'POINTS' ? heartbeat.liveBrokerSpread : null;
     const heartbeatAgeSeconds = Math.max(0, Math.floor(heartbeat.ageMs / 1000));
 
     return NextResponse.json({
@@ -78,11 +62,7 @@ export async function GET(request: Request) {
       accountLogin: heartbeat.login,
       accountEquity: heartbeat.accountEquity,
       accountBalance: heartbeat.accountBalance,
-      liveSpread,
-      liveSpreadUnit: liveSpread === null ? null : 'PRICE',
-      spreadPoints: quote?.spread_points ?? heartbeatSpreadPoints,
-      spreadSymbol: quote?.symbol ?? heartbeat.spreadSymbol,
-      spreadQuoteTimeUtc: quote?.quote_time ?? null,
+      openCurrencyLegs: heartbeat.openCurrencyLegs,
       dailyTradeCount: heartbeat.dailyClosedTrades,
       dailyLossCount: heartbeat.dailyLosses,
       dailyLossLimit: 2,
@@ -97,7 +77,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       authStatus: 'VERIFIED', status: 'UNAVAILABLE', lastHeartbeatUtc: null, heartbeatAgeSeconds: null,
       connectedBroker: null, connectedBrokerServer: null, accountEquity: null, accountBalance: null,
-      liveSpread: null, spreadPoints: null, spreadSymbol: null, dailyTradeCount: null, dailyLossCount: null,
+      dailyTradeCount: null, dailyLossCount: null,
+      openCurrencyLegs: null,
       dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false,
       reason: 'MT5 status service is temporarily unavailable.',
     }, { status: 503, headers });

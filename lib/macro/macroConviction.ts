@@ -1,5 +1,5 @@
 import type { MacroSnapshot } from '@/types/macro';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
 
 export const G8_RELATIVE_VALUE_CURRENCIES = ['USD', 'EUR', 'JPY', 'GBP', 'CHF', 'AUD', 'CAD', 'NZD'] as const;
 export type RegimeAlignment = 'ALIGNED' | 'DIVERGENT' | 'MIXED' | 'UNAVAILABLE';
@@ -10,6 +10,7 @@ export type CurrencyRelativeValue = {
   normalizedScore: number | null;
   status: 'AVAILABLE' | 'INSUFFICIENT_EVIDENCE';
   crowding: 'EXTREME_LONG' | 'EXTREME_SHORT' | 'NORMAL' | 'UNAVAILABLE';
+  evidenceCoveragePct: number;
   blockers: string[];
 };
 
@@ -28,7 +29,7 @@ export type MacroConvictionResult = {
     twoYearYieldSpreadBps: number | null;
     tenYearYieldSpreadBps: number | null;
     policyRateSpreadBps: number | null;
-    forwardPolicyPathSpreadBps: number | null;
+    realPolicyRateSpreadBps: number | null;
     cotPercentileSpread: number | null;
     cotCrowdingGuard: 'APPLIED' | 'NOT_REQUIRED' | 'UNAVAILABLE';
   };
@@ -56,10 +57,10 @@ function validPolicy(currency: MacroSnapshot['currencies'][number] | undefined):
     && Number.isFinite(currency.policyRate) ? currency.policyRate : null;
 }
 
-function validForwardPolicy(currency: MacroSnapshot['currencies'][number] | undefined): number | null {
-  return currency?.forwardPolicyRateSource === 'provider'
-    && isFreshByCadence(currency.forwardPolicyRateObservationDate, 'POLICY')
-    && Number.isFinite(currency.forwardPolicyRate12m) ? currency.forwardPolicyRate12m! : null;
+function validInflation(currency: MacroSnapshot['currencies'][number] | undefined): number | null {
+  return currency?.inflationSource === 'provider'
+    && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider)
+    && Number.isFinite(currency.inflation) ? currency.inflation : null;
 }
 
 function validCot(snapshot: MacroSnapshot, code: string) {
@@ -104,18 +105,15 @@ function crowdingState(percentile: number | null): CurrencyRelativeValue['crowdi
 export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): CurrencyRelativeValue[] {
   const source = G8_RELATIVE_VALUE_CURRENCIES.map((currency) => {
     const item = snapshot.currencies.find((entry) => entry.code === currency);
+    const policy = validPolicy(item);
+    const inflation = validInflation(item);
     const two = validYield(item, 'two');
     const ten = validYield(item, 'ten');
-    const policy = validPolicy(item);
-    const forward = validForwardPolicy(item);
     const cot = validCot(snapshot, currency);
     const blockers: string[] = [];
-    if (two === null) blockers.push('FRESH_PROVIDER_2Y_SOVEREIGN_YIELD_MISSING');
-    if (ten === null) blockers.push('FRESH_PROVIDER_10Y_SOVEREIGN_YIELD_MISSING');
     if (policy === null) blockers.push('FRESH_PROVIDER_POLICY_RATE_MISSING');
-    if (forward === null) blockers.push('FRESH_PROVIDER_12M_FORWARD_POLICY_PATH_MISSING');
-    if (COT_MARKET[currency] && cot === null) blockers.push('FRESH_CFTC_COT_PERCENTILE_MISSING');
-    return { currency, two, ten, policy, forward, cot, blockers };
+    if (inflation === null) blockers.push('FRESH_PROVIDER_CPI_INFLATION_MISSING');
+    return { currency, two, ten, policy, inflation, cot, blockers };
   });
   if (source.some((item) => item.blockers.length > 0)) {
     return source.map((item) => ({
@@ -123,27 +121,38 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
       normalizedScore: null,
       status: 'INSUFFICIENT_EVIDENCE' as const,
       crowding: crowdingState(item.cot),
+      evidenceCoveragePct: 0,
       blockers: item.blockers,
     }));
   }
 
-  const raw = source.map((item) => ({
-    currency: item.currency,
-    score: ((0.25 * item.two! + 0.25 * item.ten! + 0.2 * item.policy! + 0.2 * item.forward!
-      + (item.cot === null ? 0 : 0.1 * ((item.cot - 50) / 10))) / (item.cot === null ? 0.9 : 1))
-      * (item.cot !== null && (item.cot >= 90 || item.cot <= 10) ? 0.5 : 1),
-    crowding: crowdingState(item.cot),
-  }));
+  const raw = source.map((item) => {
+    const factors = [
+      { value: item.policy! - item.inflation!, weight: 0.5 },
+      ...(item.two === null ? [] : [{ value: item.two, weight: 0.2 }]),
+      ...(item.ten === null ? [] : [{ value: item.ten, weight: 0.2 }]),
+      ...(item.cot === null ? [] : [{ value: (item.cot - 50) / 10, weight: 0.1 }]),
+    ];
+    const availableWeight = factors.reduce((sum, factor) => sum + factor.weight, 0);
+    return {
+      currency: item.currency,
+      score: factors.reduce((sum, factor) => sum + factor.value * factor.weight, 0) / availableWeight
+        * (item.cot !== null && (item.cot >= 90 || item.cot <= 10) ? 0.5 : 1),
+      crowding: crowdingState(item.cot),
+      evidenceCoveragePct: Math.round(availableWeight * 100),
+    };
+  });
   const mean = raw.reduce((sum, item) => sum + item.score, 0) / raw.length;
   const deviation = Math.sqrt(raw.reduce((sum, item) => sum + (item.score - mean) ** 2, 0) / raw.length);
   if (!Number.isFinite(deviation) || deviation <= 1e-9) {
-    return raw.map((item) => ({ currency: item.currency, normalizedScore: 0, status: 'AVAILABLE' as const, crowding: item.crowding, blockers: [] }));
+    return raw.map((item) => ({ ...item, normalizedScore: 0, status: 'AVAILABLE' as const, blockers: [] }));
   }
   return raw.map((item) => ({
     currency: item.currency,
     normalizedScore: Math.round(Math.max(-100, Math.min(100, ((item.score - mean) / (2 * deviation)) * 100))),
     status: 'AVAILABLE' as const,
     crowding: item.crowding,
+    evidenceCoveragePct: item.evidenceCoveragePct,
     blockers: [],
   }));
 }
@@ -160,8 +169,8 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   const quote10Y = validYield(quoteCurrency, 'ten');
   const basePolicy = validPolicy(baseCurrency);
   const quotePolicy = validPolicy(quoteCurrency);
-  const baseForward = validForwardPolicy(baseCurrency);
-  const quoteForward = validForwardPolicy(quoteCurrency);
+  const baseInflation = validInflation(baseCurrency);
+  const quoteInflation = validInflation(quoteCurrency);
   const baseCot = validCot(snapshot, base);
   const quoteCot = validCot(snapshot, quote);
   const vix = getVixMultiplier(snapshot);
@@ -169,7 +178,7 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   if (base2Y === null || quote2Y === null) blockers.push('PAIR_2Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE');
   if (base10Y === null || quote10Y === null) blockers.push('PAIR_10Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE');
   if (basePolicy === null || quotePolicy === null) blockers.push('PAIR_POLICY_RATE_SPREAD_UNAVAILABLE');
-  if (baseForward === null || quoteForward === null) blockers.push('PAIR_12M_FORWARD_POLICY_PATH_UNAVAILABLE');
+  if (baseInflation === null || quoteInflation === null) blockers.push('PAIR_CPI_INFLATION_SPREAD_UNAVAILABLE');
   const baseCotRequired = Boolean(COT_MARKET[base]);
   const quoteCotRequired = Boolean(COT_MARKET[quote]);
   if ((baseCotRequired && baseCot === null) || (quoteCotRequired && quoteCot === null)) {
@@ -181,10 +190,11 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   const twoYearYieldSpreadBps = base2Y !== null && quote2Y !== null ? Math.round((base2Y - quote2Y) * 100) : null;
   const tenYearYieldSpreadBps = base10Y !== null && quote10Y !== null ? Math.round((base10Y - quote10Y) * 100) : null;
   const policyRateSpreadBps = basePolicy !== null && quotePolicy !== null ? Math.round((basePolicy - quotePolicy) * 100) : null;
-  const forwardPolicyPathSpreadBps = baseForward !== null && quoteForward !== null ? Math.round((baseForward - quoteForward) * 100) : null;
+  const realPolicyRateSpreadBps = basePolicy !== null && baseInflation !== null && quotePolicy !== null && quoteInflation !== null
+    ? Math.round(((basePolicy - baseInflation) - (quotePolicy - quoteInflation)) * 100) : null;
   const cotPercentileSpread = baseCot !== null && quoteCot !== null ? baseCot - quoteCot
     : baseCot !== null ? baseCot - 50 : quoteCot !== null ? 50 - quoteCot : null;
-  const regimeSpreads = [twoYearYieldSpreadBps, tenYearYieldSpreadBps, policyRateSpreadBps, forwardPolicyPathSpreadBps];
+  const regimeSpreads = [twoYearYieldSpreadBps, tenYearYieldSpreadBps, policyRateSpreadBps, realPolicyRateSpreadBps];
   const regimeAlignment: RegimeAlignment = regimeSpreads.some((value) => value === null)
     ? 'UNAVAILABLE'
     : regimeSpreads.every((value) => Math.sign(value!) === Math.sign(regimeSpreads[0]!))
@@ -202,12 +212,12 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   let macroConvictionScore: number | null = null;
   let direction: MacroConvictionResult['direction'] = 'UNAVAILABLE';
   if (blockers.length === 0 && twoYearYieldSpreadBps !== null && tenYearYieldSpreadBps !== null
-    && policyRateSpreadBps !== null && forwardPolicyPathSpreadBps !== null && vix.value !== null) {
+    && policyRateSpreadBps !== null && realPolicyRateSpreadBps !== null && vix.value !== null) {
     const macroFactors =
       0.25 * Math.tanh(twoYearYieldSpreadBps / 100)
       + 0.25 * Math.tanh(tenYearYieldSpreadBps / 150)
       + 0.15 * Math.tanh(policyRateSpreadBps / 100)
-      + 0.2 * Math.tanh(forwardPolicyPathSpreadBps / 100);
+      + 0.2 * Math.tanh(realPolicyRateSpreadBps / 100);
     const cotFactor = cotPercentileSpread === null ? 0 : 0.15 * Math.tanh(cotPercentileSpread / 25);
     const composite = (macroFactors + cotFactor) / (cotPercentileSpread === null ? 0.85 : 1);
     const alignmentPenalty = regimeAlignment === 'ALIGNED' ? 1 : regimeAlignment === 'MIXED' ? 0.75 : 0.5;
@@ -235,7 +245,7 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
       twoYearYieldSpreadBps,
       tenYearYieldSpreadBps,
       policyRateSpreadBps,
-      forwardPolicyPathSpreadBps,
+      realPolicyRateSpreadBps,
       cotPercentileSpread,
       cotCrowdingGuard: crowdingGuard,
     },

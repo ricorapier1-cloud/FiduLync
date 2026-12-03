@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { businessDaysElapsed, isFreshByCadence, normalizeObservationPeriod } from '../lib/macro/freshnessCadence.ts';
+import {
+  businessDaysElapsed,
+  isFreshByCadence,
+  isFreshInflationObservation,
+  normalizeObservationPeriod,
+} from '../lib/macro/freshnessCadence.ts';
 import { isObservationFresh } from '../lib/macro/freshness.ts';
 
 test('quarterly BEA periods are normalized to quarter-end and use the 105-day cadence', () => {
@@ -16,6 +21,14 @@ test('monthly BLS and PCE observations use 45 days and weekly COT uses 10 days',
   assert.equal(isFreshByCadence('2026-09', 'MONTHLY', now), false);
   assert.equal(isFreshByCadence('2026-11-24', 'WEEKLY', now), true);
   assert.equal(isFreshByCadence('2026-11-15', 'WEEKLY', now), false);
+});
+
+test('inflation freshness treats monthly start dates as period-end and annual World Bank dates as year-end', () => {
+  const now = Date.parse('2026-12-03T12:00:00.000Z');
+  assert.equal(isFreshInflationObservation('2026-10-01', 'FRED', now), true);
+  assert.equal(isFreshInflationObservation('2026-09-01', 'BIS', now), false);
+  assert.equal(isFreshInflationObservation('2025', 'World Bank', now), true);
+  assert.equal(isFreshInflationObservation('2024', 'World Bank', now), false);
 });
 
 test('daily and policy observations use business-day rather than weekend calendar age', () => {

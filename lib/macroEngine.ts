@@ -6,7 +6,7 @@ import type { MacroSnapshot } from '@/types/macro';
 import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAssetEngine';
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { getProviderTelemetry } from '@/lib/macro/providerTelemetry';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
 
 export type FundamentalSignal = {
   score: number;
@@ -72,7 +72,7 @@ export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): Fun
   const verified = (currency: NonNullable<typeof base>) => currency.policyRateSource === 'provider'
     && currency.inflationSource === 'provider'
     && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
-    && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY');
+    && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider);
   if (!verified(base) || !verified(quote)) return null;
   const baseCotRaw = snapshot.cot.find((position) => position.market === baseCode);
   const quoteCotRaw = snapshot.cot.find((position) => position.market === quoteCode);

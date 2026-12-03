@@ -19,17 +19,6 @@ export type MacroContextPayload = {
   activeSessionWat: 'LONDON' | 'NEW_YORK' | 'OFF_SESSION';
   deskLockoutReason: string | null;
   allowedDirection: 'BUY' | 'SELL' | 'NONE';
-  stopLossDistance?: number | null;
-  zScore: number | null;
-  hurstExponent: number | null;
-  ker: number | null;
-  adrUsedPct: number | null;
-  pdh: number | null;
-  pdl: number | null;
-  entryPrice: number | null;
-  stopLoss: number | null;
-  takeProfit1: number | null;
-  takeProfit2: number | null;
   biasScore: number | null;
   directionalVerdict: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
   newsLockoutActive: boolean;
@@ -95,7 +84,6 @@ export type MacroContextPayload = {
     maxAllowedRiskPct: number;
     blockReasons: string[];
     crowdedUnwindRisk: string[];
-    spreadBlowoutBlock: boolean;
     governanceVerified: boolean;
   };
   daily_governance: {

@@ -52,9 +52,9 @@ Use official source endpoints and retain dataset identifiers, retrieval timestam
 
 ## Market-data separation
 
-- MT5 broker bid/ask quotes and broker candles are the execution reference for the connected account only.
+- MT5 broker bid/ask quotes, candles and technical indicators remain inside the connected EA terminal and are not transmitted to the MacroLync research web application.
+- Account telemetry ingestion is limited to broker-reported account health, open-position exposure and deal history.
 - Historical/reference sources must never be labelled as executable prices.
-- Never mix candle bars from different providers or terminals in one indicator calculation.
 - No raw market-data redistribution unless the contract and exchange rights expressly allow it.
 - Derived signals must not disclose enough underlying data to reconstruct restricted feeds.
 

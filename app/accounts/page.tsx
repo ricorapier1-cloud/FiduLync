@@ -27,12 +27,8 @@ type Position = {
   symbol: string;
   side: string;
   volume: number;
-  openPrice: number;
-  currentPrice: number;
   profit: number;
   swap: number;
-  stopLoss: number | null;
-  takeProfit: number | null;
   openedAtServer: string;
   magic: string | null;
   comment: string | null;
@@ -73,29 +69,12 @@ type Mt5Status = {
   connectedBrokerServer: string | null;
   accountEquity: number | null;
   accountBalance: number | null;
-  liveSpread: number | null;
-  spreadPoints: number | null;
-  spreadSymbol: string | null;
   dailyTradeCount: number | null;
   dailyLossCount: number | null;
   dailyLossLimit: number;
   heartbeatFresh: boolean;
   governanceVerified: boolean;
   reason?: string | null;
-};
-
-type MarketDataStatus = {
-  quoteStatus: string;
-  quoteExecutionGrade: boolean;
-  quoteUpdatedAtUtc: string | null;
-  candleStatus: string;
-  timestampBasis: string | null;
-  serverUtcOffsetMinutes: number | null;
-  timestampCaveat: string | null;
-  candleExecutionGrade: boolean;
-  latestCandleUtc: string | null;
-  executionGrade: boolean;
-  reason: string | null;
 };
 
 type ClosedTrade = {
@@ -142,10 +121,8 @@ export default function AccountsPage() {
   const [message, setMessage] = useState('');
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [selectedAccountKey, setSelectedAccountKey] = useState('');
-  const [marketData, setMarketData] = useState<MarketDataStatus | null>(null);
   const [mt5Status, setMt5Status] = useState<Mt5Status | null>(null);
   const [authStatus, setAuthStatus] = useState<'UNVERIFIED' | 'VERIFIED' | 'INVALID TOKEN'>('UNVERIFIED');
-  const [marketDataError, setMarketDataError] = useState<string | null>(null);
   const [now, setNow] = useState(0);
 
   const refresh = useCallback(async (credential: string, preferredAccountKey = '') => {
@@ -186,55 +163,6 @@ export default function AccountsPage() {
     }
   }, []);
 
-  const refreshMarketData = useCallback(async (credential: string, accountKey: string) => {
-    if (!credential || !accountKey) {
-      setMarketData(null);
-      return;
-    }
-    try {
-      const headers = { Authorization: 'Bearer ' + credential };
-      const quoteUrl = '/api/v1/live-quotes?accountKey=' + encodeURIComponent(accountKey);
-      const candleUrl = '/api/v1/intraday-candles?symbol=EURUSD&accountKey=' + encodeURIComponent(accountKey);
-      const [quoteResponse, candleResponse] = await Promise.all([
-        fetch(quoteUrl, { cache: 'no-store', headers }),
-        fetch(candleUrl, { cache: 'no-store', headers }),
-      ]);
-      const [quotes, candles] = await Promise.all([
-        quoteResponse.json() as Promise<{
-          status?: string; executionGrade?: boolean; latestQuoteUtc?: string; executionGradeReason?: string;
-        }>,
-        candleResponse.json() as Promise<{
-          status?: string; executionGrade?: boolean; latestBarUtc?: string; executionGradeReason?: string;
-          timestampProvenance?: { timeBasis?: string | null; serverUtcOffsetMinutes?: number | null; historicalOffsetCaveat?: string };
-        }>,
-      ]);
-      const quoteExecutionGrade = quoteResponse.ok && quotes.executionGrade === true;
-      const candleExecutionGrade = candleResponse.ok && candles.executionGrade === true;
-      setMarketData({
-        quoteStatus: quotes.status ?? (quoteResponse.ok ? 'UNKNOWN' : 'UNAVAILABLE'),
-        quoteExecutionGrade,
-        quoteUpdatedAtUtc: quotes.latestQuoteUtc ?? null,
-        candleStatus: candles.status ?? (candleResponse.ok ? 'UNKNOWN' : 'UNAVAILABLE'),
-        candleExecutionGrade,
-        latestCandleUtc: candles.latestBarUtc ?? null,
-        timestampBasis: candles.timestampProvenance?.timeBasis ?? null,
-        serverUtcOffsetMinutes: candles.timestampProvenance?.serverUtcOffsetMinutes ?? null,
-        timestampCaveat: candles.timestampProvenance?.historicalOffsetCaveat ?? null,
-        executionGrade: quoteExecutionGrade && candleExecutionGrade,
-        reason: quotes.executionGradeReason ?? candles.executionGradeReason ?? null,
-      });
-      setMarketDataError(null);
-    } catch {
-      setMarketDataError('Private MT5 market-data status could not be retrieved.');
-      setMarketData({
-        quoteStatus: 'UNAVAILABLE', quoteExecutionGrade: false, quoteUpdatedAtUtc: null,
-        candleStatus: 'UNAVAILABLE', candleExecutionGrade: false, latestCandleUtc: null,
-        timestampBasis: null, serverUtcOffsetMinutes: null, timestampCaveat: null,
-        executionGrade: false, reason: 'Publisher or private market-data service is unavailable.',
-      });
-    }
-  }, []);
-
   useEffect(() => {
     const update = () => setNow(Date.now());
     update();
@@ -264,16 +192,6 @@ export default function AccountsPage() {
     const timer = window.setInterval(() => void refresh(token, selectedAccountKey), 30_000);
     return () => window.clearInterval(timer);
   }, [token, status, selectedAccountKey, refresh]);
-
-  useEffect(() => {
-    if (!token || !selectedAccountKey || status !== 'CONNECTED') return;
-    const initialTimer = window.setTimeout(() => void refreshMarketData(token, selectedAccountKey), 0);
-    const timer = window.setInterval(() => void refreshMarketData(token, selectedAccountKey), 15_000);
-    return () => {
-      window.clearTimeout(initialTimer);
-      window.clearInterval(timer);
-    };
-  }, [token, selectedAccountKey, status, refreshMarketData]);
 
   const selected = payload?.accounts.find((account) => account.account_key === selectedAccountKey) ?? payload?.accounts[0] ?? null;
   const selectedDeals = useMemo(() => selected
@@ -343,7 +261,6 @@ export default function AccountsPage() {
     setToken('');
     setPayload(null);
     setSelectedAccountKey('');
-    setMarketData(null);
     setMt5Status(null);
     setAuthStatus('UNVERIFIED');
     setStatus('DISCONNECTED');
@@ -357,7 +274,7 @@ export default function AccountsPage() {
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan-300">MacroLync · Private Account Data</p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">MT5 Account Link</h1>
-            <p className="mt-1 text-sm text-slate-400">Read-only broker snapshots, positions, closed trades and market-data integrity.</p>
+            <p className="mt-1 text-sm text-slate-400">Read-only account health, exposure, heartbeat and governance telemetry.</p>
           </div>
           <Link href="/" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800">
             Return to Desk
@@ -415,7 +332,6 @@ export default function AccountsPage() {
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">HEARTBEAT EQUITY / BALANCE</p><p className="mt-1 text-sm text-slate-100">{mt5Status?.accountEquity === null || mt5Status?.accountEquity === undefined ? '—' : number(mt5Status.accountEquity)} / {mt5Status?.accountBalance === null || mt5Status?.accountBalance === undefined ? '—' : number(mt5Status.accountBalance)}</p></div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">LIVE SPREAD</p><p className="mt-1 text-sm text-slate-100">{mt5Status?.liveSpread === null || mt5Status?.liveSpread === undefined ? '—' : number(mt5Status.liveSpread, 5)} {mt5Status?.spreadSymbol ?? ''}</p><p className="mt-1 text-[10px] text-slate-500">{mt5Status?.spreadPoints === null || mt5Status?.spreadPoints === undefined ? 'No fresh quote' : number(mt5Status.spreadPoints, 1) + ' points'}</p></div>
             <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">EA HEARTBEAT STATUS</p><p className={'mt-1 text-sm font-semibold ' + (mt5Status?.heartbeatFresh ? 'text-emerald-300' : 'text-amber-200')}>{mt5Status?.status ?? 'NOT CHECKED'}</p><p className="mt-1 text-[10px] text-slate-500">{mt5Status?.reason ?? (mt5Status?.governanceVerified ? 'Governance verified' : 'Governance evidence incomplete')}</p></div>
           </div>
         </section>
@@ -423,7 +339,7 @@ export default function AccountsPage() {
         <section className="mt-6 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.035] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-mono uppercase tracking-[0.18em] text-cyan-300">Live MT5 market-data connection</p>
+              <p className="text-xs font-mono uppercase tracking-[0.18em] text-cyan-300">MT5 account-health connection</p>
               <h2 className="mt-1 text-lg font-semibold text-slate-100">Install the read-only account publisher</h2>
             </div>
             <a href="/MacroLyncAccountPublisher.mq5" className="rounded-lg border border-cyan-300/40 px-3 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-300/10" download>
@@ -431,18 +347,17 @@ export default function AccountsPage() {
             </a>
           </div>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
-            This publisher sends authenticated broker quotes, closed M5/D1 candles, account snapshots and broker-server-day risk telemetry. It does not place, modify or close trades. Public Swissquote/Yahoo data remains reference-only and cannot clear the execution-data gate.
+            This publisher sends authenticated account snapshots, open-position exposure, closed-deal history and broker-server-day governance telemetry. It does not transmit quotes or candles and cannot place, modify or close trades.
           </p>
           <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-slate-300">
             <li>Copy the downloaded file into MT5 <code>MQL5/Experts</code> and compile it in MetaEditor.</li>
             <li>In MT5, open Tools → Options → Expert Advisors and allow WebRequest for <code>https://fidulync.vercel.app</code>.</li>
             <li>Attach the publisher to one chart. Set <code>InpAccountIngestToken</code> to the exact Vercel <code>MT5_ACCOUNT_INGEST_TOKEN</code> value.</li>
-            <li>Set <code>InpMarketWatchSymbols</code> to your broker&apos;s exact names. The default is <code>EURUSD,GBPUSD,USDJPY,XAUUSD</code>; add suffixes such as <code>EURUSD.a</code> if your broker uses them.</li>
-            <li>Keep MT5 online. Quotes publish every 15 seconds; closed M5/D1 history and account-deal history are refreshed automatically.</li>
-            <li>Return to the Desk. The selected account is shared in this browser session; broker data is execution-grade only when a real account, fresh quotes and sufficient fresh candles are verified.</li>
+            <li>Keep MT5 online. Account-health snapshots publish every 15 seconds; deal history is refreshed every five minutes.</li>
+            <li>Return to the Desk. The selected account is shared in this browser session; stale account data remains explicitly unverified.</li>
           </ol>
           <p className="mt-4 text-xs leading-5 text-amber-200/90">
-            The publisher has not been compiled or connected to your broker from this environment. Do not treat the feed as connected until the account, quote and candle timestamps appear fresh in the Desk.
+            The publisher has not been compiled or connected to your broker from this environment. Do not treat the account feed as connected until heartbeat and account timestamps appear fresh.
           </p>
         </section>
 
@@ -492,34 +407,6 @@ export default function AccountsPage() {
             </section>
 
             <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold">Broker market-data integrity</h2>
-                  <p className="mt-1 text-xs text-slate-400">Quotes and candles must both be current and sourced from this real MT5 account.</p>
-                </div>
-                <span className={'rounded-full px-3 py-1 text-xs font-mono ' + (marketData?.executionGrade ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-200')}>
-                  {marketData?.executionGrade ? 'BROKER DATA VERIFIED' : 'NOT EXECUTION-GRADE'}
-                </span>
-              </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
-                  <p className="text-[11px] font-mono tracking-widest text-slate-500">LIVE BID / ASK QUOTES</p>
-                  <p className="mt-2 text-sm font-semibold">{marketData?.quoteExecutionGrade ? 'FRESH · REAL MT5 ACCOUNT' : marketData?.quoteStatus ?? 'WAITING'}</p>
-                  <p className="mt-1 text-xs text-slate-500">Updated: {utcToWat(marketData?.quoteUpdatedAtUtc)} WAT</p>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
-                  <p className="text-[11px] font-mono tracking-widest text-slate-500">CLOSED M5 / D1 CANDLES</p>
-                  <p className="mt-2 text-sm font-semibold">{marketData?.candleExecutionGrade ? 'FRESH · REAL MT5 ACCOUNT' : marketData?.candleStatus ?? 'WAITING'}</p>
-                  <p className="mt-1 text-xs text-slate-500">Latest M5 bar: {utcToWat(marketData?.latestCandleUtc)} WAT</p>
-                  {marketData?.timestampBasis && <p className="mt-1 text-[10px] text-slate-600">Timestamp basis: {marketData.timestampBasis}; broker UTC offset {marketData.serverUtcOffsetMinutes ?? '—'} min.</p>}
-                </div>
-              </div>
-              {(marketData?.reason || marketDataError) && <p className="mt-3 text-xs text-amber-200">{marketDataError ?? marketData?.reason}</p>}
-              {marketData?.timestampCaveat && <p className="mt-3 text-[11px] leading-5 text-slate-500">{marketData.timestampCaveat}</p>}
-              {selected.account_mode !== 'REAL' && <p className="mt-3 text-xs text-amber-200">Demo/contest accounts may be inspected, but they cannot produce execution-grade market data or clear the EA governance gate.</p>}
-            </section>
-
-            <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-semibold">Open broker positions</h2>
@@ -528,9 +415,9 @@ export default function AccountsPage() {
                 <span className="text-xs font-mono text-slate-400">{selected.positions.length} OPEN</span>
               </div>
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-sm">
+                <table className="w-full min-w-[520px] text-left text-sm">
                   <thead className="text-[11px] uppercase tracking-wider text-slate-500">
-                    <tr><th className="py-2">Symbol</th><th>Side</th><th>Volume</th><th>Open</th><th>Current</th><th>SL</th><th>TP</th><th>Net P/L</th></tr>
+                    <tr><th className="py-2">Symbol</th><th>Side</th><th>Volume</th><th>Net P/L</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
                     {selected.positions.map((position) => (
@@ -538,16 +425,12 @@ export default function AccountsPage() {
                         <td className="py-3 font-semibold">{position.symbol}</td>
                         <td>{position.side}</td>
                         <td className="tabular-nums">{number(position.volume, 3)}</td>
-                        <td className="tabular-nums">{number(position.openPrice, 5)}</td>
-                        <td className="tabular-nums">{number(position.currentPrice, 5)}</td>
-                        <td className="tabular-nums">{position.stopLoss === null ? '—' : number(position.stopLoss, 5)}</td>
-                        <td className="tabular-nums">{position.takeProfit === null ? '—' : number(position.takeProfit, 5)}</td>
                         <td className={'tabular-nums font-semibold ' + (position.profit + position.swap >= 0 ? 'text-emerald-300' : 'text-rose-300')}>
                           {money(position.profit + position.swap, selected.currency)}
                         </td>
                       </tr>
                     ))}
-                    {selected.positions.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-slate-500">No open positions in the latest broker snapshot.</td></tr>}
+                    {selected.positions.length === 0 && <tr><td colSpan={4} className="py-6 text-center text-slate-500">No open positions in the latest broker snapshot.</td></tr>}
                   </tbody>
                 </table>
               </div>

@@ -7,17 +7,17 @@ import BrandGlyph, { type BrandGlyphName } from '@/components/BrandGlyph';
 import PlatformFooter from '@/components/PlatformFooter';
 
 const navigationLinks = [
-  { href: '/', label: 'Macro Terminal', icon: 'shield' },
-  { href: '/research', label: 'Research Lab', icon: 'chart' },
-  { href: '/validation', label: 'Strategy Validation', icon: 'trend' },
-  { href: '/#matrix', label: 'Policy Matrix', icon: 'chart' },
+  { href: '/', label: 'Macro Terminal', tabLabel: 'Terminal', icon: 'shield' },
+  { href: '/research', label: 'Research Lab', tabLabel: 'Research', icon: 'chart' },
+  { href: '/validation', label: 'Strategy Validation', tabLabel: 'Validate', icon: 'trend' },
+  { href: '/#matrix', label: 'Policy Matrix', tabLabel: 'Matrix', icon: 'chart' },
   { href: '/#bias', label: 'Pair Bias', icon: 'gauge' },
   { href: '/#catalysts', label: 'Catalysts', icon: 'calendar' },
   { href: '/#regimes', label: 'Cross-Asset', icon: 'radio' },
   { href: '/accounts', label: 'Portfolio & Accounts', icon: 'activity' },
   { href: '/workbench', label: 'Validation Workbench', icon: 'trend' },
   { href: '/faq', label: 'FAQ', icon: 'shield-alert' },
-] as const satisfies readonly { href: string; label: string; icon: BrandGlyphName }[];
+] as const satisfies readonly { href: string; label: string; tabLabel?: string; icon: BrandGlyphName }[];
 
 export default function PlatformShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -132,17 +132,20 @@ export default function PlatformShell({ children }: { children: React.ReactNode 
 
       {!isHome && (
         <nav className="mobile-tabbar" aria-label="Bottom navigation">
-          {navigationLinks.slice(0, 4).map(({ href, label, icon }) => (
-            <Link
-              key={href}
-              href={href}
-              aria-current={pathname === href ? 'page' : undefined}
-              className={`tab-link ${pathname === href ? 'tab-link-active' : ''}`}
-            >
-              <BrandGlyph name={icon} size={19} strokeWidth={pathname === href ? 2.2 : 1.7} />
-              <span>{label}</span>
-            </Link>
-          ))}
+          {navigationLinks.slice(0, 4).map((link) => {
+            const tabLabel = 'tabLabel' in link ? link.tabLabel : link.label;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                aria-current={pathname === link.href ? 'page' : undefined}
+                className={`tab-link ${pathname === link.href ? 'tab-link-active' : ''}`}
+              >
+                <BrandGlyph name={link.icon} size={19} strokeWidth={pathname === link.href ? 2.2 : 1.7} />
+                <span title={link.label}>{tabLabel}</span>
+              </Link>
+            );
+          })}
         </nav>
       )}
     </>

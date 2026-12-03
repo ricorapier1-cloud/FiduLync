@@ -253,14 +253,6 @@ export type MacroSnapshot = {
   vix?: CboeVixData;
 };
 
-export type MarketQuote = {
-  symbol: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'AUDUSD' | 'USDCAD' | 'USDCHF' | 'NZDUSD' | 'XAUUSD';
-  price: number;
-  changePercent: number | null;
-  timestamp: string;
-  source: 'mt5' | 'finnhub';
-};
-
 export type ResearchHypothesis = {
   id: string;
   pair: string;

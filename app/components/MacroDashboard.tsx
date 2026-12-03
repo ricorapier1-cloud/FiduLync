@@ -9,7 +9,7 @@ import DeskTerminal from '@/app/components/DeskTerminal';
 import PairOpportunityBoard from '@/app/components/PairOpportunityBoard';
 import EABridgeDiagnostics from '@/app/components/EABridgeDiagnostics';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
 
 type MacroDashboardProps = {
   initialSnapshot: MacroSnapshot;
@@ -73,7 +73,8 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
     return currencies
       .map((c) => {
         const verifiedPolicy = c.policyRateSource === 'provider' && isFreshByCadence(c.policyRateObservationDate, 'POLICY');
-        const verifiedInflation = c.inflationSource === 'provider' && isFreshByCadence(c.inflationObservationDate, 'MONTHLY');
+        const verifiedInflation = c.inflationSource === 'provider'
+          && isFreshInflationObservation(c.inflationObservationDate, c.inflationProvider);
         const realRate = verifiedPolicy && verifiedInflation ? c.policyRate - c.inflation : null;
         return {
           code: c.code,
@@ -165,7 +166,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
         <a className="macro-refresh" href="#regimes">05 / CROSS-ASSET</a>
         <a className="macro-refresh" href="#gold-research">06 / GOLD RESEARCH</a>
         <a className="macro-refresh" href="#positioning">07 / POSITIONING</a>
-        <a className="macro-refresh" href="#desk-terminal">08 / DESK &amp; EXECUTION</a>
+        <a className="macro-refresh" href="#desk-terminal">08 / BRIDGE MONITORING</a>
         <a className="macro-refresh" href="#health">09 / DATA HEALTH</a>
       </nav>
 
@@ -260,7 +261,8 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             <tbody>
               {currencies.map((currency) => {
                 const verifiedPolicy = currency.policyRateSource === 'provider' && isFreshByCadence(currency.policyRateObservationDate, 'POLICY');
-                const verifiedInflation = currency.inflationSource === 'provider' && isFreshByCadence(currency.inflationObservationDate, 'MONTHLY');
+                const verifiedInflation = currency.inflationSource === 'provider'
+                  && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider);
                 const realRate = verifiedPolicy && verifiedInflation ? currency.policyRate - currency.inflation : null;
                 return (
                   <tr key={currency.code}>
@@ -597,7 +599,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
           </div>
           <span className="macro-section-note mono">{goldContext?.overallState ?? 'UNAVAILABLE'}</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div className="macro-panel p-3 min-w-0 break-words">
             <span className="text-[10px] font-mono text-slate-400">GOLD BIAS SCORE</span>
             <strong className="block text-sm sm:text-lg font-mono mt-1 min-w-0 break-words">{goldContext?.goldBiasScore ?? '—'}</strong>
@@ -612,11 +614,6 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             <span className="text-[10px] font-mono text-slate-400">LIQUIDITY REGIME</span>
             <strong className="block text-sm sm:text-lg font-mono mt-2 min-w-0 break-words">{goldContext?.liquidityRegime ?? 'INSUFFICIENT_EVIDENCE'}</strong>
             <small className="text-[10px] text-slate-500">Cross-asset stress / carry context</small>
-          </div>
-          <div className="macro-panel p-3 min-w-0 break-words">
-            <span className="text-[10px] font-mono text-slate-400">SPOT OBSERVATION</span>
-            <strong className="block text-sm sm:text-lg font-mono mt-2 min-w-0 break-words">{goldContext?.quote.mid === null || goldContext?.quote.mid === undefined ? '—' : goldContext.quote.mid.toFixed(2)}</strong>
-            <small className="text-[10px] text-slate-500">{goldContext?.quote.state ?? 'UNAVAILABLE'} · {goldContext?.quote.quoteTimestampUtc ?? 'NO VERIFIED TIME'}</small>
           </div>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-3">

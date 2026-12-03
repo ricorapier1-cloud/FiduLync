@@ -17,14 +17,21 @@ FiduLync supplies macro context and read-only account telemetry only. Account an
 
 - Endpoint: `GET /api/v1/macro-context?symbol=EURUSD` (or another supported instrument).
 - Authentication: server-side `MACRO_API_TOKEN` bearer credential; `ALGO_PRIVATE_API_KEY` remains a server-side compatibility credential.
-- The endpoint is read-only and returns schema version, macro regime, fundamental bias, decision status, confidence, event risk, invalidation triggers, quote provenance and generated timestamp.
+- The endpoint is read-only and returns schema version, macro regime, fundamental bias, decision status, confidence, event risk, invalidation triggers, macro-source provenance and generated timestamp.
 - XAUUSD uses the dedicated gold macro engine; it is not scored as an ordinary FX currency pair.
-- Provider quotes older than the freshness threshold are returned without a usable price and explicitly marked stale.
 - Missing, unverified, delayed or permission-gated inputs result in `INSUFFICIENT_EVIDENCE`; the EA must fail closed.
 
 No browser login, owner console, customer account, licensing, or publisher registration is required.
 
-## Private portfolio telemetry boundary\n\n- MT5 account data is pushed by a separate read-only publisher to `POST /api/v1/account-sync` using `MT5_ACCOUNT_INGEST_TOKEN`.\n- The dashboard reads `GET /api/v1/accounts` using a different `MT5_ACCOUNT_READ_TOKEN`; both credentials are server-side secrets and are never sent in URLs.\n- Account and deal tables are RLS-enabled, have no browser-role policies or grants, and are accessed only by server routes using the Supabase service role after token validation.\n- The publisher does not collect broker passwords and contains no trade execution functions. Deal timestamps remain broker-server time. Quote/candle timestamps record the current broker-server UTC offset used for conversion; historical bars spanning a DST transition are not approved as exact point-in-time replay data.\n- The initial publisher synchronizes at most 500 recent deal records per cycle. Partial history must be disclosed; incomplete position groups are excluded from trade-level performance metrics.\n\n## Research and validation principles
+## Private portfolio telemetry boundary
+
+- MT5 account data is pushed by a separate read-only publisher to `POST /api/v1/account-sync` using `MT5_ACCOUNT_INGEST_TOKEN`.
+- The dashboard reads `GET /api/v1/accounts` using a different `MT5_ACCOUNT_READ_TOKEN`; both credentials are server-side secrets and are never sent in URLs.
+- Account and deal tables are RLS-enabled, have no browser-role policies or grants, and are accessed only by server routes using the Supabase service role after token validation.
+- The publisher does not collect broker passwords and contains no trade execution functions. Deal timestamps remain broker-server time. Quotes and candles are not sent to MacroLync.
+- The initial publisher synchronizes at most 500 recent deal records per cycle. Partial history must be disclosed; incomplete position groups are excluded from trade-level performance metrics.
+
+## Research and validation principles
 
 - No simulated or fabricated market observations.
 - Display source, observation timestamp, retrieval timestamp, freshness and latency.
@@ -36,6 +43,13 @@ No browser login, owner console, customer account, licensing, or publisher regis
 
 ## External prerequisites
 
-Provider credentials do not automatically grant storage, redistribution or commercial-use rights. FRED, Finnhub and FairEconomy adapters remain disabled unless their explicit approval flags are set after the relevant terms and entitlements are confirmed. Public official sources are used only within their applicable terms.
+Provider credentials do not automatically grant storage, redistribution or commercial-use rights. FRED and Finnhub adapters remain disabled unless the required permissions and approval flags are confirmed. The FairEconomy calendar is used only when its responses pass schema, freshness and forward-coverage validation. Public official sources are used only within their applicable terms.
 
 A Windows MT5 terminal or VPS is not required to run the FiduLync web application. EAs obtain broker prices and technical data directly from their own MT5 terminal.
+
+## Remaining release checks
+
+- CFTC market queries must use exact contract market names; broad prefix matches can consume the API row limit with cross-rate contracts and hide the required currency futures. The percentile is calculated from the latest 52 distinct weekly reports and remains null until all 52 are present.
+- FRED and EIA freshness can only be verified in the deployed environment with approved credentials and storage/use permissions. Never copy those credentials into a terminal transcript, EA, or client bundle.
+- Public macro observations do not provide a complete, verified G8 sovereign 2Y/10Y curve or a 12-month market-implied policy path. Those gates remain closed until authorized, point-in-time sources supply the required series for every currency; no policy-rate or yield proxy is substituted.
+- The MQL5 bridge source is maintained as a read-only context client. MetaEditor compilation, authenticated demo-terminal testing, and live broker heartbeat verification remain pending local MT5/VPS access.

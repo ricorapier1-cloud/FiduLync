@@ -44,13 +44,11 @@ function safeJson(value: unknown): unknown[] {
     const ticket = str(p.ticket, 64);
     const openedAtServer = str(p.openedAtServer, 40);
     const volume = num(p.volume, null);
-    const openPrice = num(p.openPrice, null);
-    const currentPrice = num(p.currentPrice, null);
     const profit = num(p.profit, null);
-    if (!symbol || !['BUY','SELL'].includes(side) || !ticket || !openedAtServer || volume === null || volume < 0 || openPrice === null || openPrice <= 0 || currentPrice === null || currentPrice <= 0 || profit === null) return [];
+    if (!symbol || !['BUY','SELL'].includes(side) || !ticket || !openedAtServer || volume === null || volume < 0 || profit === null) return [];
     return [{
-      ticket, positionId: str(String(p.positionId ?? ''), 64), symbol, side: side === 'BUY' ? 'BUY' : 'SELL', volume, openPrice, currentPrice, profit,
-      swap: num(p.swap, null), stopLoss: num(p.stopLoss, null), takeProfit: num(p.takeProfit, null),
+      ticket, positionId: str(String(p.positionId ?? ''), 64), symbol, side: side === 'BUY' ? 'BUY' : 'SELL', volume, profit,
+      swap: num(p.swap, null),
       openedAtServer, magic: str(String(p.magic ?? ''), 64), comment: str(p.comment ?? '', 120),
     }];
   }) : [];
@@ -67,6 +65,8 @@ export async function POST(request: Request) {
     const payload = record(JSON.parse(raw));
     const account = record(payload?.account);
     if (!payload || !account) return NextResponse.json({ error: 'Invalid account payload.' }, { status: 400, headers });
+    const ignoredLegacyFields = ['quotes', 'candles', 'liveBrokerSpread', 'liveBrokerSpreadUnit', 'spreadSymbol']
+      .filter((field) => payload[field] !== undefined);
 
     const login = str(String(account.login ?? ''), 32);
     const server = str(account.server, 120);
@@ -108,95 +108,6 @@ export async function POST(request: Request) {
     const supabase = getSupabaseAdmin();
     const { error: snapshotError } = await supabase.from('macrolinc_account_snapshots').upsert(snapshot, { onConflict: 'account_key' });
     if (snapshotError) throw snapshotError;
-
-    const allowedMarketSymbols = new Set([
-      'EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'AUDUSD', 'NZDUSD', 'USDCAD', 'USDCHF',
-      'EURJPY', 'GBPJPY', 'AUDJPY', 'CADJPY', 'CHFJPY', 'NZDJPY', 'EURGBP', 'EURAUD',
-      'EURCAD', 'EURCHF', 'EURNZD', 'GBPAUD', 'GBPCAD', 'GBPCHF', 'GBPNZD', 'AUDCAD',
-      'AUDCHF', 'AUDNZD', 'CADCHF', 'NZDCAD', 'NZDCHF',
-    ]);
-    const nowMs = Date.now();
-    const receivedAt = new Date(nowMs).toISOString();
-    const incomingQuotes = Array.isArray(payload.quotes) ? payload.quotes.slice(0, 32) : [];
-    const quotes = incomingQuotes.flatMap((value) => {
-      const quote = record(value);
-      if (!quote) return [];
-      const symbol = str(quote.symbol, 12)?.toUpperCase() ?? '';
-      const bid = num(quote.bid, null);
-      const ask = num(quote.ask, null);
-      const quoteTimeUtc = iso(quote.quoteTimeUtc);
-      const digits = num(quote.digits, null);
-      const point = num(quote.point, null);
-      const spreadPoints = num(quote.spreadPoints, null);
-      const serverUtcOffsetMinutes = num(quote.serverUtcOffsetMinutes, null);
-      const timeBasis = str(quote.timeBasis, 64);
-      if (!allowedMarketSymbols.has(symbol) || bid === null || ask === null || bid <= 0 || ask < bid
-        || !quoteTimeUtc || digits === null || !Number.isInteger(digits) || digits < 0 || digits > 12
-        || point === null || point <= 0 || spreadPoints === null || spreadPoints < 0
-        || serverUtcOffsetMinutes === null || !Number.isInteger(serverUtcOffsetMinutes)
-        || serverUtcOffsetMinutes < -840 || serverUtcOffsetMinutes > 840
-        || timeBasis !== 'BROKER_SERVER_CURRENT_OFFSET') return [];
-      const ageMs = nowMs - Date.parse(quoteTimeUtc);
-      if (!Number.isFinite(ageMs) || ageMs < -30_000 || ageMs > 30_000) return [];
-      return [{
-        account_key: accountKey, symbol, bid, ask, quote_time: quoteTimeUtc, spread_points: spreadPoints,
-        digits, point, server_utc_offset_minutes: serverUtcOffsetMinutes, time_basis: timeBasis,
-        broker: snapshot.broker, server: snapshot.server, received_at: receivedAt,
-      }];
-    });
-    if (quotes.length) {
-      const { error: quoteError } = await supabase.from('macrolinc_market_quotes')
-        .upsert(quotes, { onConflict: 'account_key,symbol' });
-      if (quoteError) throw quoteError;
-    }
-
-    const incomingCandles = Array.isArray(payload.candles) ? payload.candles.slice(0, 2_000) : [];
-    const candles = incomingCandles.flatMap((value) => {
-      const candle = record(value);
-      if (!candle || candle.isClosed !== true) return [];
-      const symbol = str(candle.symbol, 12)?.toUpperCase() ?? '';
-      const timeframe = str(candle.timeframe, 4)?.toUpperCase() ?? '';
-      const barTimeUtc = iso(candle.barTimeUtc);
-      const open = num(candle.open, null), high = num(candle.high, null);
-      const low = num(candle.low, null), close = num(candle.close, null);
-      const tickVolume = num(candle.tickVolume, 0) ?? 0;
-      const spreadPoints = num(candle.spreadPoints, 0) ?? 0;
-      const realVolume = num(candle.realVolume, 0) ?? 0;
-      const digits = num(candle.digits, null), point = num(candle.point, null);
-      const serverUtcOffsetMinutes = num(candle.serverUtcOffsetMinutes, null);
-      const timeBasis = str(candle.timeBasis, 64);
-      if (!allowedMarketSymbols.has(symbol) || !['M5', 'D1'].includes(timeframe) || !barTimeUtc
-        || open === null || high === null || low === null || close === null
-        || open <= 0 || high <= 0 || low <= 0 || close <= 0
-        || high < low || open < low || open > high || close < low || close > high
-        || tickVolume < 0 || spreadPoints < 0 || realVolume < 0
-        || digits === null || !Number.isInteger(digits) || digits < 0 || digits > 12
-        || point === null || point <= 0
-        || serverUtcOffsetMinutes === null || !Number.isInteger(serverUtcOffsetMinutes)
-        || serverUtcOffsetMinutes < -840 || serverUtcOffsetMinutes > 840
-        || timeBasis !== 'BROKER_SERVER_CURRENT_OFFSET') return [];
-      const ageMs = nowMs - Date.parse(barTimeUtc);
-      const maxAgeMs = timeframe === 'M5' ? 48 * 60 * 60_000 : 180 * 86_400_000;
-      if (!Number.isFinite(ageMs) || ageMs < -30_000 || ageMs > maxAgeMs) return [];
-      return [{
-        account_key: accountKey, symbol, timeframe, bar_time: barTimeUtc,
-        open, high, low, close, tick_volume: Math.trunc(tickVolume),
-        spread_points: spreadPoints, real_volume: Math.trunc(realVolume),
-        is_closed: true, digits, point, server_utc_offset_minutes: serverUtcOffsetMinutes,
-        time_basis: timeBasis, received_at: receivedAt,
-      }];
-    });
-    if (candles.length) {
-      const { error: candleError } = await supabase.from('macrolinc_market_candles')
-        .upsert(candles, { onConflict: 'account_key,symbol,timeframe,bar_time' });
-      if (candleError) throw candleError;
-      await Promise.all([
-        supabase.from('macrolinc_market_candles').delete().eq('account_key', accountKey)
-          .eq('timeframe', 'M5').lt('bar_time', new Date(nowMs - 7 * 86_400_000).toISOString()),
-        supabase.from('macrolinc_market_candles').delete().eq('account_key', accountKey)
-          .eq('timeframe', 'D1').lt('bar_time', new Date(nowMs - 180 * 86_400_000).toISOString()),
-      ]);
-    }
 
     const incomingDeals = Array.isArray(payload.deals) ? payload.deals.slice(0, 500) : [];
     const deals = incomingDeals.flatMap((value) => {
@@ -245,19 +156,9 @@ export async function POST(request: Request) {
     const openCurrencyLegs = Array.isArray(payload.openCurrencyLegs)
       ? payload.openCurrencyLegs.filter((value): value is string => typeof value === 'string' && /^[A-Z0-9._-]{3,16}$/.test(value)).slice(0, 32)
       : null;
-    const liveBrokerSpread = num(payload.liveBrokerSpread, null);
-    const rawSpreadUnit = str(payload.liveBrokerSpreadUnit, 8);
-    const liveBrokerSpreadUnit = rawSpreadUnit === 'PRICE' || rawSpreadUnit === 'POINTS' ? rawSpreadUnit : null;
-    const spreadSymbol = str(payload.spreadSymbol, 16);
-    const spreadProvided = payload.liveBrokerSpread !== undefined && payload.liveBrokerSpread !== null;
-    const spreadValid = spreadProvided
-      ? liveBrokerSpread !== null && liveBrokerSpread >= 0 && liveBrokerSpreadUnit !== null
-        && spreadSymbol !== null
-      : payload.liveBrokerSpreadUnit === undefined || payload.liveBrokerSpreadUnit === null;
     if (snapshot.account_mode === 'REAL' && dailyClosedTrades !== null && Number.isSafeInteger(dailyClosedTrades) && dailyClosedTrades >= 0
       && dailyLosses !== null && Number.isSafeInteger(dailyLosses) && dailyLosses >= 0
-      && dailyLosses <= dailyClosedTrades && dailyStatsTimeBasis === 'BROKER_SERVER_DAY'
-      && spreadValid) {
+      && dailyLosses <= dailyClosedTrades && dailyStatsTimeBasis === 'BROKER_SERVER_DAY') {
       try {
         const heartbeat = await recordMT5Heartbeat({
           accountKey,
@@ -270,9 +171,6 @@ export async function POST(request: Request) {
           dailyLosses,
           dailyStatsTimeBasis: 'BROKER_SERVER_DAY',
           openCurrencyLegs,
-          liveBrokerSpread,
-          liveBrokerSpreadUnit: liveBrokerSpread === null ? null : liveBrokerSpreadUnit,
-          spreadSymbol,
           timestampUtc: observedAt,
         });
         heartbeatStatus = 'ACCEPTED';
@@ -287,8 +185,7 @@ export async function POST(request: Request) {
       accountKey,
       positionsReceived: snapshot.positions.length,
       dealsReceived: deals.length,
-      quotesReceived: quotes.length,
-      candlesReceived: candles.length,
+      ignoredLegacyFields,
       heartbeatStatus,
       heartbeatGovernanceVerified,
       observedAtUtc: observedAt,

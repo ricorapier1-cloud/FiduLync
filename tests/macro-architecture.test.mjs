@@ -48,13 +48,15 @@ test('security: commercial account/store surfaces redirect and retired storefron
   ]) assert.equal(existsSync(new URL(retiredPath, import.meta.url)), false, retiredPath);
 });
 
-test('architecture: quote display and polling are consolidated into the Swissquote desk terminal', () => {
+test('architecture: web desk separates macro research from account and kill-switch monitoring', () => {
   const dashboard = read('../app/components/MacroDashboard.tsx');
   const desk = read('../app/components/DeskTerminal.tsx');
   assert.doesNotMatch(dashboard, /api\/macro\/quotes|macro-quote-strip|MarketQuote|initialQuotes/);
-  assert.match(desk, /api\/v1\/live-quotes/);
-  assert.match(desk, /PUBLIC REFERENCE BBO/);
-  assert.match(desk, /BROKER-VERIFIED MT5 QUOTES/);
+  assert.match(desk, /MT5 BRIDGE · MONITORING ONLY/);
+  assert.match(desk, /api\/v1\/mt5-status/);
+  assert.match(desk, /api\/v1\/macro-kill-switch/);
+  assert.match(desk, /Broker health does not alter any fundamental score or directional macro verdict/);
+  assert.doesNotMatch(desk, /api\/v1\/live-quotes|api\/v1\/intraday-candles|PUBLIC REFERENCE BBO|BROKER-VERIFIED MT5 QUOTES/);
 });
 
 test('architecture: /analytics routes to the live cross-asset matrix', () => {
@@ -103,13 +105,13 @@ test('public MT5 bridge is read-only macro context with no licensing, heartbeat 
   const bridge = read('../public/mql5/MacroLyncBridge.mqh');
   assert.match(bridge, /api\/v1\/macro-context/);
   assert.match(bridge, /x-macro-key/);
-  assert.match(bridge, /safe_to_trade = false/);
   assert.match(bridge, /allowedToTrade/);
   assert.match(bridge, /newsLockoutActive/);
   assert.match(bridge, /activeSession/);
   assert.match(bridge, /macroRiskRegime/);
   assert.match(bridge, /directionalVerdict/);
-  assert.match(bridge, /macro_allowed_to_trade = context\.allowed_to_trade/);
+  assert.match(bridge, /context\.allowed_to_trade = allowed == "true"/);
+  assert.doesNotMatch(bridge, /MacroLyncSignal|GetSignal|atr_sl_pips|atr_tp_pips|spread|SymbolInfoTick/);
   assert.doesNotMatch(bridge, /license_key|LogClosedTrade|MacroLyncSendHeartbeat|SimulateTesterSignal|api\/v1\/macro-signal/i);
   for (const legacyFile of [
     '../public/downloads/AlgoLync_EA_README.txt',

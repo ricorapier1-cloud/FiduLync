@@ -2,10 +2,8 @@ import { NextResponse } from 'next/server';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { G8_PAIRS, generatePairDossier } from '@/lib/macro/dossierEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
-import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
-import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,31 +25,15 @@ type Candidate = {
   nextCatalyst: { title: string; scheduledAt: string; impact: 'High' | 'Medium' } | null;
   eventRiskLockout: boolean;
   eventRiskVerified: boolean;
-  tradeReadiness: 'RESEARCH_ONLY_NOT_VALIDATED' | 'AWAIT_TECHNICAL_CONFIRMATION' | 'BLOCKED_CALENDAR_UNAVAILABLE' | 'BLOCKED_EVENT_LOCKOUT';
+  eventRiskStatus: 'PROVIDER_CALENDAR' | 'PAIR_EVENT_LOCKOUT' | 'UNVERIFIED_CALENDAR';
   uncrowded: boolean;
   baseCrowdingPercentile: number | null;
   quoteCrowdingPercentile: number | null;
 };
 
-function readiness(
-  calendarVerified: boolean,
-  eventLockout: boolean,
-  strategyValidated: boolean,
-  pointInTimeVerified: boolean,
-): Candidate['tradeReadiness'] {
-  if (!strategyValidated || !pointInTimeVerified) return 'RESEARCH_ONLY_NOT_VALIDATED';
-  if (!calendarVerified) return 'BLOCKED_CALENDAR_UNAVAILABLE';
-  if (eventLockout) return 'BLOCKED_EVENT_LOCKOUT';
-  return 'AWAIT_TECHNICAL_CONFIRMATION';
-}
-
 export async function GET() {
   try {
-    const [snapshot, validationGate, pointInTimeIntegrity] = await Promise.all([
-      getMacroSnapshot(),
-      getStrategyValidationGate(),
-      getPointInTimeIntegrity(),
-    ]);
+    const snapshot = await getMacroSnapshot();
     const calendarVerified = isForwardCalendarVerified(snapshot);
     const goldEventRisk = evaluatePairEventRisk(snapshot, 'XAUUSD', Date.now());
     const gold = await buildGoldMacroContext(snapshot).catch((error) => {
@@ -73,9 +55,9 @@ export async function GET() {
         const quote = snapshot.currencies.find((item) => item.code === dossier.quote);
         const essential = [
           base?.policyRateSource === 'provider' && isFreshByCadence(base.policyRateObservationDate, 'POLICY'),
-          base?.inflationSource === 'provider' && isFreshByCadence(base.inflationObservationDate, 'MONTHLY'),
+          base?.inflationSource === 'provider' && isFreshInflationObservation(base.inflationObservationDate, base.inflationProvider),
           quote?.policyRateSource === 'provider' && isFreshByCadence(quote.policyRateObservationDate, 'POLICY'),
-          quote?.inflationSource === 'provider' && isFreshByCadence(quote.inflationObservationDate, 'MONTHLY'),
+          quote?.inflationSource === 'provider' && isFreshInflationObservation(quote.inflationObservationDate, quote.inflationProvider),
         ];
         const baseCotPosition = snapshot.cot.find((item) => item.market === dossier.base && item.sampleSize !== undefined
           && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
@@ -105,7 +87,8 @@ export async function GET() {
           nextCatalyst: dossier.nextCatalyst,
           eventRiskLockout: dossier.eventRiskLockout,
           eventRiskVerified: calendarVerified,
-          tradeReadiness: readiness(calendarVerified, dossier.eventRiskLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
+          eventRiskStatus: !calendarVerified ? 'UNVERIFIED_CALENDAR'
+            : dossier.eventRiskLockout ? 'PAIR_EVENT_LOCKOUT' : 'PROVIDER_CALENDAR',
         };
       });
 
@@ -130,7 +113,8 @@ export async function GET() {
         nextCatalyst: nextGoldEvent ? { title: nextGoldEvent.title, scheduledAt: nextGoldEvent.scheduledAt, impact: nextGoldEvent.impact } : null,
         eventRiskLockout: goldEventLockout,
         eventRiskVerified: calendarVerified,
-        tradeReadiness: readiness(calendarVerified, goldEventLockout, validationGate.verified, pointInTimeIntegrity.status === 'VERIFIED'),
+        eventRiskStatus: !calendarVerified ? 'UNVERIFIED_CALENDAR'
+          : goldEventLockout ? 'PAIR_EVENT_LOCKOUT' : 'PROVIDER_CALENDAR',
       } : null;
 
     // Reserve one slot for independently evidenced XAU/USD whenever its
@@ -151,14 +135,10 @@ export async function GET() {
       snapshotAsOfUtc: snapshot.asOf,
       dataSourceState: snapshot.source,
       confidenceBasis: 'EVIDENCE_COMPLETENESS_NOT_WIN_PROBABILITY',
-      strategyValidationStatus: validationGate.status,
-      strategyValidationBlockers: validationGate.blockers,
-      pointInTimeIntegrityStatus: pointInTimeIntegrity.status,
-      pointInTimeIntegrityBlockers: pointInTimeIntegrity.blockers,
       status: candidates.length ? 'CANDIDATES_AVAILABLE' : 'NO_QUALIFIED_CANDIDATES',
       candidates,
-      methodology: 'Screens the configured primary FX watchlist (EUR/USD, GBP/USD and USD/JPY) and the independent XAU/USD macro engine. Satellite FX crosses are excluded from the primary desk shortlist. FX candidates require fresh provider policy and inflation evidence; COT and yield inputs increase evidence coverage. Gold uses official Treasury history, CBOE VIX, CFTC positioning and optional approved FRED credit-spread evidence. Scores rank relative macro evidence; they are not a calibrated win probability.',
-      disclaimer: 'Research shortlist only. A candidate is not an entry signal. Verify event risk, broker quotes, technical structure, spread, session and EA-enforced account risk before any trade.',
+      methodology: 'Screens the configured primary FX watchlist (EUR/USD, GBP/USD and USD/JPY) and the independent XAU/USD macro engine. FX scores require fresh provider policy-rate and inflation evidence; fresh COT and sovereign-yield observations increase evidence coverage. Gold uses official Treasury history, CBOE VIX, current 52-week CFTC positioning and optional approved FRED credit-spread evidence. Scores and directional verdicts use macro data only and are not a win probability; event-risk lockouts are reported separately.',
+      disclaimer: 'Institutional fundamental research only. No broker quote, candle, spread, session, account-health or execution input contributes to candidate scores or directional verdicts. Calendar status must be respected by consuming EAs.',
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   } catch (error) {
     console.error('Macro opportunity ranking failed:', error);

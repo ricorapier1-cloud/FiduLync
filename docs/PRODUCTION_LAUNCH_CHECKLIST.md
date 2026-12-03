@@ -36,10 +36,9 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 
 ## Data availability and provider permissions
 
-- Swissquote supplies the terminal's four-symbol bid/ask feed without a user API key. It is a quote source, not a complete FX candle history feed.
 - U.S. Treasury daily nominal/TIPS yields, Cboe daily VIX closes, CFTC weekly COT, BLS, BIS, ECB, BoE, BoC, Riksbank, Norges Bank and World Bank public data provide the no-paid-key research baseline.
 - EIA requires the configured EIA API key for daily energy observations.
-- FRED remains permission-gated. When disabled, the active macro snapshot strips cached FRED-derived values and the gold model uses validated Treasury history plus Cboe VIX, CFTC positioning and the available Swissquote quote. Treasury's 3-month constant-maturity yield is labelled as a proxy for the DTB3 input (not an exact series match); the optional ICE BofA high-yield credit-spread component remains unavailable.
+- FRED remains permission-gated. When disabled, the active macro snapshot strips cached FRED-derived values and the gold model uses validated Treasury history plus Cboe VIX and CFTC positioning. Treasury's 3-month constant-maturity yield is labelled as a proxy for the DTB3 input (not an exact series match); the optional ICE BofA high-yield credit-spread component remains unavailable.
 - Calendar ingestion tries permission-approved FMP and Finnhub adapters before the public FairEconomy weekly feeds. A schedule is verified only when the provider response is schema-valid, its forward window covers at least 72 hours, and the coverage scope includes USD/EUR/JPY/GBP/CHF. A valid empty event array is treated as a verified zero-event schedule; malformed or failed responses are not. The last verified schedule is retained in the private Supabase macro snapshot until its forward coverage falls below 72 hours. Only simultaneous adapter failure plus expired cached coverage, or a verified high-impact event for the pair currencies inside its blackout, sets the calendar lockout. FOMC/NFP/CPI use ±45 minutes; other Tier-1 events use ±30 minutes.
 - Do not set a provider approval flag merely because an API key exists. Confirm applicable personal-plan, caching, display and storage rights first.
 
@@ -50,7 +49,7 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 3. Set InpMacroApiToken to the dedicated MACRO_API_TOKEN value. Never use CRON_SECRET.
 4. In MT5, open Tools → Options → Expert Advisors and allow WebRequest to https://fidulync.vercel.app.
 5. Call MacroLyncGetMacroContext(symbol, context). Require macroConvictionScore >= 65, liquidityWindowActive=true (07:00–11:30 UTC London or 12:00–16:30 UTC New York), regimeAlignment=ALIGNED, fresh pair-specific calendar verification, and the existing point-in-time / strategy-validation gates. Treat a null conviction score, missing required factor, VIX multiplier 0, unverified calendar, or news_lockout=true as ABSTAIN. Macro conviction is a deterministic factor score, not a win probability.
-6. Keep technical analysis, entries/exits, broker orders, stops, sizing and risk controls inside the EA. The compatibility MacroLyncGetSignal wrapper always sets safe_to_trade=false; it never authorizes a trade.
+6. Keep technical analysis, entries/exits, broker orders, stops, sizing and risk controls inside the EA. MacroLyncGetMacroContext supplies macro bias and governance only; it is not an entry signal.
 7. Compile in MetaEditor, resolve every compiler warning/error and validate the authenticated HTTP 200 response on a demo account before connecting a live EA.
 
 ## Private MT5 account connector
@@ -59,16 +58,16 @@ The service API also accepts MACROLYNC_API_SECRET or the legacy ALGO_PRIVATE_API
 2. Set separate random `MT5_ACCOUNT_INGEST_TOKEN` and `MT5_ACCOUNT_READ_TOKEN` values in Vercel Production (32+ characters each). Redeploy after setting them.
 3. In MT5, allow `https://fidulync.vercel.app` in Tools → Options → Expert Advisors → Allow WebRequest.
 4. Install `public/MacroLyncAccountPublisher.mq5` under MQL5/Experts, compile in MetaEditor, attach it to a chart, and set `InpAccountIngestToken` to the ingest token.
-5. Open `/accounts`, enter the read token, and verify that account observation time, positions, deal history, authenticated broker quotes and closed M5/D1 candle timestamps update.
+5. Open `/accounts`, enter the read token, and verify that account observation time, open positions, and deal history update.
 6. Verify the account mode, deposit currency, broker server and P&L against the MT5 terminal before relying on analytics.
 
-The publisher is read-only and has no order execution functions. It sends broker quotes every 15 seconds, closed M5/D1 bars and up to 500 deal records every five minutes. Deal times are explicitly broker-server times; only the observation timestamp is UTC. Revoke the relevant Vercel token to disable ingestion or dashboard reads.
+The publisher is read-only and has no order execution functions. It sends account-health snapshots every 15 seconds and up to 500 deal records every five minutes. Deal times are explicitly broker-server times; only the account observation timestamp is UTC. It does not publish quotes or candles. Revoke the relevant Vercel token to disable ingestion or dashboard reads.
 
 ## Release gates
 
 - npm ci succeeds with zero reported vulnerabilities.
 - npm run build passes lint, TypeScript, tests and Next.js production compilation.
-- /api/v1/live-quotes returns valid, timestamped bid/ask/spread observations for EURUSD, GBPUSD, XAUUSD and USDJPY.
+- Web intraday quote, candle and setup APIs remain retired; technical analysis is performed inside each EA.
 - /api/v1/top-pairs ranks only fresh, provider-backed macro candidates and does not claim calibrated win probabilities.
 - /api/v1/macro-context?symbol=EURUSD returns HTTP 200 only with the configured read-only service credential.
 - Calendar-unavailable and insufficient-evidence states remain fail-closed.

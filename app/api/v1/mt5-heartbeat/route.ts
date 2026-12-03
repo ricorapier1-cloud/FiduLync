@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { deriveMT5AccountKey, recordMT5Heartbeat, isFreshMT5Timestamp } from '@/lib/quant/mt5Heartbeat';
-import { getMt5AccountMarketIdentity } from '@/lib/mt5AccountMarketData';
+import { getMt5AccountMarketIdentity } from '@/lib/mt5AccountAccess';
 import { evaluateSovereignShield } from '@/lib/quant/sovereignShield';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
@@ -70,13 +70,6 @@ export async function POST(request: Request) {
   const dailyLosses = typeof body.dailyLosses === 'number'
     && Number.isSafeInteger(body.dailyLosses) ? body.dailyLosses : null;
   const dailyStatsTimeBasis = body.dailyStatsTimeBasis;
-  const hasSpread = body.liveBrokerSpread !== undefined && body.liveBrokerSpread !== null;
-  const liveBrokerSpread = typeof body.liveBrokerSpread === 'number'
-    && Number.isFinite(body.liveBrokerSpread) && body.liveBrokerSpread >= 0
-    ? body.liveBrokerSpread : null;
-  const liveBrokerSpreadUnit = body.liveBrokerSpreadUnit === 'PRICE' || body.liveBrokerSpreadUnit === 'POINTS'
-    ? body.liveBrokerSpreadUnit : null;
-  const spreadSymbol = typeof body.spreadSymbol === 'string' ? body.spreadSymbol.trim().toUpperCase() : null;
 
   let openCurrencyLegs: string[] | null = null;
   if (body.openCurrencyLegs !== undefined && body.openCurrencyLegs !== null) {
@@ -93,13 +86,9 @@ export async function POST(request: Request) {
     || dailyClosedTrades === null || dailyClosedTrades < 0
     || dailyLosses === null || dailyLosses < 0 || dailyLosses > dailyClosedTrades
     || dailyStatsTimeBasis !== 'BROKER_SERVER_DAY'
-    || !timestampUtc || !isFreshMT5Timestamp(timestampUtc)
-    || (hasSpread && (liveBrokerSpread === null || liveBrokerSpreadUnit === null))
-    || (hasSpread && (!spreadSymbol || !/^[A-Z0-9._-]{3,16}$/.test(spreadSymbol)))
-    || (!hasSpread && body.liveBrokerSpreadUnit !== undefined && body.liveBrokerSpreadUnit !== null)
-    || (spreadSymbol !== null && !/^[A-Z0-9._-]{3,16}$/.test(spreadSymbol))) {
+    || !timestampUtc || !isFreshMT5Timestamp(timestampUtc)) {
     return NextResponse.json({
-      error: 'Incomplete or invalid MT5 heartbeat. Require broker identity, positive equity/balance, explicit daily counts, broker-day basis and a fresh timezone-aware UTC timestamp. A supplied spread requires an explicit PRICE or POINTS unit.',
+      error: 'Incomplete or invalid MT5 heartbeat. Require broker identity, positive equity/balance, explicit daily counts, broker-day basis and a fresh timezone-aware UTC timestamp.',
     }, { status: 422 });
   }
 
@@ -126,9 +115,6 @@ export async function POST(request: Request) {
       dailyLosses,
       dailyStatsTimeBasis: 'BROKER_SERVER_DAY',
       openCurrencyLegs,
-      liveBrokerSpread,
-      liveBrokerSpreadUnit,
-      spreadSymbol,
       timestampUtc,
       accountKey: typeof body.accountKey === 'string' ? body.accountKey : undefined,
     });

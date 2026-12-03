@@ -10,9 +10,10 @@ test('authenticated MT5 status handshake exposes only read-only verified heartbe
   const heartbeat = read('../lib/quant/mt5Heartbeat.ts');
   assert.match(route, /isAuthorizedMt5AccountRead\(request\)/);
   assert.match(route, /getLatestMT5Heartbeat\(accountKey, true\)/);
-  for (const field of ['lastHeartbeatUtc', 'heartbeatAgeSeconds', 'connectedBrokerServer', 'accountEquity', 'accountBalance', 'liveSpread', 'dailyTradeCount', 'dailyLossCount']) {
+  for (const field of ['lastHeartbeatUtc', 'heartbeatAgeSeconds', 'connectedBrokerServer', 'accountEquity', 'accountBalance', 'dailyTradeCount', 'dailyLossCount']) {
     assert.match(route, new RegExp(field));
   }
+  assert.doesNotMatch(route, /liveSpread|spreadPoints|spreadSymbol/);
   assert.match(route, /authStatus: 'VERIFIED'/);
   assert.match(route, /authStatus: 'INVALID TOKEN'/);
   assert.match(page, /token\.trim\(\)\.length < 32/);
@@ -28,14 +29,14 @@ test('MT5 Account Link returns to root and no literal retired desk route remains
   assert.doesNotMatch(page, /href=["']\/desk["']/);
 });
 
-test('macro conviction remains evidence-gated and applies yield, policy path, COT and VIX controls', () => {
+test('macro conviction remains evidence-gated and applies yield, policy, COT and VIX controls', () => {
   const engine = read('../lib/macro/macroConviction.ts');
   const route = read('../app/api/v1/macro-context/route.ts');
   for (const currency of ['USD', 'EUR', 'JPY', 'GBP', 'CHF', 'AUD', 'CAD', 'NZD']) assert.ok(engine.includes(currency));
   assert.match(engine, /twoYearYieldSpreadBps/);
   assert.match(engine, /tenYearYieldSpreadBps/);
-  assert.match(engine, /forwardPolicyPathSpreadBps/);
-  assert.match(engine, /FRESH_CFTC_COT_PERCENTILE_MISSING/);
+  assert.doesNotMatch(engine, /forwardPolicyRateSource|forwardPolicyPathSpreadBps/);
+  assert.match(engine, /PAIR_COT_PERCENTILE_CROWDING_INPUT_UNAVAILABLE/);
   assert.match(engine, /percentile >= 90/);
   assert.match(engine, /percentile <= 10/);
   assert.match(engine, /vix\.value >= 28/);
@@ -52,11 +53,11 @@ test('macro conviction remains evidence-gated and applies yield, policy path, CO
   assert.match(route, /regimeAlignment: effectiveRegimeAlignment/);
 });
 
-test('macro conviction never fabricates missing sovereign yield or forward policy path observations', () => {
+test('macro conviction never fabricates missing sovereign yield or policy observations', () => {
   const engine = read('../lib/macro/macroConviction.ts');
-  assert.match(engine, /FRESH_PROVIDER_2Y_SOVEREIGN_YIELD_MISSING/);
-  assert.match(engine, /FRESH_PROVIDER_10Y_SOVEREIGN_YIELD_MISSING/);
-  assert.match(engine, /FRESH_PROVIDER_12M_FORWARD_POLICY_PATH_MISSING/);
+  assert.match(engine, /PAIR_2Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE/);
+  assert.match(engine, /PAIR_10Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE/);
+  assert.match(engine, /FRESH_PROVIDER_POLICY_RATE_MISSING/);
   assert.match(engine, /normalizedScore: null/);
   assert.match(engine, /let macroConvictionScore: number \| null = null/);
   assert.doesNotMatch(engine, /twoYearYield\s*\?\?\s*0|tenYearYield\s*\?\?\s*0|forwardPolicyRate12m\s*\?\?\s*0/);
@@ -85,9 +86,18 @@ test('macro freshness follows quarterly, monthly, weekly and business-day public
   assert.match(freshness, /DAILY: 4/);
   assert.match(legacyFreshness, /DAILY: 4/);
   assert.match(telemetry, /isFresh\(usd\?\.gdpObservationDate, 'QUARTERLY'\)/);
-  assert.match(telemetry, /isFresh\(usd\?\.inflationObservationDate, 'MONTHLY'\)/);
+  assert.match(telemetry, /isFreshInflationObservation\(usd\?\.inflationObservationDate, usd\?\.inflationProvider\)/);
   assert.match(telemetry, /isFresh\(item\.reportDate, 'WEEKLY'\)/);
   assert.match(telemetry, /latestDate\(\.\.\.snapshot\.cot\.map\(\(item\) => item\.reportDate\)\)/);
+});
+
+test('CFTC queries isolate exact markets and percentiles use a trailing 52-report window', () => {
+  const cot = read('../lib/macro/cotStatistics.ts');
+  const source = read('../lib/macroData.ts');
+  assert.match(cot, /market_and_exchange_names =/);
+  assert.doesNotMatch(source, /market_and_exchange_names like/);
+  assert.match(cot, /\.slice\(0, 52\)/);
+  assert.match(source, /getTrailingCotStatistics\(history\)/);
 });
 
 test('provider latency is measured around adapter responses and is not fabricated for unconfigured providers', () => {
@@ -162,19 +172,13 @@ test('global kill switch is server-authenticated, persisted, and fail-closed in 
   }
 });
 
-test('heartbeat writes use a dedicated credential when configured and preserve explicit spread units', () => {
+test('heartbeat writes use a dedicated credential and exclude broker spread telemetry', () => {
   const heartbeatRoute = read('../app/api/v1/mt5-heartbeat/route.ts');
   const accountSync = read('../app/api/v1/account-sync/route.ts');
   const heartbeat = read('../lib/quant/mt5Heartbeat.ts');
   const status = read('../app/api/v1/mt5-status/route.ts');
-  const migration = read('../supabase/migrations/20261202093000_add_mt5_heartbeat_spread_unit.sql');
   assert.match(heartbeatRoute, /const validTokens = dedicatedIngestToken\s*\n\s*\? \[dedicatedIngestToken\]/);
-  assert.match(heartbeatRoute, /liveBrokerSpreadUnit === 'PRICE' \|\| body\.liveBrokerSpreadUnit === 'POINTS'/);
-  assert.match(heartbeatRoute, /hasSpread && \(liveBrokerSpread === null \|\| liveBrokerSpreadUnit === null\)/);
-  assert.match(accountSync, /liveBrokerSpreadUnit: liveBrokerSpread === null \? null : liveBrokerSpreadUnit/);
-  assert.match(heartbeat, /live_broker_spread_unit: payload\.liveBrokerSpreadUnit \?\? null/);
-  assert.match(status, /heartbeat\.liveBrokerSpreadUnit === 'PRICE'/);
-  assert.match(status, /heartbeat\.liveBrokerSpreadUnit === 'POINTS'/);
-  assert.match(migration, /live_broker_spread_unit text/);
-  assert.match(migration, /'PRICE', 'POINTS'/);
+  assert.match(accountSync, /ignoredLegacyFields/);
+  assert.doesNotMatch(heartbeatRoute + heartbeat + status, /liveBrokerSpread|live_broker_spread_unit|spreadSymbol|liveSpread|spreadPoints/);
+  assert.match(accountSync, /ignoredLegacyFields = \['quotes', 'candles', 'liveBrokerSpread'/);
 });

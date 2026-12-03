@@ -59,9 +59,8 @@ test('MT5 account currency is normalized and validated before Intl currency form
 test('MT5 timestamp validators accept ISO-8601 UTC offsets and reject over-escaped digit patterns', () => {
   const ingest = read('../app/api/v1/account-sync/route.ts');
   const heartbeat = read('../lib/quant/mt5Heartbeat.ts');
-  const feeds = read('../lib/marketFeeds.ts');
   const expected = String.raw`[+-]\d{2}:?\d{2}`;
-  for (const source of [ingest, heartbeat, feeds]) {
+  for (const source of [ingest, heartbeat]) {
     assert.ok(source.includes(expected), 'timestamp regex must match numeric timezone offsets');
     assert.ok(!source.includes(String.raw`[+-]\\d{2}`), 'regex must not match a literal backslash-d sequence');
   }
@@ -76,13 +75,6 @@ test('account deal ingestion rejects missing financial facts instead of coercing
   assert.match(ingest, /const swap = num\(deal\.swap, null\)/);
   assert.match(ingest, /const fee = num\(deal\.fee, null\)/);
   assert.match(ingest, /costs_verified: commission !== null && swap !== null && fee !== null/);
-});
-
-
-test('MT5 candle retrieval selects the newest bars and restores chronological order', () => {
-  const marketData = read('../lib/mt5AccountMarketData.ts');
-  assert.match(marketData, /order\('bar_time', \{ ascending: false \}\)\.limit\(timeframe === 'M5' \? 300 : 60\)/);
-  assert.match(marketData, /return \(data \?\? \[\]\)\.reverse\(\)/);
 });
 
 
@@ -111,9 +103,8 @@ test('MT5 macro bridge heartbeat sends a complete authenticated broker-server-da
     assert.match(bridge, /accountBalance/);
     assert.match(bridge, /dailyClosedTrades/);
     assert.match(bridge, /dailyLosses/);
-    assert.match(bridge, /liveBrokerSpreadUnit/);
     assert.match(bridge, /InpMt5IngestToken/);
-    assert.match(bridge, /spreadSymbol/);
+    assert.doesNotMatch(bridge, /liveBrokerSpread|spreadSymbol|SymbolInfoTick|MacroLyncSignal|GetSignal/);
     assert.doesNotMatch(bridge, /TimeToString\(TimeGMT\(\)/);
   }
   assert.equal(bridges[0], bridges[1]);

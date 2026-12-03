@@ -74,3 +74,17 @@ export function isFreshByCadence(
   const ageMs = nowTimestamp - observedAt;
   return ageMs >= -5 * 60_000 && ageMs <= CADENCE_MAX_AGE_DAYS[cadence] * 86_400_000;
 }
+
+export function isFreshInflationObservation(
+  observationPeriod: string | undefined,
+  provider: string | undefined,
+  nowTimestamp = Date.now(),
+): boolean {
+  if (!observationPeriod) return false;
+  if (provider === 'World Bank') {
+    const annualPeriod = /^(\d{4})$/.exec(observationPeriod.trim());
+    return isFreshByCadence(annualPeriod ? `${annualPeriod[1]}-12` : observationPeriod, 'ANNUAL', nowTimestamp);
+  }
+  const monthlyPeriod = /^(\d{4})-(\d{2})-01$/.exec(observationPeriod.trim());
+  return isFreshByCadence(monthlyPeriod ? `${monthlyPeriod[1]}-${monthlyPeriod[2]}` : observationPeriod, 'MONTHLY', nowTimestamp);
+}
