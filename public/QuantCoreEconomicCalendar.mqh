@@ -13,7 +13,7 @@ input int  InpQCEventRefreshSeconds = 60;
 input int  InpQCEventPreMinutes = 30;
 input int  InpQCEventPostMinutes = 30;
 input int  InpQCTierOnePreMinutes = 45;
-input int  InpQCTierOnePostMinutes = 45;
+input int  InpQCTierOnePostMinutes = 30;
 input int  InpQCEventHistoryHours = 2;
 input int  InpQCEventForwardHours = 72;
 

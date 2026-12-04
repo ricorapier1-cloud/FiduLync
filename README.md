@@ -57,19 +57,22 @@ Provider health is based on observations actually present in the snapshot, not s
 
 The server persists:
 - The latest validated global snapshot in `macro_snapshot_payloads`.
-- Individual provider observations in `macro_observations`, including provider, series, region/currency, observation period, value, unit, retrieval timestamp, source URL and deterministic source hash.
+- Individual provider observations in `macro_observations`, including provider, series, region/currency, observation period/date, value, unit, retrieval/fetch UTC timestamps, cadence, source URL and deterministic source hash. Daily Treasury/Cboe, weekly EIA/CFTC, monthly releases/policy rates and quarterly GDP are assigned their release cadence.
 
 Official release timestamps and vintage dates are stored only when actually supplied. Unknown release timestamps remain NULL; retrieval time is not substituted for release time. The source hash makes repeated ingestion idempotent while allowing revised values to be retained as new observations.
+Apply `supabase/migrations/20261203120000_macro_observation_cadence_metadata.sql` to existing Supabase projects before deploying the cadence-aware persistence update.
 
 Supabase remains private. Server-only Supabase secret/service-role credentials must never be exposed in browser code, source control or EA files. Row-level security remains enabled.
 
-The scheduled `/api/cron/sync-macro` route requires the server-side `CRON_SECRET` bearer value. The hourly GitHub workflow can call the same protected route when its repository secret is configured. Macro snapshot caching is shared through Upstash when configured, with a safe process-local fallback.
+The scheduled `/api/cron/sync-macro` route requires the server-side `CRON_SECRET` bearer value. The hourly GitHub workflow can call the same protected route when its repository secret is configured; each run refreshes provider observations, persists idempotently, and returns a freshness self-audit (including the v1.0.0 context contract version). Daily and weekly observations use UTC business/calendar-day cadence SLAs rather than one wall-clock TTL. Macro snapshot caching is shared through Upstash when configured, with a safe process-local fallback.
 
 ## EA research-context interface
 
-`GET /api/v2/macro-context` is the recommended read-only, authenticated EA contract. It separates `research_context` (fundamental bias, evidence status, provenance and validation state) from `execution_clearance` (authorization, account governance, kill switch and risk limit). A research direction is a fundamental bias, not a trade signal or profitability claim; MT5/account telemetry can change execution clearance but cannot rewrite research values. The unchanged `GET /api/v1/macro-context` contract remains available for existing clients.
+`GET /api/v2/macro-context` is the recommended read-only, authenticated EA contract. It separates `research_context` (fundamental bias, evidence status, provenance and validation state) from `execution_clearance` (authorization, account governance, kill switch and risk limit). A research direction is a fundamental bias, not a trade signal or profitability claim; MT5/account telemetry can change execution clearance but cannot rewrite research values. `GET /api/v1/macro-context` retains `schema_version: "1.0.0"` and adds deterministic `macro_bias_score`, `directional_regime`, event-lockout, kill-switch and risk-multiplier fields for existing MQL clients.
 
-Use the dedicated MACRO_API_TOKEN service secret (or the legacy ALGO_PRIVATE_API_KEY alias) through the x-macro-key header or Bearer authorization. The public MT5 include defaults to the v2 contract and still accepts explicit v1 endpoint configuration; it does not issue licenses, log closed trades, send heartbeats or place orders. Never reuse CRON_SECRET as the EA token. Do not send broker master/investor passwords or provider API keys to FiduLync or embed them in an EA.
+Use the dedicated `MACRO_API_TOKEN` service secret through Bearer authorization. The public MT5 include defaults to the v1 governance contract and exposes `IsMacroTradePermitted()`, `GetMacroRiskMultiplier()` and `ShouldEmergencyFlatten()`. API failures and insufficient evidence fail closed. Never reuse `CRON_SECRET` as the EA token. Do not send broker master/investor passwords or provider API keys to FiduLync or embed them in an EA.
+
+The bridge heartbeat is designed to be called on a timer, not from `OnTick`. It sends broker-reported equity, balance, floating PnL, active-symbol spread in points, open symbols and signed base/quote lot exposure. Seven-day drawdown is calculated server-side from persisted heartbeat equity history and remains unavailable until verified history coverage exists; the EA does not submit an unverified drawdown estimate. Apply `supabase/migrations/20261204080000_macrolinc_institutional_heartbeat_telemetry.sql` before deploying these added heartbeat fields. MQL5 `WebRequest` is synchronous within the calling EA event handler, so use the bounded timeout and timer integration in the reference spec; it must not be called from a latency-sensitive tick handler.
 
 ## Read-only MT5 account intelligence
 
@@ -96,6 +99,7 @@ Configure secrets only in the Vercel project environment settings, never in this
 | `MACRO_API_TOKEN` | Dedicated read-only EA macro-context service token (32+ characters) |
 | `MT5_ACCOUNT_INGEST_TOKEN` | Private MT5 publisher write-only ingestion token (32+ characters) |
 | `MT5_ACCOUNT_READ_TOKEN` | Separate private Portfolio & Accounts read token (32+ characters) |
+| `MACRO_EVENT_PRE_RELEASE_MINUTES` / `MACRO_EVENT_POST_RELEASE_MINUTES` | Optional Tier-1 event lockout window overrides; defaults are 45 minutes before and 30 minutes after release |
 | `EIA_API_KEY` | Optional EIA energy data key for WTI/Brent daily observations |
 | `BLS_API_KEY` | Optional BLS API v2 registration key; public v1 fallback works without a key |
 | `BEA_API_KEY` | Optional BEA API key |
@@ -107,7 +111,7 @@ Configure secrets only in the Vercel project environment settings, never in this
 | `FMP_COMMERCIAL_USE_APPROVED` | Explicit provider-use approval gate |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Shared caching and telemetry |
 
-Never set an approval flag merely because an API key exists. Confirm the provider's applicable terms, plan and data-use rights first. Twelve Data is not required for the macro-only product scope. No paid data subscription is required for the official public central-bank feeds listed above. U.S. Treasury daily nominal/TIPS yields and Cboe daily VIX closes are also ingested from public official sources without API keys; both are daily closing observations, not intraday feeds. BLS public v1 is cached conservatively when no registration key is supplied. The weekly FairEconomy public calendar is the no-key fallback; permission-approved FMP and Finnhub adapters are preferred. A verified schedule must cover at least 72 forward hours for USD/EUR/JPY/GBP/CHF. The last verified schedule is retained in the private Supabase snapshot until its forward coverage expires. Event lockouts are pair-currency-specific (±45 minutes for FOMC/NFP/CPI, ±30 minutes for other Tier-1 events). Calendar timestamps are normalized to UTC and displayed in Lagos WAT. A provider outage does not clear event risk unless the cached verified forward coverage remains valid.
+Never set an approval flag merely because an API key exists. Confirm the provider's applicable terms, plan and data-use rights first. Twelve Data is not required for the macro-only product scope. No paid data subscription is required for the official public central-bank feeds listed above. U.S. Treasury daily nominal/TIPS yields and Cboe daily VIX closes are also ingested from public official sources without API keys; both are daily closing observations, not intraday feeds. BLS public v1 is cached conservatively when no registration key is supplied. The weekly FairEconomy public calendar is the no-key fallback; permission-approved FMP and Finnhub adapters are preferred. A verified schedule must cover at least 72 forward hours for USD/EUR/JPY/GBP/CHF. The last verified schedule is retained in the private Supabase snapshot until its forward coverage expires. High-impact pair-currency events use a configurable 45-minute pre-release / 30-minute post-release lockout by default. Calendar timestamps are normalized to UTC and displayed in Lagos WAT. A provider outage does not clear event risk unless the cached verified forward coverage remains valid.
 
 ## Verification
 

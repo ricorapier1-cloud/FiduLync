@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { getSynchronizedBrentWtiSpread, isFreshEnergyObservation } from '../lib/macro/energyMarkets.ts';
 import { parseProviderNumber } from '../lib/macro/observationParsing.ts';
 import { getTrailingCotStatistics, parseCotNumber } from '../lib/macro/cotStatistics.ts';
+import { auditMacroFreshness } from '../lib/macro/freshnessAudit.ts';
 
 test('provider parsers preserve legitimate zeroes but reject missing and invalid observations', () => {
   for (const parse of [parseProviderNumber, parseCotNumber]) {
@@ -31,9 +32,18 @@ test('WTI and Brent freshness is independent and spread requires synchronized fr
     source: 'EIA',
     freshness: 'LATEST PUBLISHED',
   };
-  assert.equal(isFreshEnergyObservation(wti, now), false);
+  assert.equal(isFreshEnergyObservation(wti, now), true);
   assert.equal(isFreshEnergyObservation(freshBrent, now), true);
   assert.equal(getSynchronizedBrentWtiSpread(wti, freshBrent, now), null);
+  const audit = auditMacroFreshness({
+    ...{
+      source: 'provider', cotSource: 'provider', calendarSource: 'unavailable',
+      asOf: '2026-12-03T12:00:00.000Z', currencies: [], cot: [], catalysts: [],
+    },
+    energyMarkets: { wti, brent: freshBrent, brentWtiSpreadUsd: null },
+  }, now);
+  assert.equal(audit.staleFalsePositives, 1);
+  assert.deepEqual(audit.mismatches, ['EIA WTI: marked STALE within WEEKLY SLA']);
   assert.equal(getSynchronizedBrentWtiSpread(
     { ...wti, observationDate: '2026-12-01', freshness: 'LATEST PUBLISHED' },
     freshBrent,

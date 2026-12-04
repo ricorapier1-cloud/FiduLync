@@ -1,5 +1,7 @@
 import type { CurrencyRelativeValue, RegimeAlignment } from '@/lib/macro/macroConviction';
 
+export const MACRO_CONTEXT_V1_SCHEMA_VERSION = '1.0.0' as const;
+
 export type MacroSymbolBias = {
   biasScore: number | null;
   directionalVerdict: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
@@ -8,9 +10,21 @@ export type MacroSymbolBias = {
 };
 
 export type MacroContextPayload = {
-  schema_version: '1.0.0';
+  schema_version: typeof MACRO_CONTEXT_V1_SCHEMA_VERSION;
   generated_at_utc: string;
   timezone: 'Africa/Lagos';
+  macro_bias_score: number | null;
+  directional_regime: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
+  event_lockout: boolean;
+  lockout_reason: string | null;
+  next_catalyst_utc: string | null;
+  minutes_to_release: number | null;
+  global_kill_switch: {
+    active: boolean;
+    reason: string | null;
+    updated_at_utc: string;
+  };
+  risk_multiplier: 0 | 0.5 | 1;
   allowedToTrade: boolean;
   deskStatus: 'CLEARED' | 'HALF_RISK' | 'LOCKOUT';
   killSwitchActive: boolean;

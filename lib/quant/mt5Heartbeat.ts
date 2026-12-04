@@ -18,6 +18,10 @@ export type MT5HeartbeatPayload = {
   dailyLosses: number;
   dailyStatsTimeBasis: 'BROKER_SERVER_DAY';
   openCurrencyLegs?: string[] | null;
+  floatingPnl?: number | null;
+  exposureByCurrency?: Record<string, number> | null;
+  activeSpreadPoints?: number | null;
+  activeSpreadSymbol?: string | null;
   timestampUtc: string;
 };
 
@@ -32,6 +36,10 @@ export type StoredHeartbeat = {
   dailyLosses: number;
   dailyStatsTimeBasis: 'BROKER_SERVER_DAY';
   openCurrencyLegs: string[] | null;
+  floatingPnl: number | null;
+  exposureByCurrency: Record<string, number> | null;
+  activeSpreadPoints: number | null;
+  activeSpreadSymbol: string | null;
   timestampUtc: string;
   receivedAtUtc: string;
   ageMs: number;
@@ -53,6 +61,11 @@ type HeartbeatRow = {
   daily_losses: number;
   daily_stats_time_basis: 'BROKER_SERVER_DAY';
   open_currency_legs: unknown;
+  floating_pnl: number | string | null;
+  exposure_by_currency: unknown;
+  live_broker_spread: number | string | null;
+  live_broker_spread_unit: 'PRICE' | 'POINTS' | null;
+  spread_symbol: string | null;
   timestamp_utc: string;
   received_at: string;
 };
@@ -88,6 +101,18 @@ function normalizeLegs(value: unknown): string[] | null {
   return legs.length === value.length ? legs : null;
 }
 
+function normalizeExposure(value: unknown): Record<string, number> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length > 24) return null;
+  const exposure: Record<string, number> = {};
+  for (const [currency, amount] of entries) {
+    if (!/^[A-Z]{3}$/.test(currency) || typeof amount !== 'number' || !Number.isFinite(amount)) return null;
+    exposure[currency] = amount;
+  }
+  return exposure;
+}
+
 export async function recordMT5Heartbeat(payload: MT5HeartbeatPayload): Promise<StoredHeartbeat> {
   const login = payload.login.trim();
   const server = payload.server.trim();
@@ -103,6 +128,19 @@ export async function recordMT5Heartbeat(payload: MT5HeartbeatPayload): Promise<
     || payload.dailyLosses > payload.dailyClosedTrades
     || payload.dailyStatsTimeBasis !== 'BROKER_SERVER_DAY') {
     throw new Error('MT5 heartbeat account and daily ledger fields are invalid.');
+  }
+  const hasExtendedTelemetry = payload.floatingPnl !== undefined
+    || payload.exposureByCurrency !== undefined
+    || payload.activeSpreadPoints !== undefined
+    || payload.activeSpreadSymbol !== undefined;
+  if (hasExtendedTelemetry
+    && (typeof payload.floatingPnl !== 'number' || !Number.isFinite(payload.floatingPnl)
+      || typeof payload.activeSpreadPoints !== 'number' || !Number.isFinite(payload.activeSpreadPoints)
+      || payload.activeSpreadPoints < 0
+      || typeof payload.activeSpreadSymbol !== 'string'
+      || !/^[A-Za-z0-9._-]{3,32}$/.test(payload.activeSpreadSymbol)
+      || normalizeExposure(payload.exposureByCurrency) === null)) {
+    throw new Error('MT5 extended telemetry is incomplete or invalid.');
   }
   const accountKey = deriveMT5AccountKey(login, server);
   if (payload.accountKey && payload.accountKey !== accountKey) {
@@ -135,6 +173,11 @@ export async function recordMT5Heartbeat(payload: MT5HeartbeatPayload): Promise<
       daily_losses: payload.dailyLosses,
       daily_stats_time_basis: payload.dailyStatsTimeBasis,
       open_currency_legs: payload.openCurrencyLegs ?? null,
+      floating_pnl: payload.floatingPnl ?? null,
+      exposure_by_currency: payload.exposureByCurrency ?? null,
+      live_broker_spread: payload.activeSpreadPoints ?? null,
+      live_broker_spread_unit: payload.activeSpreadPoints === undefined ? null : 'POINTS',
+      spread_symbol: payload.activeSpreadSymbol ?? null,
       timestamp_utc: new Date(Date.parse(timestampUtc)).toISOString(),
     });
   if (insertError) throw new Error(`Could not persist MT5 heartbeat: ${insertError.message}`);
@@ -149,7 +192,7 @@ export async function getLatestMT5Heartbeat(accountKey?: string, includeStale = 
     const supabase = getSupabaseAdmin();
     let query = supabase
       .from('macrolinc_mt5_heartbeat_history')
-      .select('account_key,login,server,broker,account_equity,account_balance,daily_closed_trades,daily_losses,daily_stats_time_basis,open_currency_legs,timestamp_utc,received_at')
+      .select('account_key,login,server,broker,account_equity,account_balance,daily_closed_trades,daily_losses,daily_stats_time_basis,open_currency_legs,floating_pnl,exposure_by_currency,live_broker_spread,live_broker_spread_unit,spread_symbol,timestamp_utc,received_at')
       .order('timestamp_utc', { ascending: false })
       .limit(accountKey ? 1 : 10);
     if (accountKey) query = query.eq('account_key', accountKey);
@@ -213,6 +256,10 @@ export async function getLatestMT5Heartbeat(accountKey?: string, includeStale = 
       dailyLosses,
       dailyStatsTimeBasis: row.daily_stats_time_basis,
       openCurrencyLegs: normalizeLegs(row.open_currency_legs),
+      floatingPnl: numeric(row.floating_pnl),
+      exposureByCurrency: normalizeExposure(row.exposure_by_currency),
+      activeSpreadPoints: row.live_broker_spread_unit === 'POINTS' ? numeric(row.live_broker_spread) : null,
+      activeSpreadSymbol: row.live_broker_spread_unit === 'POINTS' ? row.spread_symbol : null,
       timestampUtc: row.timestamp_utc,
       receivedAtUtc: row.received_at,
       ageMs,

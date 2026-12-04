@@ -90,8 +90,15 @@ test('architecture: macro context API is read-only and contains no order executi
   assert.match(macroContextRoute, /Retry-After/);
 });
 test('macro-context v1 preserves its UTC contract and denies permission when required evidence is absent', () => {
-  assert.match(macroContextRoute, /schema_version: '1\.0\.0'/);
+  assert.match(macroContextRoute, /schema_version: MACRO_CONTEXT_V1_SCHEMA_VERSION/);
   assert.match(macroContextRoute, /generated_at_utc: new Date\(\)\.toISOString\(\)/);
+  for (const field of ['macro_bias_score', 'directional_regime', 'event_lockout', 'lockout_reason',
+    'next_catalyst_utc', 'minutes_to_release', 'global_kill_switch', 'risk_multiplier']) {
+    assert.match(macroContextRoute, new RegExp(`${field}:`));
+  }
+  assert.match(macroContextRoute, /global_kill_switch:\s*\{\s*active: globalKillSwitch\.active/);
+  assert.match(macroContextRoute, /macro_bias_score: macroBiasScore/);
+  assert.match(macroContextRoute, /event_lockout: newsLockoutActive/);
   assert.match(macroContextRoute, /const allowedToTrade = Boolean\(/);
   assert.match(macroContextRoute, /const effectiveAllowed = allowedToTrade/);
   assert.match(macroContextRoute, /allowedToTrade: effectiveAllowed/);
@@ -129,22 +136,27 @@ test('architecture: manual journal is retired and legacy route redirects to acco
 });
 
 
-test('public MT5 bridge is read-only macro context with no licensing, heartbeat or synthetic tester path', () => {
+test('public MT5 bridge consumes macro governance and posts risk telemetry without order execution', () => {
   const bridge = read('../public/mql5/MacroLyncBridge.mqh');
-  assert.match(bridge, /api\/v2\/macro-context/);
   assert.match(bridge, /api\/v1\/macro-context/);
   assert.match(bridge, /research_direction/);
   assert.match(bridge, /research_status/);
   assert.match(bridge, /authorized/);
-  assert.match(bridge, /x-macro-key/);
+  assert.match(bridge, /Authorization: Bearer/);
+  assert.match(bridge, /macro_bias_score/);
+  assert.match(bridge, /directional_regime/);
+  assert.match(bridge, /global_kill_switch/);
+  assert.match(bridge, /risk_multiplier/);
+  assert.match(bridge, /floatingPnl/);
+  assert.match(bridge, /exposureByCurrency/);
   assert.match(bridge, /allowedToTrade/);
   assert.match(bridge, /newsLockoutActive/);
   assert.match(bridge, /activeSession/);
   assert.match(bridge, /macroRiskRegime/);
   assert.match(bridge, /directionalVerdict/);
   assert.match(bridge, /context\.allowed_to_trade = allowed == "true"/);
-  assert.doesNotMatch(bridge, /MacroLyncSignal|GetSignal|atr_sl_pips|atr_tp_pips|spread|SymbolInfoTick/);
-  assert.doesNotMatch(bridge, /license_key|LogClosedTrade|MacroLyncSendHeartbeat|SimulateTesterSignal|api\/v1\/macro-signal/i);
+  assert.doesNotMatch(bridge, /OrderSend|OrderModify|OrderClose|MacroLyncSignal|GetSignal|atr_sl_pips|atr_tp_pips|SymbolInfoTick/);
+  assert.doesNotMatch(bridge, /license_key|LogClosedTrade|SimulateTesterSignal|api\/v1\/macro-signal/i);
   for (const legacyFile of [
     '../public/downloads/AlgoLync_EA_README.txt',
     '../public/downloads/Eridam_Nexus_Adaptive_Demo.mq5',

@@ -4,7 +4,9 @@
 
 MacroLync publishes read-only macro context and risk governance. It never places, modifies, or closes broker orders. The MT5 EA remains responsible for broker quotes, technical entries/exits, order handling, account-side risk limits, and an independent native economic-calendar check. Quotes and technical calculations remain in the EA and are not ingested by the web research terminal.
 
-The macro-context contract is version 1.1.0. Its permission field is a composite governance state, not a trade signal. It requires strategy validation, point-in-time provenance, account governance, market-risk clearance, a verified forward calendar, macro conviction of at least 65/100, aligned regime, and the configured UTC liquidity window.
+The v1 macro-context contract remains `schema_version: "1.0.0"`. Its permission field is a composite governance state, not a trade signal. It requires strategy validation, point-in-time provenance, account governance, market-risk clearance, a verified forward calendar, macro conviction of at least 65/100, aligned regime, and the configured UTC liquidity window. Missing MT5 heartbeat data may lock execution clearance, but does not suppress the independent research fields.
+
+The v1 response also exposes `macro_bias_score` (-100 to +100), `directional_regime`, `event_lockout`, `lockout_reason`, `next_catalyst_utc`, signed `minutes_to_release`, `global_kill_switch` (`active`, `reason`, `updated_at_utc`) and `risk_multiplier` (0, 0.5 or 1). The signed macro score is generated only when fresh provider policy-minus-inflation rates, 2Y/10Y sovereign yields and required COT observations are available. XAUUSD remains `INSUFFICIENT_EVIDENCE` for this G8 FX differential score. Event lockouts apply to high-impact base/quote events with a default 45-minute pre-release and 30-minute post-release window. `MACRO_EVENT_PRE_RELEASE_MINUTES` and `MACRO_EVENT_POST_RELEASE_MINUTES` can override each bound using an integer from zero through 240.
 
 ## Economic calendar
 
@@ -24,7 +26,7 @@ Pair currency mapping:
 - GBPUSD: GBP / USD
 - XAUUSD: USD
 
-High-impact events create pair-specific lockouts within ±30 minutes. FOMC, NFP and CPI use ±45 minutes. The MT5 native calendar remains a second independent control and uses broker-server time.
+High-impact events create pair-specific lockouts within 45 minutes before and 30 minutes after scheduled release by default. The MT5 native calendar remains a second independent control and uses broker-server time.
 
 Provider entitlement is explicit:
 - FairEconomy is the public primary adapter.
@@ -38,15 +40,15 @@ Production currently has Upstash Redis and a Finnhub API key. The Finnhub plan-a
 
 | Series cadence | Healthy boundary |
 |---|---:|
-| Quarterly BEA GDP | 105 days after quarter end |
-| Monthly BLS CPI / labour and PCE | 45 days |
-| Weekly CFTC COT | 10 days |
-| Daily yields and VIX | 2 business days |
-| Event-driven policy-rate observations | 180 days unless a newer official decision is published |
+| Quarterly BEA GDP | 105 calendar days after the quarter-end observation period |
+| Monthly CPI / labour and PCE | 45 calendar days after the observation period |
+| Weekly EIA petroleum and CFTC COT | 9 calendar days |
+| Daily Treasury yields, VIX and central-bank reference observations | 3 U.S. business days |
+| Policy-rate observations | 45 calendar days; official release dates are preserved independently when supplied |
 
 Policy rates are event-driven state observations, not daily market prices. Their effective date alone must not make a rate appear stale every day; freshness is separately constrained by the official observation provenance. Quarterly BEA periods such as 2026Q3 are parsed as period labels, not passed to Date.parse.
 
-Provider telemetry displays measured adapter response latency in milliseconds. Cached calendar feeds retain the upstream fetch latency from the successful fetch that populated the cache.
+Provider telemetry displays measured adapter response latency in milliseconds. Cached calendar feeds retain the upstream fetch latency from the successful fetch that populated the cache. Treasury/VIX card badges and footnotes use the same cadence helper as provider health; EIA WTI and Brent freshness is assessed independently and the official observation date remains visible for each fresh leg.
 
 ## Eight-currency conviction model
 
@@ -66,7 +68,9 @@ The present provider set does not yet supply a complete verified 2Y/10Y yield cu
 
 ## MT5 Account Link
 
-/api/v1/mt5-status is protected by the production-only MT5_ACCOUNT_READ_TOKEN. It returns token-auth status, the latest heartbeat UTC timestamp and age, broker/server, equity, balance, spread, and daily trade/loss counters. The token is never returned by the API.
+`/api/v1/mt5-status` is protected by the production-only `MT5_ACCOUNT_READ_TOKEN`. It returns token-auth status, the latest heartbeat UTC timestamp and age, broker/server, equity, balance, server-calculated seven-day drawdown, floating PnL, active-symbol spread and signed lot exposure by currency, plus daily trade/loss counters. The token is never returned by the API.
+
+`MacroLyncBridge.mqh` authenticates macro reads with `Authorization: Bearer <MACRO_API_TOKEN>` and exposes `IsMacroTradePermitted()`, `GetMacroRiskMultiplier()` and `ShouldEmergencyFlatten()`. API errors and invalid evidence clear the in-memory permission state. Call macro refresh and `MacroLyncPostBrokerHeartbeat()` from a timer at the configured interval, never from `OnTick`; `WebRequest` is synchronous and has a bounded timeout. Active spread and exposure are sent with the heartbeat. The server derives seven-day drawdown from persisted equity observations rather than accepting an EA-calculated estimate. Apply `supabase/migrations/20261204080000_macrolinc_institutional_heartbeat_telemetry.sql` before deployment.
 
 The Account Link page refuses to send a token shorter than 32 characters and only stores it in session storage after the protected handshake succeeds. A verified token with no heartbeat is displayed as AWAITING_HEARTBEAT, not as a live EA connection.
 

@@ -74,10 +74,38 @@ export async function POST(request: Request) {
   let openCurrencyLegs: string[] | null = null;
   if (body.openCurrencyLegs !== undefined && body.openCurrencyLegs !== null) {
     if (!Array.isArray(body.openCurrencyLegs)
+      || body.openCurrencyLegs.length > 32
       || !body.openCurrencyLegs.every((item) => typeof item === 'string' && /^[A-Z0-9._-]{3,16}$/.test(item))) {
       return NextResponse.json({ error: 'openCurrencyLegs must be an array of valid broker symbols.' }, { status: 422 });
     }
     openCurrencyLegs = body.openCurrencyLegs as string[];
+  }
+
+  const hasExtendedTelemetry = ['floatingPnl', 'activeSpreadPoints', 'activeSpreadSymbol', 'exposureByCurrency']
+    .some((key) => Object.hasOwn(body, key));
+  let floatingPnl: number | null = null;
+  let activeSpreadPoints: number | null = null;
+  let activeSpreadSymbol: string | null = null;
+  let exposureByCurrency: Record<string, number> | null = null;
+  if (hasExtendedTelemetry) {
+    const rawExposure = body.exposureByCurrency;
+    if (typeof body.floatingPnl !== 'number' || !Number.isFinite(body.floatingPnl)
+      || typeof body.activeSpreadPoints !== 'number' || !Number.isFinite(body.activeSpreadPoints)
+      || body.activeSpreadPoints < 0
+      || typeof body.activeSpreadSymbol !== 'string'
+      || !/^[A-Za-z0-9._-]{3,32}$/.test(body.activeSpreadSymbol)
+      || typeof rawExposure !== 'object' || rawExposure === null || Array.isArray(rawExposure)) {
+      return NextResponse.json({ error: 'Extended heartbeat telemetry must include finite PnL, spread, symbol and currency exposure.' }, { status: 422 });
+    }
+    const entries = Object.entries(rawExposure);
+    if (entries.length > 24 || entries.some(([currency, value]) =>
+      !/^[A-Z]{3}$/.test(currency) || typeof value !== 'number' || !Number.isFinite(value))) {
+      return NextResponse.json({ error: 'exposureByCurrency must contain at most 24 finite three-letter currency values.' }, { status: 422 });
+    }
+    floatingPnl = body.floatingPnl;
+    activeSpreadPoints = body.activeSpreadPoints;
+    activeSpreadSymbol = body.activeSpreadSymbol;
+    exposureByCurrency = Object.fromEntries(entries) as Record<string, number>;
   }
 
   if (!login || login.length > 32 || !server || server.length > 128
@@ -115,6 +143,12 @@ export async function POST(request: Request) {
       dailyLosses,
       dailyStatsTimeBasis: 'BROKER_SERVER_DAY',
       openCurrencyLegs,
+      ...(hasExtendedTelemetry ? {
+        floatingPnl,
+        activeSpreadPoints,
+        activeSpreadSymbol,
+        exposureByCurrency,
+      } : {}),
       timestampUtc,
       accountKey: typeof body.accountKey === 'string' ? body.accountKey : undefined,
     });
@@ -192,6 +226,10 @@ export async function POST(request: Request) {
     killSwitchActive,
     killSwitchReason,
     openLegsCount: stored.openCurrencyLegs?.length ?? null,
+    floatingPnl: stored.floatingPnl,
+    exposureByCurrency: stored.exposureByCurrency,
+    activeSpreadPoints: stored.activeSpreadPoints,
+    activeSpreadSymbol: stored.activeSpreadSymbol,
     accountGovernance: {
       dailyClosedTrades: stored.dailyClosedTrades,
       dailyLosses: stored.dailyLosses,

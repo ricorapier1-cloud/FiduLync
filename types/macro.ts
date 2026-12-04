@@ -31,7 +31,7 @@ export type ConfidenceLevel =
 export type MacroCurrency = {
   code: string;
   centralBank: string;
-  policyRate: number;
+  policyRate: number | null;
   inflation: number;
   inflationLabel: string;
   corePce?: number;
@@ -119,21 +119,21 @@ export type CountryFundamentalProfile = {
   country: string;
   centralBank: string;
   policyRate: number;
-  headlineInflation: number;
-  coreInflation: number;
-  inflationAcceleration: 'ACCELERATING' | 'DECELERATING' | 'STABLE';
-  gdpGrowthYoY: number;
-  gdpGrowthQoQ: number;
-  pmiComposite: number;
-  unemploymentRate: number;
-  wageGrowthYoY: number;
-  currentAccountGdpPct: number;
-  fiscalBalanceGdpPct: number;
+  headlineInflation: number | null;
+  coreInflation: number | null;
+  inflationAcceleration: 'ACCELERATING' | 'DECELERATING' | 'STABLE' | 'UNAVAILABLE';
+  gdpGrowthYoY: number | null;
+  gdpGrowthQoQ: number | null;
+  pmiComposite: number | null;
+  unemploymentRate: number | null;
+  wageGrowthYoY: number | null;
+  currentAccountGdpPct: number | null;
+  fiscalBalanceGdpPct: number | null;
   commoditySensitivity: 'NET_EXPORTER' | 'NET_IMPORTER' | 'BALANCED' | 'SOVEREIGN_HEDGE';
   centralBankStance: 'RESTRICTIVE_HOLD' | 'HAWKISH_TIGHTENING' | 'NEUTRAL' | 'DOVISH_PIVOT' | 'ACCOMMODATIVE';
   twoYearSovereignYield: number | null;
   tenYearSovereignYield: number | null;
-  realRatePct: number;
+  realRatePct: number | null;
   freshness: DataFreshness;
   lastUpdatedUtc: string;
 };
@@ -173,7 +173,8 @@ export type PairDossier = {
 export type ProviderStatus = {
   name: string;
   endpoint: string;
-  status: 'HEALTHY' | 'DEGRADED' | 'OFFLINE' | 'UNCONFIGURED' | 'PERMISSION_REQUIRED' | 'STANDBY';
+  status: 'HEALTHY' | 'SUPPLEMENTED' | 'DEGRADED' | 'OFFLINE' | 'UNCONFIGURED' | 'PERMISSION_REQUIRED' | 'STANDBY';
+  summary?: string;
   detail?: string;
   nextAction?: string;
   latestObservationDate?: string | null;
@@ -240,6 +241,8 @@ export type MacroSnapshot = {
   calendarLatencyMs?: number;
   providerLatencyMs?: Record<string, number>;
   ecbRates?: Record<string, number>;
+  ecbRatesObservationDate?: string;
+  ecbRatesRetrievedAtUtc?: string;
   currencies: MacroCurrency[];
   cot: CotPosition[];
   catalysts: EconomicCatalyst[];

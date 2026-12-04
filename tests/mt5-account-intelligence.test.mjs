@@ -85,7 +85,7 @@ test('EA macro context is independent of intraday research requests', () => {
   assert.doesNotMatch(context, /api\/v1\/intraday-signals|MT5_ACCOUNT_READ_TOKEN/);
 });
 
-test('MT5 macro bridge heartbeat sends a complete authenticated broker-server-day UTC payload', () => {
+test('MT5 macro bridge heartbeat sends authenticated governance and risk telemetry', () => {
   const bridgePaths = [
     '../mql5/MacroLyncBridge.mqh',
     '../public/MacroLyncBridge.mqh',
@@ -104,7 +104,14 @@ test('MT5 macro bridge heartbeat sends a complete authenticated broker-server-da
     assert.match(bridge, /dailyClosedTrades/);
     assert.match(bridge, /dailyLosses/);
     assert.match(bridge, /InpMt5IngestToken/);
-    assert.doesNotMatch(bridge, /liveBrokerSpread|spreadSymbol|SymbolInfoTick|MacroLyncSignal|GetSignal/);
+    assert.match(bridge, /floatingPnl/);
+    assert.match(bridge, /activeSpreadPoints/);
+    assert.match(bridge, /exposureByCurrency/);
+    assert.match(bridge, /MacroLyncHeartbeatDue/);
+    assert.match(bridge, /IsMacroTradePermitted/);
+    assert.match(bridge, /GetMacroRiskMultiplier/);
+    assert.match(bridge, /ShouldEmergencyFlatten/);
+    assert.doesNotMatch(bridge, /OrderSend|OrderModify|OrderClose|MacroLyncSignal|GetSignal/);
     assert.doesNotMatch(bridge, /TimeToString\(TimeGMT\(\)/);
   }
   assert.equal(bridges[0], bridges[1]);

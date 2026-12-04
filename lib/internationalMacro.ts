@@ -73,21 +73,25 @@ async function getEcbSeries(series: string): Promise<{ value: number; date?: str
 }
 
 export async function getEcbMacroInputs() {
-  const [policyResult, inflationResult, yieldResult] = await Promise.allSettled([
+  const [policyResult, inflationResult, twoYearYieldResult, tenYearYieldResult] = await Promise.allSettled([
     getEcbSeries('FM.D.U2.EUR.4F.KR.MRR_FR.LEV'),
     getEcbSeries('HICP.M.U2.N.000000.4D0.ANR'),
     getEcbSeries('YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y'),
+    getEcbSeries('YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y'),
   ]);
   if (policyResult.status === 'rejected') console.warn('ECB policy rate is unavailable:', policyResult.reason);
   if (inflationResult.status === 'rejected') console.warn('ECB HICP is unavailable:', inflationResult.reason);
-  if (yieldResult.status === 'rejected') console.warn('ECB 2-year benchmark yield is unavailable:', yieldResult.reason);
+  if (twoYearYieldResult.status === 'rejected') console.warn('ECB 2-year benchmark yield is unavailable:', twoYearYieldResult.reason);
+  if (tenYearYieldResult.status === 'rejected') console.warn('ECB 10-year benchmark yield is unavailable:', tenYearYieldResult.reason);
   return {
     policyRate: policyResult.status === 'fulfilled' ? policyResult.value?.value : undefined,
     policyRateObservationDate: policyResult.status === 'fulfilled' ? policyResult.value?.date : undefined,
     inflation: inflationResult.status === 'fulfilled' ? inflationResult.value?.value : undefined,
     inflationObservationDate: inflationResult.status === 'fulfilled' ? inflationResult.value?.date : undefined,
-    twoYearYield: yieldResult.status === 'fulfilled' ? yieldResult.value?.value : undefined,
-    twoYearYieldObservationDate: yieldResult.status === 'fulfilled' ? yieldResult.value?.date : undefined,
+    twoYearYield: twoYearYieldResult.status === 'fulfilled' ? twoYearYieldResult.value?.value : undefined,
+    twoYearYieldObservationDate: twoYearYieldResult.status === 'fulfilled' ? twoYearYieldResult.value?.date : undefined,
+    tenYearYield: tenYearYieldResult.status === 'fulfilled' ? tenYearYieldResult.value?.value : undefined,
+    tenYearYieldObservationDate: tenYearYieldResult.status === 'fulfilled' ? tenYearYieldResult.value?.date : undefined,
   };
 }
 
@@ -158,6 +162,37 @@ export async function getBankOfCanadaMacroInputs() {
     inflation: latestYearOverYear(cpi),
     inflationObservationDate: cpi[0]?.date,
   };
+}
+
+export type SovereignYieldCurve = {
+  twoYear: number;
+  tenYear: number;
+  observationDate: string;
+};
+
+export async function getBankOfCanadaYieldCurve(): Promise<SovereignYieldCurve> {
+  const url = new URL('https://www.bankofcanada.ca/valet/observations/BD.CDN.2YR.DQ.YLD,BD.CDN.10YR.DQ.YLD/json');
+  url.searchParams.set('recent', '10');
+  const response = await fetch(url, {
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`Bank of Canada yield curve returned ${response.status}.`);
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !isRecord(payload.observations) || !Array.isArray(payload.observations)) {
+    throw new Error('Bank of Canada yield curve returned an invalid observation payload.');
+  }
+  for (const row of [...payload.observations].reverse()) {
+    if (!isRecord(row) || typeof row.d !== 'string') continue;
+    const two = isRecord(row['BD.CDN.2YR.DQ.YLD']) ? Number(row['BD.CDN.2YR.DQ.YLD'].v) : NaN;
+    const ten = isRecord(row['BD.CDN.10YR.DQ.YLD']) ? Number(row['BD.CDN.10YR.DQ.YLD'].v) : NaN;
+    if (Number.isFinite(two) && two >= 0 && Number.isFinite(ten) && ten >= 0
+      && Number.isFinite(Date.parse(row.d))) {
+      return { twoYear: two, tenYear: ten, observationDate: row.d };
+    }
+  }
+  throw new Error('Bank of Canada returned no usable paired 2-year/10-year benchmark observations.');
 }
 
 async function getWorldBankInflation(countryCode: string, currency: string): Promise<WorldBankInflation> {

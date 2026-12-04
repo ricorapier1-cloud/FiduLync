@@ -33,8 +33,9 @@ export function isForwardCalendarVerified(snapshot: MacroSnapshot, nowMs = Date.
     && REQUIRED_FORWARD_COVERAGE.every((currency) => snapshot.calendarCoverageCurrencies?.includes(currency));
 }
 
-function eventWindowMinutes(event: EconomicCatalyst): number {
-  return /\b(?:FOMC|NON[- ]?FARM|NFP|CONSUMER PRICE INDEX|\bCPI\b)\b/i.test(event.title) ? 45 : 30;
+function configuredWindowMinutes(name: string, defaultValue: number): number {
+  const parsed = Number(process.env[name]);
+  return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 240 ? parsed : defaultValue;
 }
 
 export function evaluatePairEventRisk(
@@ -62,10 +63,13 @@ export function evaluatePairEventRisk(
   const relevantCurrencies = new Set([base, quote]);
   const relevantEvents = snapshot.catalysts.filter((event) =>
     event.impact === 'High' && relevantCurrencies.has(REGION_CURRENCY[event.region] ?? event.region));
+  const preReleaseMinutes = configuredWindowMinutes('MACRO_EVENT_PRE_RELEASE_MINUTES', 45);
+  const postReleaseMinutes = configuredWindowMinutes('MACRO_EVENT_POST_RELEASE_MINUTES', 30);
 
   const active = relevantEvents
-    .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - nowMs) / 60_000, window: eventWindowMinutes(event) }))
-    .filter((item) => Number.isFinite(item.minutes) && Math.abs(item.minutes) <= item.window)
+    .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - nowMs) / 60_000 }))
+    .filter((item) => Number.isFinite(item.minutes)
+      && item.minutes <= preReleaseMinutes && item.minutes >= -postReleaseMinutes)
     .sort((left, right) => Math.abs(left.minutes) - Math.abs(right.minutes))[0];
   const next = relevantEvents
     .filter((event) => Date.parse(event.scheduledAt) >= nowMs)
@@ -79,6 +83,6 @@ export function evaluatePairEventRisk(
     nextCatalyst: next,
     activeEvent: active?.event ?? null,
     activeEventMinutesAway: active?.minutes ?? null,
-    activeEventWindowMinutes: active?.window ?? null,
+    activeEventWindowMinutes: active ? (active.minutes >= 0 ? preReleaseMinutes : postReleaseMinutes) : null,
   };
 }

@@ -69,6 +69,8 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
   const currencies = snapshot.currencies;
   const wtiFresh = isFreshEnergyObservation(snapshot.energyMarkets?.wti);
   const brentFresh = isFreshEnergyObservation(snapshot.energyMarkets?.brent);
+  const treasuryFresh = isFreshByCadence(snapshot.usTreasury?.observationDate, 'DAILY');
+  const vixFresh = isFreshByCadence(snapshot.vix?.observationDate, 'DAILY');
   const brentWtiSpread = snapshot.energyMarkets
     ? getSynchronizedBrentWtiSpread(snapshot.energyMarkets.wti, snapshot.energyMarkets.brent)
     : null;
@@ -558,20 +560,20 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {[
-            { label: 'US 10Y benchmark', value: snapshot.usTreasury?.nominal10YPct ?? null, unit: '%', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, stale: snapshot.usTreasury?.freshness === 'STALE' },
-            { label: 'US 2s10s curve', value: snapshot.usTreasury?.twoYearTenYearSpreadBps ?? null, unit: 'bps', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, stale: snapshot.usTreasury?.freshness === 'STALE' },
-            { label: '10Y TIPS real yield', value: snapshot.usTreasury?.real10YPct ?? null, unit: '%', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, stale: snapshot.usTreasury?.freshness === 'STALE' },
-            { label: 'CBOE VIX', value: snapshot.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix.value : null, unit: '', source: 'CBOE daily close', observationDate: snapshot.vix?.observationDate ?? null, stale: snapshot.vix?.freshness === 'STALE' },
-            { label: 'WTI crude oil', value: wtiFresh ? snapshot.energyMarkets?.wti.valueUsdPerBarrel ?? null : null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.wti.observationDate ?? null, fresh: wtiFresh },
-            { label: 'Brent crude oil', value: brentFresh ? snapshot.energyMarkets?.brent.valueUsdPerBarrel ?? null : null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.brent.observationDate ?? null, fresh: brentFresh },
+            { label: 'US 10Y benchmark', value: snapshot.usTreasury?.nominal10YPct ?? null, unit: '%', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, fresh: treasuryFresh },
+            { label: 'US 2s10s curve', value: snapshot.usTreasury?.twoYearTenYearSpreadBps ?? null, unit: 'bps', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, fresh: treasuryFresh },
+            { label: '10Y TIPS real yield', value: snapshot.usTreasury?.real10YPct ?? null, unit: '%', source: 'U.S. Treasury', observationDate: snapshot.usTreasury?.observationDate ?? null, fresh: treasuryFresh },
+            { label: 'CBOE VIX', value: snapshot.vix?.value ?? null, unit: '', source: 'CBOE daily close', observationDate: snapshot.vix?.observationDate ?? null, fresh: vixFresh },
+            { label: 'WTI crude oil', value: snapshot.energyMarkets?.wti.valueUsdPerBarrel ?? null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.wti.observationDate ?? null, fresh: wtiFresh },
+            { label: 'Brent crude oil', value: snapshot.energyMarkets?.brent.valueUsdPerBarrel ?? null, unit: 'USD/bbl', source: 'EIA', observationDate: snapshot.energyMarkets?.brent.observationDate ?? null, fresh: brentFresh },
           ].map(({ label, value, unit, source, observationDate, fresh }) => (
             <div className="macro-panel p-3" key={label}>
               <span className="text-[10px] font-mono text-slate-400 block">{label.toUpperCase()}</span>
               <strong className="text-sm font-mono text-slate-100 block mt-1">
                 {value !== null ? value.toFixed(2) + (unit ? ' ' + unit : '') : 'UNAVAILABLE'}
               </strong>
-              <small className="text-[10px] text-amber-400 font-mono">
-                {observationDate ? source + ' · OBS ' + observationDate + (fresh ? '' : ' · STALE') : source + ' · UNAVAILABLE'}
+              <small className={`text-[10px] font-mono ${fresh ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {observationDate ? source + ' · OBS ' + observationDate + (fresh ? ' · LATEST PUBLISHED' : ' · STALE') : source + ' · UNAVAILABLE'}
               </small>
             </div>
           ))}
@@ -585,12 +587,12 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
         )}
         {snapshot.usTreasury && (
           <p className="text-[10px] text-slate-500 font-mono mt-2">
-            U.S. Treasury nominal and TIPS curves: observation {snapshot.usTreasury.observationDate} · {snapshot.usTreasury.freshness} · Retrieved {snapshot.usTreasury.retrievedAtUtc} · Daily published closing-market estimates, not intraday streaming yields.
+            U.S. Treasury nominal and TIPS curves: observation {snapshot.usTreasury.observationDate} · {treasuryFresh ? 'LATEST PUBLISHED' : 'STALE'} · Retrieved {snapshot.usTreasury.retrievedAtUtc} · Daily published closing-market estimates, not intraday streaming yields.
           </p>
         )}
         {snapshot.vix && (
           <p className="text-[10px] text-slate-500 font-mono mt-2">
-            Cboe VIX: daily closing index observation {snapshot.vix.observationDate} · {snapshot.vix.freshness} · Retrieved {snapshot.vix.retrievedAtUtc} · Not an intraday volatility quote.
+            Cboe VIX: daily closing index observation {snapshot.vix.observationDate} · {vixFresh ? 'LATEST PUBLISHED' : 'STALE'} · Retrieved {snapshot.vix.retrievedAtUtc} · Not an intraday volatility quote.
           </p>
         )}
       </section>
@@ -732,12 +734,25 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
         </div>
         <div className="macro-panel p-4">
           {snapshot.providerStatus?.length ? (
+            <>
+            {snapshot.providerStatus.find((provider) => provider.name === 'G8 Macro Composite Coverage') && (() => {
+              const coverage = snapshot.providerStatus!.find((provider) => provider.name === 'G8 Macro Composite Coverage')!;
+              return (
+                <div className="mb-3 rounded border border-emerald-400/30 bg-emerald-400/[0.06] p-4" key={coverage.name}>
+                  <div className="flex items-center justify-between gap-2 text-sm font-mono">
+                    <span className="text-slate-100">{coverage.name}</span>
+                    <span className={coverage.status === 'HEALTHY' ? 'text-emerald-300' : 'text-amber-300'}>{coverage.summary ?? coverage.status}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-300">{coverage.detail}</p>
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {snapshot.providerStatus.map((provider) => (
+              {snapshot.providerStatus.filter((provider) => provider.name !== 'G8 Macro Composite Coverage').map((provider) => (
                 <div key={provider.name} className="p-3 rounded border border-white/[0.08] bg-[#0c1016]">
                   <div className="flex items-center justify-between gap-2 text-xs font-mono">
                     <span className="text-slate-300">{provider.name}</span>
-                    <span className={provider.status === 'HEALTHY' ? 'text-emerald-400' : provider.status === 'STANDBY' ? 'text-slate-400' : provider.status === 'UNCONFIGURED' || provider.status === 'OFFLINE' ? 'text-rose-400' : 'text-amber-300'}>{provider.status === 'STANDBY' ? provider.detail?.startsWith('STANDBY • BIS ACTIVE') ? 'STANDBY • BIS ACTIVE' : provider.detail?.startsWith('STANDBY • ECB POLICY ACTIVE') ? 'STANDBY • ECB POLICY ACTIVE' : 'STANDBY' : provider.status}</span>
+                    <span className={provider.status === 'HEALTHY' || provider.status === 'SUPPLEMENTED' ? 'text-emerald-400' : provider.status === 'STANDBY' ? 'text-slate-400' : provider.status === 'UNCONFIGURED' || provider.status === 'OFFLINE' ? 'text-rose-400' : 'text-amber-300'}>{provider.status === 'STANDBY' ? provider.detail?.startsWith('STANDBY • BIS ACTIVE') ? 'STANDBY • BIS ACTIVE' : provider.detail?.startsWith('STANDBY • ECB POLICY ACTIVE') ? 'STANDBY • ECB POLICY ACTIVE' : 'STANDBY' : provider.status}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 font-mono mt-1">{provider.freshness} · {provider.latencyMs === null ? (provider.status === 'UNCONFIGURED' ? 'Not configured' : 'Latency unavailable') : `${provider.latencyMs} ms adapter response`}</div>
                   <div className="text-[10px] text-slate-600 font-mono mt-1">{provider.latestObservationDate ? provider.name.startsWith('Economic Calendar') ? `Latest scheduled event ${provider.latestObservationDate} · UTC` : `Latest observation ${provider.latestObservationDate}` : provider.name.startsWith('Economic Calendar') && provider.status === 'HEALTHY' ? 'Active weekly event window · UTC' : 'Observation date not recorded'}{provider.lastSuccessfulSyncUtc ? ` · Retrieved ${provider.lastSuccessfulSyncUtc}` : ''}</div>
@@ -746,6 +761,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                 </div>
               ))}
             </div>
+            </>
           ) : <p className="macro-empty">Provider health telemetry is unavailable. Credential presence is not treated as a successful health check.</p>}
         </div>
       </section>

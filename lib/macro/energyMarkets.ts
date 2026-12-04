@@ -9,7 +9,7 @@ export function isFreshEnergyObservation(
     && typeof observation.observationDate === 'string'
     && typeof observation.valueUsdPerBarrel === 'number'
     && Number.isFinite(observation.valueUsdPerBarrel)
-    && isFreshByCadence(observation.observationDate, 'DAILY', nowTimestamp));
+    && isFreshByCadence(observation.observationDate, 'WEEKLY', nowTimestamp));
 }
 
 export function getSynchronizedBrentWtiSpread(

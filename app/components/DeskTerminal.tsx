@@ -12,6 +12,13 @@ type MT5Status = {
   connectedBrokerServer: string | null;
   accountEquity: number | null;
   accountBalance: number | null;
+  liveSpread: number | null;
+  spreadPoints: number | null;
+  spreadSymbol: string | null;
+  activeSpreadPoints: number | null;
+  activeSpreadSymbol: string | null;
+  floatingPnl: number | null;
+  exposureByCurrency: Record<string, number> | null;
   rollingSevenDayDrawdownPct: number | null;
   openCurrencyLegs: string[] | null;
   dailyTradeCount: number | null;
@@ -32,6 +39,14 @@ function display(value: number | null | undefined, digits = 2): string {
   return value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(digits);
 }
 
+function parseCurrencyExposure(value: unknown): Record<string, number> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.some(([currency, amount]) =>
+    !/^[A-Z]{3}$/.test(currency) || typeof amount !== 'number' || !Number.isFinite(amount))) return null;
+  return Object.fromEntries(entries) as Record<string, number>;
+}
+
 function parseMt5Status(payload: Record<string, unknown>): MT5Status {
   return {
     status: typeof payload.status === 'string' ? payload.status : 'UNAVAILABLE',
@@ -41,6 +56,13 @@ function parseMt5Status(payload: Record<string, unknown>): MT5Status {
     connectedBrokerServer: typeof payload.connectedBrokerServer === 'string' ? payload.connectedBrokerServer : null,
     accountEquity: typeof payload.accountEquity === 'number' && Number.isFinite(payload.accountEquity) ? payload.accountEquity : null,
     accountBalance: typeof payload.accountBalance === 'number' && Number.isFinite(payload.accountBalance) ? payload.accountBalance : null,
+    liveSpread: typeof payload.liveSpread === 'number' && Number.isFinite(payload.liveSpread) ? payload.liveSpread : null,
+    spreadPoints: typeof payload.spreadPoints === 'number' && Number.isSafeInteger(payload.spreadPoints) ? payload.spreadPoints : null,
+    spreadSymbol: typeof payload.spreadSymbol === 'string' ? payload.spreadSymbol : null,
+    activeSpreadPoints: typeof payload.activeSpreadPoints === 'number' && Number.isFinite(payload.activeSpreadPoints) ? payload.activeSpreadPoints : null,
+    activeSpreadSymbol: typeof payload.activeSpreadSymbol === 'string' ? payload.activeSpreadSymbol : null,
+    floatingPnl: typeof payload.floatingPnl === 'number' && Number.isFinite(payload.floatingPnl) ? payload.floatingPnl : null,
+    exposureByCurrency: parseCurrencyExposure(payload.exposureByCurrency),
     rollingSevenDayDrawdownPct: typeof payload.rollingSevenDayDrawdownPct === 'number' && Number.isFinite(payload.rollingSevenDayDrawdownPct) ? payload.rollingSevenDayDrawdownPct : null,
     openCurrencyLegs: Array.isArray(payload.openCurrencyLegs)
       ? payload.openCurrencyLegs.filter((item): item is string => typeof item === 'string')
@@ -315,8 +337,10 @@ export default function DeskTerminal({
           <div className="rounded border border-white/10 p-2"><span className="text-slate-500">HEARTBEAT</span><strong className={`mt-1 block ${mt5Status?.heartbeatFresh ? 'text-emerald-300' : 'text-red-300'}`}>{mt5Status?.heartbeatFresh ? `FRESH · ${mt5Status.heartbeatAgeSeconds ?? '—'}s` : mt5Status?.status ?? 'NOT CONNECTED'}</strong></div>
           <div className="rounded border border-white/10 p-2"><span className="text-slate-500">EQUITY</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? display(mt5Status.accountEquity) : '—'}</strong></div>
           <div className="rounded border border-white/10 p-2"><span className="text-slate-500">BALANCE</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? display(mt5Status.accountBalance) : '—'}</strong></div>
+          <div className="rounded border border-white/10 p-2"><span className="text-slate-500">ACTIVE SPREAD · {mt5Status?.activeSpreadSymbol ?? mt5Status?.spreadSymbol ?? 'BROKER'}</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? (mt5Status.liveSpread === null ? '—' : display(mt5Status.liveSpread, 5)) : 'UNVERIFIED'}{mt5Status?.activeSpreadPoints !== null && mt5Status?.activeSpreadPoints !== undefined ? ` · ${display(mt5Status.activeSpreadPoints, 1)} pt` : mt5Status?.spreadPoints !== null && mt5Status?.spreadPoints !== undefined ? ` · ${mt5Status.spreadPoints} pt` : ''}</strong></div>
+          <div className="rounded border border-white/10 p-2"><span className="text-slate-500">FLOATING PNL</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? display(mt5Status.floatingPnl) : 'UNVERIFIED'}</strong></div>
           <div className="rounded border border-white/10 p-2"><span className="text-slate-500">7D DRAWDOWN</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? display(mt5Status.rollingSevenDayDrawdownPct) + '%' : 'UNVERIFIED'}</strong></div>
-          <div className="rounded border border-white/10 p-2"><span className="text-slate-500">OPEN EXPOSURE</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? mt5Status.openCurrencyLegs?.join(', ') || 'NONE REPORTED' : 'UNVERIFIED'}</strong></div>
+          <div className="rounded border border-white/10 p-2"><span className="text-slate-500">OPEN EXPOSURE · LOTS</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? (mt5Status.exposureByCurrency ? Object.entries(mt5Status.exposureByCurrency).map(([currency, amount]) => `${currency} ${display(amount, 4)}`).join(' · ') || 'NONE REPORTED' : mt5Status.openCurrencyLegs?.join(', ') || 'UNAVAILABLE') : 'UNVERIFIED'}</strong></div>
           <div className="rounded border border-white/10 p-2"><span className="text-slate-500">TODAY · BROKER DAY</span><strong className="mt-1 block text-slate-100">{mt5Status?.heartbeatFresh ? `${mt5Status.dailyTradeCount ?? '—'} TRADES · ${mt5Status.dailyLossCount ?? '—'}/${mt5Status.dailyLossLimit ?? '—'} LOSSES` : 'UNVERIFIED'}</strong></div>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">

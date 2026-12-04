@@ -6,7 +6,7 @@ import { getMacroSnapshot } from '@/lib/macroEngine';
 import { generatePairDossier, G8_PAIRS } from '@/lib/macro/dossierEngine';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
-import type { MacroContextPayload, MacroSymbolBias } from '@/types/desk';
+import { MACRO_CONTEXT_V1_SCHEMA_VERSION, type MacroContextPayload, type MacroSymbolBias } from '@/types/desk';
 import { evaluateSovereignShield } from '@/lib/quant/sovereignShield';
 import { getLatestMT5Heartbeat } from '@/lib/quant/mt5Heartbeat';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
@@ -113,6 +113,7 @@ export async function GET(request: Request) {
   }
 
   try {
+    const contextNow = Date.now();
     const [snapshot, latestHeartbeat, validationGate, pointInTimeIntegrity, globalKillSwitch] = await Promise.all([
       getMacroSnapshot(),
       getLatestMT5Heartbeat(),
@@ -126,17 +127,16 @@ export async function GET(request: Request) {
     const goldVerdict = goldContext?.directionalVerdict ?? 'INSUFFICIENT_EVIDENCE';
     const goldAvailable = Boolean(goldContext?.overallState === 'AVAILABLE' && goldBias !== null);
     const activeSession = activeMarketSession();
-    const pairEventRisk = evaluatePairEventRisk(snapshot, symbol, Date.now());
+    const pairEventRisk = evaluatePairEventRisk(snapshot, symbol, contextNow);
     const calendarVerified = pairEventRisk.calendarVerified;
     const newsLockoutActive = pairEventRisk.lockoutActive || dossier.eventRiskLockout;
     const highImpactEvents = pairEventRisk.relevantEvents
       .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - Date.now()) / 60_000 }))
       .filter((item) => Number.isFinite(item.minutes));
-    const macroConviction = calculateMacroConviction(snapshot, symbol, new Date());
+    const macroConviction = calculateMacroConviction(snapshot, symbol, new Date(contextNow));
     const goldRealYield = goldContext?.drivers.DFII10.state === 'HEALTHY'
       ? goldContext.drivers.DFII10.value : null;
-    const goldVix = snapshot.vix?.freshness === 'LATEST PUBLISHED'
-      && isFreshByCadence(snapshot.vix.observationDate, 'DAILY')
+    const goldVix = snapshot.vix && isFreshByCadence(snapshot.vix.observationDate, 'DAILY')
       ? snapshot.vix.value : null;
     const goldHedgeAligned = symbol === 'XAUUSD'
       && goldAvailable
@@ -177,8 +177,7 @@ export async function GET(request: Request) {
       ledgerVerified: false,
     };
 
-    const freshVix = snapshot.vix?.freshness === 'LATEST PUBLISHED'
-      && isFreshByCadence(snapshot.vix.observationDate, 'DAILY') ? snapshot.vix.value : null;
+    const freshVix = snapshot.vix && isFreshByCadence(snapshot.vix.observationDate, 'DAILY') ? snapshot.vix.value : null;
     const sovereignShield = evaluateSovereignShield({
       vix: freshVix,
       eventMinutesAway: shieldEventMinutesAway,
@@ -237,6 +236,23 @@ export async function GET(request: Request) {
       && macroGatePass && macroAllowedDirection !== 'NONE' && !newsLockoutActive
       && !globalKillSwitch.active);
     const effectiveAllowed = allowedToTrade;
+    const macroBiasScore = macroConviction.macroBiasScore;
+    const directionalRegime: MacroContextPayload['directional_regime'] = macroBiasScore === null
+      ? 'INSUFFICIENT_EVIDENCE'
+      : macroBiasScore > 0 ? 'BULLISH' : macroBiasScore < 0 ? 'BEARISH' : 'NEUTRAL';
+    const eventCatalyst = pairEventRisk.activeEvent ?? pairEventRisk.nextCatalyst;
+    const minutesToRelease = pairEventRisk.activeEventMinutesAway
+      ?? (pairEventRisk.nextCatalyst
+        ? (Date.parse(pairEventRisk.nextCatalyst.scheduledAt) - contextNow) / 60_000
+        : null);
+    const riskMultiplier: MacroContextPayload['risk_multiplier'] = globalKillSwitch.active
+      || newsLockoutActive
+      || directionalRegime === 'INSUFFICIENT_EVIDENCE'
+      || macroConviction.vixRiskMultiplier === null
+      || macroConviction.vixRiskMultiplier === 0
+      ? 0
+      : macroConviction.vixRiskMultiplier === 0.5 || macroConviction.factors.cotCrowdingGuard === 'APPLIED'
+        ? 0.5 : 1;
     const deskStatus: MacroContextPayload['deskStatus'] = !effectiveAllowed ? 'LOCKOUT'
       : sovereignShield.maxAllowedRiskPct <= 0.5 ? 'HALF_RISK' : 'CLEARED';
     const deskLockoutReason = effectiveAllowed ? null
@@ -257,9 +273,21 @@ export async function GET(request: Request) {
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
     const payload: MacroContextPayload = {
-      schema_version: '1.0.0',
+      schema_version: MACRO_CONTEXT_V1_SCHEMA_VERSION,
       generated_at_utc: new Date().toISOString(),
       timezone: 'Africa/Lagos',
+      macro_bias_score: macroBiasScore,
+      directional_regime: directionalRegime,
+      event_lockout: newsLockoutActive,
+      lockout_reason: pairEventRisk.reason ?? (newsLockoutActive ? 'VERIFIED_PAIR_EVENT_LOCKOUT' : null),
+      next_catalyst_utc: eventCatalyst?.scheduledAt ?? null,
+      minutes_to_release: Number.isFinite(minutesToRelease) ? minutesToRelease : null,
+      global_kill_switch: {
+        active: globalKillSwitch.active,
+        reason: globalKillSwitch.reason,
+        updated_at_utc: globalKillSwitch.updatedAtUtc,
+      },
+      risk_multiplier: riskMultiplier,
       allowedToTrade: effectiveAllowed,
       deskStatus,
       killSwitchActive: globalKillSwitch.active,

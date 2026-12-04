@@ -70,7 +70,9 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     isFresh(gbp?.policyRateObservationDate, 'POLICY'), true);
   const boc = feedStatus(cad?.policyRateProvider === 'Bank of Canada' && cad.inflationProvider === 'Bank of Canada',
     isFresh(cad?.policyRateObservationDate, 'POLICY')
-      && isFreshInflationObservation(cad?.inflationObservationDate, cad?.inflationProvider), true);
+      && isFreshInflationObservation(cad?.inflationObservationDate, cad?.inflationProvider)
+      && isFresh(cad?.twoYearYieldObservationDate, 'DAILY')
+      && isFresh(cad?.tenYearYieldObservationDate, 'DAILY'), true);
   const requiredCotMarkets = ['JPY', 'GBP', 'CHF', 'CAD', 'GOLD', 'AUD', 'EUR'];
   const freshCotMarkets = new Set(snapshot.cot
     .filter((item) => item.sampleSize !== undefined && item.sampleSize >= 52
@@ -82,8 +84,10 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   const calendarActive = isForwardCalendarVerified(snapshot);
   const calendar = feedStatus(calendarActive, calendarActive, calendarConfigured);
   const freshBisPolicyCoverage = snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS'
+    && ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'NZD', 'CHF'].includes(item.code)
     && isFresh(item.policyRateObservationDate, 'POLICY')).length;
   const freshBisInflationCoverage = snapshot.currencies.filter((item) => item.inflationProvider === 'BIS'
+    && ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'NZD', 'CHF'].includes(item.code)
     && isFreshInflationObservation(item.inflationObservationDate, item.inflationProvider)).length;
   const g8 = ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'NZD', 'CHF'];
   const freshG8Policy = g8.filter((code) => {
@@ -104,14 +108,36 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
   });
   const bisHasFreshData = freshBisPolicyCoverage > 0 || freshBisInflationCoverage > 0;
   const bisComplete = freshBisPolicyCoverage === 8 && freshBisInflationCoverage === 8;
-  const bis = feedStatus(bisHasFreshData, bisComplete, true);
+  const allSourceG8Complete = freshG8Policy.length === 8 && freshG8Inflation.length === 8;
+  const directPolicyCoverage = freshG8Policy.length - freshBisPolicyCoverage;
+  const directInflationCoverage = freshG8Inflation.length - freshBisInflationCoverage;
+  const bis = allSourceG8Complete && bisHasFreshData && !bisComplete
+    ? { status: 'SUPPLEMENTED' as const, freshness: 'LATEST PUBLISHED' as const }
+    : feedStatus(bisHasFreshData, bisComplete, true);
+  const g8Composite: ProviderStatus = {
+    name: 'G8 Macro Composite Coverage',
+    endpoint: 'internal verified observation coverage',
+    status: allSourceG8Complete ? 'HEALTHY' : 'DEGRADED',
+    freshness: allSourceG8Complete ? 'LATEST PUBLISHED' : 'STALE',
+    summary: `${allSourceG8Complete ? 'HEALTHY' : 'DEGRADED'} (${freshG8Policy.length}/8 Policy · ${freshG8Inflation.length}/8 Inflation)`,
+    detail: `${freshG8Policy.length}/8 Policy · ${freshG8Inflation.length}/8 Inflation${g8CoverageGaps.length ? `. Gaps: ${g8CoverageGaps.join(', ')}.` : ' · zero gaps.'}`,
+    latencyMs: null,
+    lastSuccessfulSyncUtc: null,
+    latestObservationDate: null,
+    rateLimitRemaining: null,
+    circuitBreakerTripped: false,
+  };
+  const bisDetail = allSourceG8Complete
+    ? `SUPPLEMENTED (${freshBisPolicyCoverage}/8 BIS · ${directPolicyCoverage}/8 Direct CB/Fallback) · Policy rates; inflation ${freshBisInflationCoverage}/8 BIS · ${directInflationCoverage}/8 Direct CB/Fallback. All-source G8 coverage is complete.`
+    : `BIS fresh coverage: policy rates ${freshBisPolicyCoverage}/8; inflation ${freshBisInflationCoverage}/8. All-source fresh G8 coverage: policy rates ${freshG8Policy.length}/8; inflation ${freshG8Inflation.length}/8.${g8CoverageGaps.length ? ` Gaps: ${g8CoverageGaps.join(', ')}.` : ' No fresh G8 policy or inflation gaps.'}`;
   const riksbank = feedStatus(sek?.policyRateProvider === 'Sveriges Riksbank',
     isFresh(sek?.policyRateObservationDate, 'POLICY'), true);
   const norgesBank = feedStatus(nok?.policyRateProvider === 'Norges Bank',
     isFresh(nok?.policyRateObservationDate, 'POLICY'), true);
   const freshWorldBankCurrencies = worldBankCurrencies.filter((item) =>
     isFreshInflationObservation(item.inflationObservationDate, item.inflationProvider));
-  const worldBankOnStandby = bis.status === 'HEALTHY' && freshWorldBankCurrencies.length === 0;
+  const worldBankOnStandby = (bis.status === 'HEALTHY' || bis.status === 'SUPPLEMENTED')
+    && freshWorldBankCurrencies.length === 0;
   const worldBank = worldBankOnStandby
     ? { status: 'STANDBY' as const, freshness: 'UNAVAILABLE' as const }
     : feedStatus(worldBankCurrencies.length > 0,
@@ -121,6 +147,9 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     isFresh(snapshot.usTreasury?.observationDate, 'DAILY'), true);
   const cboeVix = feedStatus(Boolean(snapshot.vix),
     isFresh(snapshot.vix?.observationDate, 'DAILY'), true);
+  const frankfurter = feedStatus(Boolean(snapshot.ecbRates && Object.keys(snapshot.ecbRates).length > 0
+    && snapshot.ecbRatesObservationDate),
+    isFresh(snapshot.ecbRatesObservationDate, 'DAILY'), true);
   const wtiFresh = isFreshEnergyObservation(snapshot.energyMarkets?.wti);
   const brentFresh = isFreshEnergyObservation(snapshot.energyMarkets?.brent);
   const eiaHasObservation = [snapshot.energyMarkets?.wti, snapshot.energyMarkets?.brent]
@@ -147,16 +176,18 @@ export function getProviderTelemetry(snapshot: MacroSnapshot): ProviderStatus[] 
     : eiaConfigured ? 'TOTAL OUTAGE • No validated WTI or Brent observations are available.' : 'No validated WTI or Brent observations are available.';
 
   return [
+    g8Composite,
     { name: 'FRED / Federal Reserve Economic Data', endpoint: 'https://api.stlouisfed.org/fred/series/observations', ...fred, latencyMs: snapshot.providerLatencyMs?.FRED ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(usd?.policyRateObservationDate, usd?.inflationObservationDate), detail: !fredStorageAllowed && fredKeyPresent ? 'FRED key is configured but storage permission is not approved; cached FRED observations are excluded from active research.' : 'Provider status is based on fresh observations, not key presence.', nextAction: !fredStorageAllowed && fredKeyPresent ? 'Confirm FRED data-use/storage rights, then set FRED_DATA_STORAGE_PERMISSION_APPROVED=true in Vercel Production. Treasury, BIS and BLS alternatives remain active.' : undefined, rateLimitRemaining: null, circuitBreakerTripped: false },
-    { name: 'ECB Data Portal', endpoint: 'https://data-api.ecb.europa.eu/service/data', ...ecb, latencyMs: snapshot.providerLatencyMs?.ECB ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(eur?.policyRateObservationDate, eur?.inflationObservationDate), detail: ecbDetail, rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'ECB Data Portal', endpoint: 'https://data-api.ecb.europa.eu/service/data', ...ecb, latencyMs: snapshot.providerLatencyMs?.ECB ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(eur?.policyRateObservationDate, eur?.inflationObservationDate, eur?.twoYearYieldObservationDate, eur?.tenYearYieldObservationDate), detail: ecbDetail, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Bank of England', endpoint: 'https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp', ...boe, latencyMs: snapshot.providerLatencyMs?.BOE ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: gbp?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
-    { name: 'Bank of Canada Valet', endpoint: 'https://www.bankofcanada.ca/valet/observations', ...boc, latencyMs: snapshot.providerLatencyMs?.BOC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(cad?.policyRateObservationDate, cad?.inflationObservationDate), rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'Bank of Canada Valet', endpoint: 'https://www.bankofcanada.ca/valet/observations', ...boc, latencyMs: snapshot.providerLatencyMs?.BOC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(cad?.policyRateObservationDate, cad?.inflationObservationDate, cad?.twoYearYieldObservationDate, cad?.tenYearYieldObservationDate), rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'CFTC Commitments of Traders', endpoint: 'https://publicreporting.cftc.gov/resource/6dca-aqww.json', ...cftc, latencyMs: snapshot.providerLatencyMs?.CFTC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.cot.map((item) => item.reportDate)), detail: `${freshCotMarkets.size}/${requiredCotMarkets.length} required markets have a fresh weekly report date and 52-week percentile.`, rateLimitRemaining: null, circuitBreakerTripped: false },
-    { name: 'BIS Statistics / G8 policy rates & CPI', endpoint: 'https://stats.bis.org/api/v2/data/dataflow/BIS', ...bis, detail: `Active BIS-sourced fresh coverage: policy rates ${freshBisPolicyCoverage}/8; inflation ${freshBisInflationCoverage}/8. All-source fresh G8 coverage: policy rates ${freshG8Policy.length}/8; inflation ${freshG8Inflation.length}/8.${g8CoverageGaps.length ? ` Gaps: ${g8CoverageGaps.join(', ')}.` : ' No fresh G8 policy or inflation gaps.'}`, latencyMs: snapshot.providerLatencyMs?.BIS ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' || item.inflationProvider === 'BIS').flatMap((item) => [item.policyRateObservationDate, item.inflationObservationDate])), rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'BIS Statistics / G8 policy rates & CPI', endpoint: 'https://stats.bis.org/api/v2/data/dataflow/BIS', ...bis, detail: bisDetail, latencyMs: snapshot.providerLatencyMs?.BIS ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' || item.inflationProvider === 'BIS').flatMap((item) => [item.policyRateObservationDate, item.inflationObservationDate])), rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'World Bank CPI', endpoint: 'https://api.worldbank.org/v2/country', ...worldBank, latencyMs: snapshot.providerLatencyMs?.WORLD_BANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...worldBankCurrencies.map((item) => item.inflationObservationDate)), detail: worldBankOnStandby ? 'STANDBY • BIS ACTIVE. World Bank CPI is a redundant fallback while BIS G8 coverage is healthy.' : freshWorldBankCurrencies.length > 0 ? `ACTIVE FALLBACK • Fresh annual CPI for ${freshWorldBankCurrencies.length} currencies.` : undefined, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'U.S. Energy Information Administration (WTI / Brent)', endpoint: 'https://api.eia.gov/v2/seriesid/', ...eia, latencyMs: snapshot.providerLatencyMs?.EIA ?? null, lastSuccessfulSyncUtc: eiaRetrievedAtUtc, latestObservationDate: latestDate(...eiaDates.map((date) => date ?? undefined)), detail: eiaDetail, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'U.S. Treasury daily nominal and TIPS yield curves', endpoint: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml', ...treasury, latencyMs: snapshot.providerLatencyMs?.TREASURY ?? null, lastSuccessfulSyncUtc: snapshot.usTreasury?.retrievedAtUtc ?? null, latestObservationDate: snapshot.usTreasury?.observationDate ?? null, detail: 'Latest published observation date for nominal and TIPS yield curves.', rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Cboe VIX daily closing history', endpoint: 'https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv', ...cboeVix, latencyMs: snapshot.providerLatencyMs?.CBOE ?? null, lastSuccessfulSyncUtc: snapshot.vix?.retrievedAtUtc ?? null, latestObservationDate: snapshot.vix?.observationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
+    { name: 'Frankfurter / ECB daily reference rates', endpoint: 'https://api.frankfurter.app/latest?from=EUR', ...frankfurter, latencyMs: snapshot.providerLatencyMs?.FRANKFURTER ?? null, lastSuccessfulSyncUtc: snapshot.ecbRatesRetrievedAtUtc ?? null, latestObservationDate: snapshot.ecbRatesObservationDate ?? null, detail: 'Indicative daily ECB reference rates; not broker bid/ask quotes.', rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Sveriges Riksbank policy rate', endpoint: 'https://api.riksbank.se/swea/v1/Observations/Latest/SECBREPOEFF', ...riksbank, latencyMs: snapshot.providerLatencyMs?.RIKSBANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: sek?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'Norges Bank policy rate', endpoint: 'https://data.norges-bank.no/api/data/IR/B.KPRA.SD.R', ...norgesBank, latencyMs: snapshot.providerLatencyMs?.NORGES_BANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: nok?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'US Bureau of Labor Statistics', endpoint: 'https://api.bls.gov/publicAPI/v2/timeseries/data/', ...bls, detail: blsLabor.fresh ? `Fresh BLS unemployment and wage observations; active inflation source: ${usd?.inflationProvider ?? 'unavailable'}.` : 'BLS unemployment and wage observations are missing or stale.', latencyMs: snapshot.providerLatencyMs?.BLS ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(usd?.unemploymentObservationDate, usd?.wageGrowthObservationDate), rateLimitRemaining: null, circuitBreakerTripped: false },

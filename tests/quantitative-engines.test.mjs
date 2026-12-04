@@ -114,6 +114,9 @@ test('normalized macro observations retain source, period, provenance and honest
   assert.match(persistence, /source_hash/);
   assert.match(persistence, /released_at: null/);
   assert.match(persistence, /observation_period/);
+  assert.match(persistence, /observation_date: period/);
+  assert.match(persistence, /fetched_at_utc: retrievedAt/);
+  assert.match(persistence, /cadence: ObservationRow\['cadence'\]/);
   assert.match(macroData, /persistMacroObservations\(safeSnapshot\)/);
 });
 test('G10 Nordic policy rates use official no-key central-bank sources', () => {
@@ -140,6 +143,9 @@ test('BIS monthly CPI adapter maps Sweden and Norway when official observations 
 test('cron provenance distinguishes live macro data from a reference-only economic calendar', () => {
   const cron = read('../app/api/cron/sync-macro/route.ts');
   assert.match(cron, /LIVE_MACRO_CALENDAR_UNAVAILABLE/);
+  assert.match(cron, /auditMacroFreshness\(snapshot\)/);
+  assert.match(cron, /persistMacroObservations\(snapshot\)/);
+  assert.match(cron, /macroContextSchemaVersion: MACRO_CONTEXT_V1_SCHEMA_VERSION/);
   assert.match(cron, /hasLiveMacroData/);
   assert.match(cron, /hasLiveCalendar/);
   assert.match(cron, /status === 'partial'/);
@@ -153,7 +159,7 @@ test('EIA adapter validates daily WTI and Brent observations and preserves publi
   assert.match(macroData, /PET\.RWTC\.D/);
   assert.match(macroData, /PET\.RBRTE\.D/);
   assert.match(macroData, /Promise\.allSettled\(\[/);
-  assert.match(macroData, /freshness: isFreshByCadence\(result\.value\.period, 'DAILY'\)/);
+  assert.match(macroData, /freshness: isFreshByCadence\(result\.value\.period, 'WEEKLY'\)/);
   assert.match(macroData, /observationDate: result\.value\.period/);
   assert.match(macroTypes, /energyMarkets\?: EnergyMarkets/);
   assert.match(dashboard, /EIA Brent–WTI spot spread/);
@@ -197,8 +203,10 @@ test('Frankfurter daily ECB reference rates remain separate from any market quot
   const macroData = read('../lib/macroData.ts');
   const types = read('../types/macro.ts');
   assert.match(macroData, /async function getFrankfurterRates/);
-  assert.match(macroData, /snapshot\.ecbRates = frankfurterResult\.value/);
+  assert.match(macroData, /snapshot\.ecbRates = frankfurterResult\.value\.rates/);
   assert.match(types, /ecbRates\?: Record<string, number>/);
+  assert.match(types, /ecbRatesObservationDate\?: string/);
+  assert.match(macroData, /observationDate: payload\.date/);
 });
 test('FRED and Finnhub API keys are used only behind explicit provider approval', () => {
   const macroData = read('../lib/macroData.ts');
@@ -536,7 +544,7 @@ test('Sovereign Shield fails closed when VIX evidence is missing or invalid', ()
   assert.match(deskTypes, /'DATA_UNAVAILABLE'/);
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   const xauContext = read('../app/api/v1/xauusd-context/route.ts');
-  assert.match(macroContext, /const freshVix = snapshot\.vix\?\.freshness === 'LATEST PUBLISHED'/);
+  assert.match(macroContext, /const freshVix = snapshot\.vix && isFreshByCadence\(snapshot\.vix\.observationDate, 'DAILY'\)/);
   assert.match(xauContext, /drivers\.VIXCLS\.state === 'HEALTHY' \? context\.drivers\.VIXCLS\.value : null/);
 });
 test('broker trade history derives outcomes only from reconciled MT5 deals, without synthetic journal context', () => {
@@ -590,14 +598,16 @@ test('provider health reports real EIA and Treasury dates and distinguishes acti
   assert.match(dashboard, /const wtiFresh = isFreshEnergyObservation/);
   assert.match(dashboard, /const brentFresh = isFreshEnergyObservation/);
   assert.match(dashboard, /getSynchronizedBrentWtiSpread/);
-  assert.match(dashboard, /snapshot\.usTreasury\?\.freshness === 'STALE'/);
+  assert.match(dashboard, /const treasuryFresh = isFreshByCadence\(snapshot\.usTreasury\?\.observationDate, 'DAILY'\)/);
 });
-test('all distributable MacroLync MT5 bridge copies share one authenticated read-only contract', () => {
+test('all distributable MacroLync MT5 bridge copies share one authenticated governance contract', () => {
   const canonicalBridge = read('../public/MacroLyncBridge.mqh');
   assert.equal(read('../mql5/MacroLyncBridge.mqh'), canonicalBridge);
   assert.equal(read('../public/mql5/MacroLyncBridge.mqh'), canonicalBridge);
-  assert.match(canonicalBridge, /x-macro-key/);
-  assert.doesNotMatch(canonicalBridge, /OrderSend|PositionModify|PositionClose|MacroLyncSignal|GetSignal|live_broker_spread/);
+  assert.match(canonicalBridge, /Authorization: Bearer/);
+  assert.match(canonicalBridge, /IsMacroTradePermitted/);
+  assert.match(canonicalBridge, /ShouldEmergencyFlatten/);
+  assert.doesNotMatch(canonicalBridge, /OrderSend|PositionModify|PositionClose|MacroLyncSignal|GetSignal/);
 });
 test('macro context exposes macro governance only and bridge does not parse technical placeholders', () => {
   const route = read('../app/api/v1/macro-context/route.ts');

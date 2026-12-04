@@ -289,7 +289,7 @@ export async function buildGoldMacroContext(snapshot: MacroSnapshot): Promise<Go
   for (const [seriesId, result] of fredResults) fredBySeries.set(seriesId, result);
   // Prefer the validated snapshot observation so gold research and the
   // cross-asset board use the same current CBOE vintage.
-  const snapshotVix = snapshot.vix?.freshness === 'LATEST PUBLISHED' ? snapshot.vix : null;
+  const snapshotVix = snapshot.vix && isObservationFresh(snapshot.vix.observationDate, 'DAILY') ? snapshot.vix : null;
   if (snapshotVix) {
     fredBySeries.set('VIXCLS', {
       value: [

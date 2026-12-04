@@ -16,7 +16,7 @@ test('quarterly BEA periods are normalized to quarter-end and use the 105-day ca
   assert.equal(isFreshByCadence('2026Q1', 'QUARTERLY', now), false);
 });
 
-test('monthly BLS and PCE observations use 45 days and weekly COT uses 10 days', () => {
+test('monthly BLS and PCE observations use 45 days and weekly COT uses nine days', () => {
   const now = Date.parse('2026-11-30T12:00:00.000Z');
   assert.equal(isFreshByCadence('2026-10', 'MONTHLY', now), true);
   assert.equal(isFreshByCadence('2026-09', 'MONTHLY', now), false);
@@ -40,23 +40,43 @@ test('World Bank fallback replaces stale BIS CPI while fresh direct-source CPI k
   assert.equal(shouldReplaceInflationObservation('2026-10-01', 'ECB', '2026-11-01', 'BIS', now), false);
 });
 
-test('daily and policy observations use business-day rather than weekend calendar age', () => {
+test('daily observations use business days while policy observations use a 45-calendar-day window', () => {
   const fridayClose = Date.parse('2026-11-27T23:59:59.999Z');
   const monday = Date.parse('2026-11-30T12:00:00.000Z');
   assert.equal(businessDaysElapsed(fridayClose, monday), 1);
   assert.equal(isFreshByCadence('2026-11-27', 'DAILY', monday), true);
   assert.equal(isFreshByCadence('2026-11-16', 'POLICY', monday), true);
+  const december = Date.parse('2026-12-03T12:00:00.000Z');
+  assert.equal(isFreshByCadence('2026-10-19', 'POLICY', december), true);
+  assert.equal(isFreshByCadence('2026-10-18', 'POLICY', december), false);
 });
 
-test('daily observations remain fresh for four elapsed business days, then expire', () => {
-  const observation = Date.parse('2026-11-23T00:00:00.000Z');
-  const fourthBusinessDay = Date.parse('2026-11-27T12:00:00.000Z');
-  const fifthBusinessDay = Date.parse('2026-11-30T12:00:00.000Z');
-  assert.equal(businessDaysElapsed(observation, fourthBusinessDay), 4);
-  assert.equal(isFreshByCadence('2026-11-23', 'DAILY', fourthBusinessDay), true);
-  assert.equal(isFreshByCadence('2026-11-23', 'DAILY', fifthBusinessDay), false);
-  assert.equal(isObservationFresh('2026-11-23', 'DAILY', fourthBusinessDay), true);
-  assert.equal(isObservationFresh('2026-11-23', 'DAILY', fifthBusinessDay), false);
+test('daily observations allow three business days, excluding weekends and market holidays', () => {
+  const observation = Date.parse('2026-11-16T00:00:00.000Z');
+  const thirdBusinessDay = Date.parse('2026-11-19T12:00:00.000Z');
+  const fourthBusinessDay = Date.parse('2026-11-20T12:00:00.000Z');
+  assert.equal(businessDaysElapsed(observation, thirdBusinessDay), 3);
+  assert.equal(isFreshByCadence('2026-11-16', 'DAILY', thirdBusinessDay), true);
+  assert.equal(isFreshByCadence('2026-11-16', 'DAILY', fourthBusinessDay), false);
+  assert.equal(isObservationFresh('2026-11-16', 'DAILY', thirdBusinessDay), true);
+  assert.equal(isObservationFresh('2026-11-16', 'DAILY', fourthBusinessDay), false);
+
+  const thanksgivingClose = Date.parse('2026-11-25T00:00:00.000Z');
+  const thirdBusinessDayAfterThanksgiving = Date.parse('2026-12-01T12:00:00.000Z');
+  assert.equal(businessDaysElapsed(thanksgivingClose, thirdBusinessDayAfterThanksgiving), 3);
+  assert.equal(isFreshByCadence('2026-11-25', 'DAILY', thirdBusinessDayAfterThanksgiving), true);
+});
+
+test('weekly observations use inclusive UTC calendar dates for the nine-day SLA', () => {
+  const now = Date.parse('2026-12-03T12:00:00.000Z');
+  assert.equal(isFreshByCadence('2026-11-24', 'WEEKLY', now), true);
+  assert.equal(isFreshByCadence('2026-11-23', 'WEEKLY', now), false);
+});
+
+test('daily Treasury and Cboe observations meet the three-business-day freshness window', () => {
+  const now = Date.parse('2026-12-03T12:00:00.000Z');
+  assert.equal(isFreshByCadence('2026-11-30', 'DAILY', now), true);
+  assert.equal(isFreshByCadence('2026-12-02', 'DAILY', now), true);
 });
 
 test('invalid and future observation periods fail freshness closed', () => {

@@ -3,6 +3,7 @@ import type { CotPosition, EconomicCatalyst, MacroCurrency, MacroSnapshot, Treas
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import {
   getBankOfCanadaMacroInputs,
+  getBankOfCanadaYieldCurve,
   getBankOfEnglandPolicyRate,
   getEcbMacroInputs,
   getWorldBankG10Inflation,
@@ -201,7 +202,9 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
             observationDate,
             retrievedAtUtc: raw.retrievedAtUtc,
             source: 'EIA',
-            freshness: raw.freshness,
+           freshness: valueUsdPerBarrel !== null && observationDate
+             ? isFreshByCadence(observationDate, 'WEEKLY') ? 'LATEST PUBLISHED' : 'STALE'
+             : 'UNAVAILABLE',
           };
         };
         const wti = parseEnergyObservation(value.energyMarkets.wti);
@@ -220,7 +223,10 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
       && typeof value.usTreasury.retrievedAtUtc === 'string'
       && ['nominal2YPct', 'nominal3MPct', 'nominal10YPct', 'real10YPct', 'twoYearTenYearSpreadBps', 'twoYearThreeMonthSpreadBps', 'breakevenTenYearPct'].every((key) => isFiniteNumber(value.usTreasury[key]))
       && (value.usTreasury.freshness === 'LATEST PUBLISHED' || value.usTreasury.freshness === 'STALE')
-      ? { usTreasury: value.usTreasury as unknown as TreasuryYieldData } : {}),
+      ? { usTreasury: {
+        ...value.usTreasury,
+        freshness: isFreshByCadence(value.usTreasury.observationDate, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
+      } as unknown as TreasuryYieldData } : {}),
     ...(isRecord(value.vix)
       && value.vix.source === 'CBOE'
       && isFiniteNumber(value.vix.value)
@@ -229,13 +235,19 @@ function parseProviderSnapshot(value: unknown): Pick<MacroSnapshot, 'currencies'
       && (value.vix.freshness === 'LATEST PUBLISHED' || value.vix.freshness === 'STALE')
       && Array.isArray(value.vix.history)
       && value.vix.history.every((item) => isRecord(item) && typeof item.date === 'string' && isFiniteNumber(item.value))
-      ? { vix: value.vix as unknown as CboeVixData } : {}),
+      ? { vix: {
+        ...value.vix,
+        freshness: isFreshByCadence(value.vix.observationDate, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
+      } as unknown as CboeVixData } : {}),
     ...(isRecord(value.usdBroadIndex)
       && value.usdBroadIndex.source === 'FRED'
       && isFiniteNumber(value.usdBroadIndex.value)
       && typeof value.usdBroadIndex.observationDate === 'string'
       && (value.usdBroadIndex.freshness === 'LATEST PUBLISHED' || value.usdBroadIndex.freshness === 'STALE')
-      ? { usdBroadIndex: value.usdBroadIndex as unknown as MacroSnapshot['usdBroadIndex'] } : {}),
+      ? { usdBroadIndex: {
+        ...value.usdBroadIndex,
+        freshness: isFreshByCadence(value.usdBroadIndex.observationDate, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
+      } as unknown as MacroSnapshot['usdBroadIndex'] } : {}),
   };
 }
 
@@ -290,7 +302,7 @@ async function getEiaEnergyMarkets(apiKey: string): Promise<NonNullable<MacroSna
       observationDate: result.value.period,
       retrievedAtUtc: result.value.retrievedAtUtc,
       source: 'EIA',
-      freshness: isFreshByCadence(result.value.period, 'DAILY') ? 'LATEST PUBLISHED' : 'STALE',
+      freshness: isFreshByCadence(result.value.period, 'WEEKLY') ? 'LATEST PUBLISHED' : 'STALE',
     };
   };
   const wti = toObservation(wtiResult, 'WTI');
@@ -357,6 +369,26 @@ async function getFredUsdUpdates(apiKey: string) {
     usdBroadIndex: broadUsdResult.status === 'fulfilled' ? broadUsdResult.value[0]?.value : undefined,
     usdBroadIndexObservationDate: broadUsdResult.status === 'fulfilled' ? broadUsdResult.value[0]?.date : undefined,
   };
+}
+
+async function getFredG8TenYearYields(apiKey: string) {
+  const seriesByCurrency: Record<string, string> = {
+    GBP: 'IRLTLT01GBM156N',
+    JPY: 'IRLTLT01JPM156N',
+    CHF: 'IRLTLT01CHM156N',
+    AUD: 'IRLTLT01AUM156N',
+    CAD: 'IRLTLT01CAM156N',
+    NZD: 'IRLTLT01NZM156N',
+  };
+  const entries = await Promise.allSettled(Object.entries(seriesByCurrency).map(async ([code, seriesId]) => ({
+    code,
+    observations: await getFredObservations(seriesId, apiKey),
+  })));
+  return entries.flatMap((entry) => {
+    if (entry.status !== 'fulfilled') return [];
+    const latest = entry.value.observations[0];
+    return latest ? [{ code: entry.value.code, value: latest.value, observationDate: latest.date }] : [];
+  });
 }
 
 function blsPeriodDate(year: string, period: string): string | undefined {
@@ -536,20 +568,29 @@ async function getBisG8MacroInputs() {
   return result;
 }
 
-async function getFrankfurterRates(): Promise<Record<string, number>> {
+type EcbReferenceRates = { rates: Record<string, number>; observationDate: string; retrievedAtUtc: string };
+
+async function getFrankfurterRates(): Promise<EcbReferenceRates> {
   const response = await fetch('https://api.frankfurter.app/latest?from=EUR', {
     cache: 'no-store',
     signal: AbortSignal.timeout(8_000),
   });
   if (!response.ok) throw new Error(`Frankfurter returned ${response.status}.`);
   const payload: unknown = await response.json();
-  if (!isRecord(payload) || !isRecord(payload.rates)) throw new Error('Frankfurter returned an invalid ECB benchmark payload.');
+  if (!isRecord(payload) || !isRecord(payload.rates) || typeof payload.date !== 'string'
+    || normalizeObservationPeriod(payload.date) === null) {
+    throw new Error('Frankfurter returned an invalid ECB benchmark payload.');
+  }
   const rates: Record<string, number> = {};
   for (const [code, value] of Object.entries(payload.rates)) {
     if (/^[A-Z]{3}$/.test(code) && typeof value === 'number' && Number.isFinite(value) && value > 0) rates[code] = value;
   }
   if (!Object.keys(rates).length) throw new Error('Frankfurter returned no usable ECB benchmark rates.');
-  return rates;
+  return {
+    rates,
+    observationDate: payload.date,
+    retrievedAtUtc: new Date().toISOString(),
+  };
 }
 
 type CalendarFeedData = {
@@ -944,8 +985,9 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     source: cachedSnapshot.source === 'fallback' ? 'fallback' : 'partial',
   };
   const providerLatencyMs: Record<string, number> = {};
-  const [fredResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, ecbResult, bocResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
+  const [fredResult, fredG8YieldResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, ecbResult, bocResult, bocYieldResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
     fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredUsdUpdates(fredApiKey)) : Promise.resolve(null),
+    fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredG8TenYearYields(fredApiKey)) : Promise.resolve(null),
     finnhubApiKey ? measureProvider(providerLatencyMs, 'FINNHUB', getFinnhubCatalysts(finnhubApiKey)) : Promise.resolve(null),
     alphaVantageKey ? measureProvider(providerLatencyMs, 'ALPHA_VANTAGE', getAlphaVantageUsdUpdates(alphaVantageKey)) : Promise.resolve(null),
     fmpKey ? measureProvider(providerLatencyMs, 'FMP', getFmpCatalysts(fmpKey)) : Promise.resolve(null),
@@ -954,6 +996,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     measureProvider(providerLatencyMs, 'CALENDAR', getFairEconomyCatalysts()),
     measureProvider(providerLatencyMs, 'ECB', getEcbMacroInputs()),
     measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaMacroInputs()),
+    measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaYieldCurve()),
     measureProvider(providerLatencyMs, 'BOE', getBankOfEnglandPolicyRate()),
     measureProvider(providerLatencyMs, 'WORLD_BANK', getWorldBankG10Inflation()),
     measureProvider(providerLatencyMs, 'BLS', getCachedData('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
@@ -1051,11 +1094,30 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   } else if (fredResult.status === 'rejected') {
     console.warn('FRED macro series unavailable; retaining cached USD observations:', fredResult.reason);
   }
+  if (fredG8YieldResult.status === 'fulfilled' && Array.isArray(fredG8YieldResult.value)) {
+    for (const observation of fredG8YieldResult.value) {
+      if (!isRecord(observation) || typeof observation.code !== 'string'
+        || !isFiniteNumber(observation.value) || typeof observation.observationDate !== 'string') continue;
+      const currency = upsertCurrency(snapshot, observation.code);
+      if (currency.tenYearYieldSource !== 'provider') {
+        currency.tenYearYield = observation.value;
+        currency.tenYearYieldSource = 'provider';
+        currency.tenYearYieldProvider = 'FRED';
+        currency.tenYearYieldObservationDate = observation.observationDate;
+        hasMacroData = true;
+        hasAnyProviderData = true;
+      }
+    }
+  } else if (fredG8YieldResult.status === 'rejected') {
+    console.warn('FRED G8 10-year sovereign yield observations are unavailable:', fredG8YieldResult.reason);
+  }
   if (finnhubResult.status === 'rejected') {
     console.warn('Finnhub economic calendar unavailable; checking configured calendar adapters:', finnhubResult.reason);
   }
   if (frankfurterResult.status === 'fulfilled' && isRecord(frankfurterResult.value)) {
-    snapshot.ecbRates = frankfurterResult.value;
+    snapshot.ecbRates = frankfurterResult.value.rates;
+    snapshot.ecbRatesObservationDate = frankfurterResult.value.observationDate;
+    snapshot.ecbRatesRetrievedAtUtc = frankfurterResult.value.retrievedAtUtc;
     hasAnyProviderData = true;
   } else if (frankfurterResult.status === 'rejected') {
     console.warn('ECB benchmark exchange rates are unavailable:', frankfurterResult.reason);
@@ -1153,6 +1215,14 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
         hasMacroData = true;
         hasAnyProviderData = true;
       }
+      if (isFiniteNumber(ecbResult.value.tenYearYield)) {
+        eur.tenYearYield = ecbResult.value.tenYearYield;
+        eur.tenYearYieldSource = 'provider';
+        eur.tenYearYieldProvider = 'ECB';
+        eur.tenYearYieldObservationDate = ecbResult.value.tenYearYieldObservationDate;
+        hasMacroData = true;
+        hasAnyProviderData = true;
+      }
     }
   } else {
     console.warn('ECB policy, HICP, or yield series is unavailable:', ecbResult.reason);
@@ -1180,6 +1250,21 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     }
   } else {
     console.warn('Bank of Canada Valet policy or inflation series is unavailable:', bocResult.reason);
+  }
+  if (bocYieldResult.status === 'fulfilled') {
+    const cad = upsertCurrency(snapshot, 'CAD');
+    cad.twoYearYield = bocYieldResult.value.twoYear;
+    cad.twoYearYieldSource = 'provider';
+    cad.twoYearYieldProvider = 'Bank of Canada';
+    cad.twoYearYieldObservationDate = bocYieldResult.value.observationDate;
+    cad.tenYearYield = bocYieldResult.value.tenYear;
+    cad.tenYearYieldSource = 'provider';
+    cad.tenYearYieldProvider = 'Bank of Canada';
+    cad.tenYearYieldObservationDate = bocYieldResult.value.observationDate;
+    hasMacroData = true;
+    hasAnyProviderData = true;
+  } else {
+    console.warn('Bank of Canada benchmark yield curve is unavailable:', bocYieldResult.reason);
   }
   if (boeResult.status === 'fulfilled') {
     const gbp = upsertCurrency(snapshot, 'GBP');
@@ -1417,6 +1502,12 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
         .filter((entry): entry is [string, number] => /^[A-Z]{3}$/.test(entry[0])
           && isFiniteNumber(entry[1]) && entry[1] > 0))
       : undefined;
+    const ecbRatesObservationDate = typeof data.payload.ecbRatesObservationDate === 'string'
+      && normalizeObservationPeriod(data.payload.ecbRatesObservationDate) !== null
+      ? data.payload.ecbRatesObservationDate : undefined;
+    const ecbRatesRetrievedAtUtc = typeof data.payload.ecbRatesRetrievedAtUtc === 'string'
+      && Number.isFinite(Date.parse(data.payload.ecbRatesRetrievedAtUtc))
+      ? data.payload.ecbRatesRetrievedAtUtc : undefined;
     return sanitizeMacroSnapshotPermissions({
       ...parsed,
       source: data.payload.source === 'partial'
@@ -1439,7 +1530,8 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
       ...(parsed.energyMarkets ? { energyMarkets: parsed.energyMarkets } : {}),
       ...(parsed.usdBroadIndex ? { usdBroadIndex: parsed.usdBroadIndex } : {}),
       asOf: data.refreshed_at,
-      ...(ecbRates && Object.keys(ecbRates).length > 0 ? { ecbRates } : {}),
+      ...(ecbRates && Object.keys(ecbRates).length > 0 && ecbRatesObservationDate && ecbRatesRetrievedAtUtc
+        ? { ecbRates, ecbRatesObservationDate, ecbRatesRetrievedAtUtc } : {}),
     });
   } catch (error) {
     console.warn('Persisted macro snapshot is unavailable:', error);
@@ -1495,9 +1587,15 @@ export async function loadMacroSnapshot(): Promise<MacroSnapshot> {
       const parsed = parseProviderSnapshot(await response.json() as unknown);
       if (!parsed) throw new Error('Macro provider payload failed validation.');
       const providerCatalysts = filterCurrentCatalysts(parsed.catalysts);
-      let ecbRates = persisted?.ecbRates;
+      let ecbReferenceRates: EcbReferenceRates | undefined = persisted?.ecbRates
+        && persisted.ecbRatesObservationDate && persisted.ecbRatesRetrievedAtUtc
+        ? {
+          rates: persisted.ecbRates,
+          observationDate: persisted.ecbRatesObservationDate,
+          retrievedAtUtc: persisted.ecbRatesRetrievedAtUtc,
+        } : undefined;
       try {
-        ecbRates = await getFrankfurterRates();
+        ecbReferenceRates = await getFrankfurterRates();
       } catch (error) {
         console.warn('ECB benchmark exchange rates are unavailable:', error);
       }
@@ -1537,7 +1635,11 @@ export async function loadMacroSnapshot(): Promise<MacroSnapshot> {
         calendarLatencyMs: parsed.calendarLatencyMs ?? null,
         providerLatencyMs: parsed.providerLatencyMs,
         asOf: new Date().toISOString(),
-        ...(ecbRates ? { ecbRates } : {}),
+        ...(ecbReferenceRates ? {
+          ecbRates: ecbReferenceRates.rates,
+          ecbRatesObservationDate: ecbReferenceRates.observationDate,
+          ecbRatesRetrievedAtUtc: ecbReferenceRates.retrievedAtUtc,
+        } : {}),
       });
       await persistMacroSnapshot(merged);
       return merged;

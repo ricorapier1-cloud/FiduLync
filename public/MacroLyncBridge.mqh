@@ -9,10 +9,12 @@
 #property version "2.00"
 
 input group "=== MacroLync Read-Only Macro Context ==="
-input string InpMacroEndpoint = "https://fidulync.vercel.app/api/v2/macro-context";
+input string InpMacroEndpoint = "https://fidulync.vercel.app/api/v1/macro-context";
 input string InpMacroApiToken = ""; // Set to the server-side MACRO_API_TOKEN value
 input string InpMt5IngestToken = ""; // Set when MT5_ACCOUNT_INGEST_TOKEN is configured
-input int    InpMacroTimeoutMs = 7000;
+input int    InpMacroTimeoutMs = 3000;
+input int    InpMacroContextMaxAgeSeconds = 180;
+input int    InpMt5HeartbeatIntervalSeconds = 60;
 input bool   InpEnableRolloverShield = true; // EA-side execution safeguard only
 
 struct MacroLyncMacroContext
@@ -57,7 +59,22 @@ struct MacroLyncMacroContext
    string cot_source;
    string as_of_utc;
    string disclaimer;
+   double macro_bias_score;
+   bool   has_macro_bias_score;
+   string directional_regime;
+   bool   event_lockout;
+   string lockout_reason;
+   double minutes_to_release;
+   bool   has_minutes_to_release;
+   double risk_multiplier;
+   string global_kill_switch_reason;
+   string global_kill_switch_updated_at_utc;
 };
+
+MacroLyncMacroContext g_macrolinc_context;
+bool g_macrolinc_context_verified = false;
+datetime g_macrolinc_last_heartbeat_time = 0;
+datetime g_macrolinc_context_received_utc = 0;
 
 string ML_JsonString(const string json, const string key)
 {
@@ -82,6 +99,30 @@ string ML_JsonString(const string json, const string key)
    }
    if(end >= StringLen(json)) return "";
    return StringSubstr(json, start, end - start);
+}
+
+bool ML_IsJsonNumber(const string value)
+{
+   if(StringLen(value) == 0) return false;
+   bool has_digit = false;
+   bool has_decimal = false;
+   for(int i = 0; i < StringLen(value); i++)
+   {
+      ushort ch = StringGetCharacter(value, i);
+      if(ch >= '0' && ch <= '9')
+      {
+         has_digit = true;
+         continue;
+      }
+      if(ch == '.' && !has_decimal && i > 0)
+      {
+         has_decimal = true;
+         continue;
+      }
+      if(ch == '-' && i == 0) continue;
+      return false;
+   }
+   return has_digit;
 }
 
 string ML_JsonScalar(const string json, const string key)
@@ -168,16 +209,31 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.cot_source = "unavailable";
    context.as_of_utc = "";
    context.disclaimer = "Read-only macroeconomic intelligence. No technical analysis or broker order execution.";
+   context.macro_bias_score = 0.0;
+   context.has_macro_bias_score = false;
+   context.directional_regime = "INSUFFICIENT_EVIDENCE";
+   context.event_lockout = true;
+   context.lockout_reason = "Unverified or unavailable macro context";
+   context.next_catalyst_utc = "";
+   context.minutes_to_release = 0.0;
+   context.has_minutes_to_release = false;
+   context.risk_multiplier = 0.0;
+   context.global_kill_switch_reason = "";
+   context.global_kill_switch_updated_at_utc = "";
 
    string root = ML_BaseUrl(endpoint);
-   if(StringFind(root, "/api/v1/macro-context") < 0 && StringFind(root, "/api/v2/macro-context") < 0)
-      root += "/api/v2/macro-context";
+   int v1_route = StringFind(root, "/api/v1/macro-context");
+   int v2_route = StringFind(root, "/api/v2/macro-context");
+   if(v2_route >= 0)
+      root = StringSubstr(root, 0, v2_route) + "/api/v1/macro-context";
+   else if(v1_route < 0)
+      root += "/api/v1/macro-context";
    string normalized_symbol = symbol;
    StringToUpper(normalized_symbol);
-   if(root == "" || token == "" || normalized_symbol == "") return false;
+   if(root == "" || StringLen(token) < 32 || normalized_symbol == "") return false;
 
    string url = root + "?symbol=" + normalized_symbol;
-   string headers = "x-macro-key: " + token + "\r\nAccept: application/json\r\n";
+   string headers = "Authorization: Bearer " + token + "\r\nAccept: application/json\r\n";
    char request_data[];
    char response_data[];
    string response_headers;
@@ -237,6 +293,16 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    string calendar_source = ML_JsonString(response, "calendar_source");
    string cot_source = ML_JsonString(response, "cot_source");
    string as_of = ML_JsonString(response, "as_of_utc");
+   string macro_bias_score = ML_JsonScalar(response, "macro_bias_score");
+   string directional_regime = ML_JsonString(response, "directional_regime");
+   string event_lockout = ML_JsonScalar(response, "event_lockout");
+   string lockout_reason = ML_JsonString(response, "lockout_reason");
+   string next_catalyst_utc = ML_JsonString(response, "next_catalyst_utc");
+   string minutes_to_release = ML_JsonScalar(response, "minutes_to_release");
+   string risk_multiplier = ML_JsonScalar(response, "risk_multiplier");
+   string global_kill_switch_reason = ML_JsonString(response, "reason");
+   string global_kill_switch_updated_at_utc = ML_JsonString(response, "updated_at_utc");
+   string global_kill_switch_active = ML_JsonScalar(response, "active");
 
    if(response_symbol != normalized_symbol || (schema_version != "1.0.0" && schema_version != "2.0.0")
       || !ML_IsAllowedBias(bias) || regime == ""
@@ -261,6 +327,19 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
       || (cot_source != "unavailable" && cot_source != "provider") || as_of == "")
    {
       Print("MacroLync macro-context payload failed schema validation; EA must abstain.");
+      return false;
+   }
+   if((directional_regime != "BULLISH" && directional_regime != "BEARISH"
+       && directional_regime != "NEUTRAL" && directional_regime != "INSUFFICIENT_EVIDENCE")
+      || (event_lockout != "true" && event_lockout != "false")
+      || (global_kill_switch_active != "true" && global_kill_switch_active != "false")
+      || (risk_multiplier != "0" && risk_multiplier != "0.0" && risk_multiplier != "0.5"
+          && risk_multiplier != "1" && risk_multiplier != "1.0")
+      || (macro_bias_score != "null" && !ML_IsJsonNumber(macro_bias_score))
+      || (minutes_to_release != "null" && !ML_IsJsonNumber(minutes_to_release))
+      || global_kill_switch_updated_at_utc == "")
+   {
+      Print("MacroLync governance payload failed validation; EA must abstain.");
       return false;
    }
 
@@ -308,7 +387,9 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.desk_lockout_reason = ML_JsonString(response, "lockout_reason");
    if(context.desk_lockout_reason == "") context.desk_lockout_reason = ML_JsonString(response, "deskLockoutReason");
    context.allowed_to_trade = allowed == "true" && !context.news_lockout;
-   context.global_kill_switch_active = global_kill_switch == "true";
+   context.global_kill_switch_active = context.global_kill_switch_active || global_kill_switch == "true";
+   if(context.global_kill_switch_active && context.risk_multiplier != 0.0)
+      return false;
    if(context.global_kill_switch_active) context.allowed_to_trade = false;
    context.sovereign_shield_status = shield_status == "" ? "UNVERIFIED" : shield_status;
    context.sovereign_max_risk_pct = StringToDouble(shield_max_risk);
@@ -332,6 +413,33 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
    context.cot_source = cot_source;
    context.as_of_utc = as_of;
    context.disclaimer = ML_JsonString(response, "disclaimer");
+   context.has_macro_bias_score = macro_bias_score != "null";
+   context.macro_bias_score = context.has_macro_bias_score ? StringToDouble(macro_bias_score) : 0.0;
+   if(context.has_macro_bias_score
+      && (!MathIsValidNumber(context.macro_bias_score) || context.macro_bias_score < -100.0 || context.macro_bias_score > 100.0))
+      return false;
+   context.directional_regime = directional_regime;
+   context.event_lockout = event_lockout == "true";
+   context.lockout_reason = lockout_reason;
+   context.next_catalyst_utc = next_catalyst_utc;
+   context.has_minutes_to_release = minutes_to_release != "null";
+   context.minutes_to_release = context.has_minutes_to_release ? StringToDouble(minutes_to_release) : 0.0;
+   if(context.has_minutes_to_release && !MathIsValidNumber(context.minutes_to_release)) return false;
+   context.risk_multiplier = StringToDouble(risk_multiplier);
+   if(!MathIsValidNumber(context.risk_multiplier) || context.risk_multiplier < 0.0 || context.risk_multiplier > 1.0)
+      return false;
+   context.global_kill_switch_active = global_kill_switch_active == "true";
+   context.global_kill_switch_reason = global_kill_switch_reason;
+   context.global_kill_switch_updated_at_utc = global_kill_switch_updated_at_utc;
+   if(context.directional_regime == "INSUFFICIENT_EVIDENCE"
+      && (context.has_macro_bias_score || context.risk_multiplier != 0.0))
+      return false;
+   if((context.directional_regime == "BULLISH" && (!context.has_macro_bias_score || context.macro_bias_score <= 0.0))
+      || (context.directional_regime == "BEARISH" && (!context.has_macro_bias_score || context.macro_bias_score >= 0.0))
+      || (context.directional_regime == "NEUTRAL" && (!context.has_macro_bias_score || context.macro_bias_score != 0.0)))
+      return false;
+   if(context.event_lockout && context.risk_multiplier != 0.0) return false;
+   if(context.global_kill_switch_active && context.risk_multiplier != 0.0) return false;
 
    // Enforce the terminal-native calendar on every bridge read, before an EA can use this context.
    // The helper caches successful responses and throttles failed retries; an unverified feed locks.
@@ -353,7 +461,54 @@ bool ML_FetchMacroContext(const string symbol, const string endpoint, const stri
 
 bool MacroLyncGetMacroContext(const string symbol, MacroLyncMacroContext &context)
 {
-   return ML_FetchMacroContext(symbol, InpMacroEndpoint, InpMacroApiToken, context, InpMacroTimeoutMs);
+   g_macrolinc_context_verified = false;
+   bool fetched = ML_FetchMacroContext(symbol, InpMacroEndpoint, InpMacroApiToken, context, InpMacroTimeoutMs);
+   if(fetched)
+   {
+      g_macrolinc_context = context;
+      g_macrolinc_context_verified = true;
+      g_macrolinc_context_received_utc = TimeGMT();
+   }
+   return fetched;
+}
+
+bool ML_MacroContextFresh()
+{
+   int max_age_seconds = InpMacroContextMaxAgeSeconds;
+   if(max_age_seconds < 15) max_age_seconds = 15;
+   datetime now = TimeGMT();
+   return g_macrolinc_context_verified && g_macrolinc_context_received_utc > 0
+      && now >= g_macrolinc_context_received_utc
+      && now - g_macrolinc_context_received_utc <= max_age_seconds;
+}
+
+bool IsMacroTradePermitted()
+{
+   return ML_MacroContextFresh()
+      && g_macrolinc_context.allowed_to_trade
+      && !g_macrolinc_context.global_kill_switch_active
+      && !g_macrolinc_context.event_lockout
+      && g_macrolinc_context.directional_regime != "INSUFFICIENT_EVIDENCE"
+      && g_macrolinc_context.risk_multiplier > 0.0;
+}
+
+double GetMacroRiskMultiplier()
+{
+   return ML_MacroContextFresh() ? g_macrolinc_context.risk_multiplier : 0.0;
+}
+
+bool ShouldEmergencyFlatten()
+{
+   return !ML_MacroContextFresh() || g_macrolinc_context.global_kill_switch_active;
+}
+
+bool MacroLyncHeartbeatDue()
+{
+   int interval_seconds = InpMt5HeartbeatIntervalSeconds;
+   if(interval_seconds < 15) interval_seconds = 15;
+   datetime now = TimeCurrent();
+   return g_macrolinc_last_heartbeat_time == 0
+      || now - g_macrolinc_last_heartbeat_time >= interval_seconds;
 }
 
 bool CheckRolloverWindow()
@@ -473,6 +628,105 @@ string MacroLyncJsonEscape(string value)
    return value;
 }
 
+string ML_NormalizeExposurePair(string symbol)
+{
+   StringToUpper(symbol);
+   if(StringLen(symbol) < 6) return "";
+   string pair = StringSubstr(symbol, 0, 6);
+   for(int i = 0; i < 6; i++)
+   {
+      ushort ch = StringGetCharacter(pair, i);
+      if(ch < 'A' || ch > 'Z') return "";
+   }
+   return pair;
+}
+
+bool ML_AddCurrencyExposure(string &currencies[], double &exposures[], const string currency, const double amount)
+{
+   for(int i = 0; i < ArraySize(currencies); i++)
+   {
+      if(currencies[i] == currency)
+      {
+         exposures[i] += amount;
+         return MathIsValidNumber(exposures[i]);
+      }
+   }
+   int size = ArraySize(currencies);
+   if(ArrayResize(currencies, size + 1) != size + 1 || ArrayResize(exposures, size + 1) != size + 1)
+      return false;
+   currencies[size] = currency;
+   exposures[size] = amount;
+   return MathIsValidNumber(amount);
+}
+
+bool ML_CollectHeartbeatMetrics(string &legs_json, string &exposure_json, double &floating_pnl,
+                                double &spread_points, string &spread_symbol)
+{
+   string legs[];
+   string currencies[];
+   double exposures[];
+   floating_pnl = 0.0;
+   for(int i = 0; i < PositionsTotal(); i++)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) return false;
+      string symbol = PositionGetString(POSITION_SYMBOL);
+      double volume = PositionGetDouble(POSITION_VOLUME);
+      double profit = PositionGetDouble(POSITION_PROFIT);
+      double swap = PositionGetDouble(POSITION_SWAP);
+      long type = PositionGetInteger(POSITION_TYPE);
+      if(symbol == "" || !MathIsValidNumber(volume) || volume <= 0.0
+         || !MathIsValidNumber(profit) || !MathIsValidNumber(swap))
+         return false;
+      floating_pnl += profit + swap;
+
+      bool known_leg = false;
+      for(int leg = 0; leg < ArraySize(legs); leg++)
+         if(legs[leg] == symbol) known_leg = true;
+      if(!known_leg)
+      {
+         int leg_count = ArraySize(legs);
+         if(ArrayResize(legs, leg_count + 1) != leg_count + 1) return false;
+         legs[leg_count] = symbol;
+      }
+
+      string pair = ML_NormalizeExposurePair(symbol);
+      if(pair == "" || (type != POSITION_TYPE_BUY && type != POSITION_TYPE_SELL)) return false;
+      double signed_volume = type == POSITION_TYPE_BUY ? volume : -volume;
+      if(!ML_AddCurrencyExposure(currencies, exposures, StringSubstr(pair, 0, 3), signed_volume)
+         || !ML_AddCurrencyExposure(currencies, exposures, StringSubstr(pair, 3, 3), -signed_volume))
+         return false;
+   }
+   if(!MathIsValidNumber(floating_pnl)) return false;
+
+   legs_json = "[";
+   for(int i = 0; i < ArraySize(legs); i++)
+   {
+      if(i > 0) legs_json += ",";
+      legs_json += "\"" + MacroLyncJsonEscape(legs[i]) + "\"";
+   }
+   legs_json += "]";
+
+   exposure_json = "{";
+   for(int i = 0; i < ArraySize(currencies); i++)
+   {
+      if(i > 0) exposure_json += ",";
+      exposure_json += "\"" + currencies[i] + "\":" + DoubleToString(exposures[i], 8);
+   }
+   exposure_json += "}";
+
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+   if(!MathIsValidNumber(bid) || !MathIsValidNumber(ask) || !MathIsValidNumber(point)
+      || bid <= 0.0 || ask < bid || point <= 0.0)
+      return false;
+   spread_points = (ask - bid) / point;
+   if(!MathIsValidNumber(spread_points) || spread_points < 0.0) return false;
+   spread_symbol = MacroLyncJsonEscape(_Symbol);
+   return true;
+}
+
 string MacroLyncApiRoot(const string endpoint)
 {
    string root = endpoint;
@@ -489,7 +743,7 @@ bool MacroLyncPostBrokerHeartbeat(
    const string endpoint,
    const string api_token,
    MacroLyncAccountGuardian &guardian,
-   const int timeout_ms = 5000
+   const int timeout_ms = 2500
 )
 {
    string root = MacroLyncApiRoot(endpoint);
@@ -506,6 +760,17 @@ bool MacroLyncPostBrokerHeartbeat(
       || guardian.daily_losses > guardian.daily_closed_trades)
       return false;
 
+   string legs_json;
+   string exposure_json;
+   string spread_symbol;
+   double floating_pnl;
+   double spread_points;
+   if(!ML_CollectHeartbeatMetrics(legs_json, exposure_json, floating_pnl, spread_points, spread_symbol))
+   {
+      Print("MacroLync heartbeat telemetry is unavailable or invalid; no partial payload was sent.");
+      return false;
+   }
+
    MqlDateTime utc;
    TimeToStruct(TimeGMT(), utc);
    string timestamp_utc = StringFormat(
@@ -516,9 +781,10 @@ bool MacroLyncPostBrokerHeartbeat(
    string url = root + "/api/v1/mt5-heartbeat";
    string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + heartbeat_token + "\r\n";
    string payload = StringFormat(
-      "{\"login\":\"%s\",\"server\":\"%s\",\"broker\":\"%s\",\"accountEquity\":%.2f,\"accountBalance\":%.2f,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\",\"timestampUtc\":\"%s\"}",
+      "{\"login\":\"%s\",\"server\":\"%s\",\"broker\":\"%s\",\"accountEquity\":%.8f,\"accountBalance\":%.8f,\"floatingPnl\":%.8f,\"activeSpreadPoints\":%.8f,\"activeSpreadSymbol\":\"%s\",\"exposureByCurrency\":%s,\"openCurrencyLegs\":%s,\"dailyClosedTrades\":%d,\"dailyLosses\":%d,\"dailyStatsTimeBasis\":\"BROKER_SERVER_DAY\",\"timestampUtc\":\"%s\"}",
       login, server, broker,
-      guardian.account_equity, guardian.account_balance,
+      guardian.account_equity, guardian.account_balance, floating_pnl,
+      spread_points, spread_symbol, exposure_json, legs_json,
       guardian.daily_closed_trades, guardian.daily_losses,
       timestamp_utc
    );
@@ -534,6 +800,7 @@ bool MacroLyncPostBrokerHeartbeat(
    {
       guardian.last_heartbeat_time = TimeCurrent();
       guardian.heartbeat_posted = true;
+      g_macrolinc_last_heartbeat_time = guardian.last_heartbeat_time;
       return true;
    }
    guardian.heartbeat_posted = false;

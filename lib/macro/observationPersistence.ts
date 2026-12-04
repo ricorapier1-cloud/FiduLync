@@ -9,11 +9,14 @@ type ObservationRow = {
   series_id: string;
   region_code: string;
   observation_period: string;
+  observation_date: string;
   value: number;
   unit: string;
   observation_at: string;
   released_at: null;
   retrieved_at: string;
+  fetched_at_utc: string;
+  cadence: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
   vintage_at: null;
   revision_at: null;
   source_url: string;
@@ -35,6 +38,9 @@ function sourceUrl(provider: string): string {
   const urls: Record<string, string> = {
     FRED: 'https://fred.stlouisfed.org/',
     'US TREASURY': 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates',
+    CBOE: 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv',
+    EIA: 'https://api.eia.gov/v2/seriesid/',
+    'Frankfurter / ECB reference': 'https://api.frankfurter.app/latest?from=EUR',
     BLS: 'https://www.bls.gov/data/',
     BEA: 'https://apps.bea.gov/api/',
     ECB: 'https://data.ecb.europa.eu/',
@@ -56,6 +62,7 @@ function makeRow(
   observationDate: string | undefined,
   value: number | undefined,
   unit: string,
+  cadence: ObservationRow['cadence'],
   retrievedAt: string,
 ): ObservationRow | null {
   const period = toObservationPeriod(observationDate);
@@ -69,6 +76,7 @@ function makeRow(
     series_id: seriesId,
     region_code: regionCode,
     observation_period: period,
+    observation_date: period,
     value,
     unit,
     observation_at: observationAt,
@@ -76,6 +84,8 @@ function makeRow(
     // rather than misrepresenting retrieval time as the official release time.
     released_at: null,
     retrieved_at: retrievedAt,
+    fetched_at_utc: retrievedAt,
+    cadence,
     vintage_at: null,
     revision_at: null,
     source_url: sourceUrl(provider),
@@ -110,47 +120,72 @@ export async function persistMacroObservations(snapshot: MacroSnapshot): Promise
     date: string | undefined,
     value: number | undefined,
     unit = 'percent',
+    cadence: ObservationRow['cadence'] = 'MONTHLY',
   ) => {
     if (!provider || (provider === 'FRED' && !fredStorageAllowed())) return;
-    const row = makeRow(provider, series, code, date, value, unit, retrievedAt);
+    const row = makeRow(provider, series, code, date, value, unit, cadence, retrievedAt);
     if (row) rows.push(row);
   };
 
   for (const currency of snapshot.currencies) {
     add(currency.policyRateSource === 'provider' ? currency.policyRateProvider : undefined,
-      'POLICY_RATE', currency.code, currency.policyRateObservationDate, currency.policyRate);
+      'POLICY_RATE', currency.code, currency.policyRateObservationDate, currency.policyRate, 'percent', 'MONTHLY');
     add(currency.inflationSource === 'provider' ? currency.inflationProvider : undefined,
-      'INFLATION_YOY', currency.code, currency.inflationObservationDate, currency.inflation);
+      'INFLATION_YOY', currency.code, currency.inflationObservationDate, currency.inflation, 'percent',
+      currency.inflationProvider === 'World Bank' ? 'ANNUAL' : 'MONTHLY');
     add(currency.gdpSource === 'provider' ? currency.gdpProvider ?? 'BEA' : undefined,
-      'REAL_GDP_GROWTH_YOY', currency.code, currency.gdpObservationDate, currency.gdpGrowthYoY);
+      'REAL_GDP_GROWTH_YOY', currency.code, currency.gdpObservationDate, currency.gdpGrowthYoY, 'percent', 'QUARTERLY');
     add(currency.unemploymentSource === 'provider' ? currency.unemploymentProvider ?? 'BLS' : undefined,
-      'UNEMPLOYMENT_RATE', currency.code, currency.unemploymentObservationDate, currency.unemploymentRate);
+      'UNEMPLOYMENT_RATE', currency.code, currency.unemploymentObservationDate, currency.unemploymentRate, 'percent', 'MONTHLY');
     add(currency.wageGrowthSource === 'provider' ? currency.wageGrowthProvider ?? 'BLS' : undefined,
-      'WAGE_GROWTH_YOY', currency.code, currency.wageGrowthObservationDate, currency.wageGrowthYoY);
+      'WAGE_GROWTH_YOY', currency.code, currency.wageGrowthObservationDate, currency.wageGrowthYoY, 'percent', 'MONTHLY');
     const yieldProvider = currency.twoYearYieldProvider ?? (currency.code === 'EUR' ? 'ECB' : currency.code === 'USD' ? 'FRED' : undefined);
     add(currency.twoYearYieldSource === 'provider' ? yieldProvider : undefined,
-      'SOVEREIGN_2Y_YIELD', currency.code, currency.twoYearYieldObservationDate, currency.twoYearYield);
+      'SOVEREIGN_2Y_YIELD', currency.code, currency.twoYearYieldObservationDate, currency.twoYearYield, 'percent', 'DAILY');
     add(currency.tenYearYieldSource === 'provider' ? currency.tenYearYieldProvider : undefined,
-      'SOVEREIGN_10Y_YIELD', currency.code, currency.tenYearYieldObservationDate, currency.tenYearYield);
+      'SOVEREIGN_10Y_YIELD', currency.code, currency.tenYearYieldObservationDate, currency.tenYearYield, 'percent', 'DAILY');
     add(currency.forwardPolicyRateSource === 'provider' ? currency.forwardPolicyRateProvider : undefined,
-      'POLICY_PATH_12M', currency.code, currency.forwardPolicyRateObservationDate, currency.forwardPolicyRate12m);
+      'POLICY_PATH_12M', currency.code, currency.forwardPolicyRateObservationDate, currency.forwardPolicyRate12m, 'percent', 'MONTHLY');
   }
 
   const cotProvider = process.env.COT_DATA_PROVIDER_LICENSE_APPROVED === 'true'
     && process.env.COT_DATA_PROVIDER_URL?.trim() ? 'Custom COT provider' : 'CFTC';
   for (const position of snapshot.cot) {
     add(cotProvider, 'COT_NONCOMMERCIAL_NET', position.market, position.reportDate,
-      position.netContracts, 'contracts');
+      position.netContracts, 'contracts', 'WEEKLY');
+  }
+
+  for (const [seriesId, observation] of [
+    ['PET.RWTC.D', snapshot.energyMarkets?.wti],
+    ['PET.RBRTE.D', snapshot.energyMarkets?.brent],
+  ] as const) {
+    add(observation?.source, seriesId, 'USD', observation?.observationDate ?? undefined,
+      observation?.valueUsdPerBarrel ?? undefined, 'USD/barrel', 'WEEKLY');
+  }
+  if (snapshot.usTreasury) {
+    for (const [seriesId, value] of [
+      ['US_TREASURY_NOMINAL_2Y', snapshot.usTreasury.nominal2YPct],
+      ['US_TREASURY_NOMINAL_3M', snapshot.usTreasury.nominal3MPct],
+      ['US_TREASURY_NOMINAL_10Y', snapshot.usTreasury.nominal10YPct],
+      ['US_TREASURY_TIPS_10Y', snapshot.usTreasury.real10YPct],
+    ] as const) {
+      add('US TREASURY', seriesId, 'USD', snapshot.usTreasury.observationDate, value, 'percent', 'DAILY');
+    }
+  }
+  if (snapshot.vix) {
+    add('CBOE', 'CBOE_VIX_CLOSE', 'USD', snapshot.vix.observationDate, snapshot.vix.value, 'index points', 'DAILY');
+  }
+  for (const [currency, rate] of Object.entries(snapshot.ecbRates ?? {})) {
+    add('Frankfurter / ECB reference', 'EUR_REFERENCE_FX_RATE', currency,
+      snapshot.ecbRatesObservationDate, rate, 'units per EUR', 'DAILY');
   }
 
   if (!rows.length) return 0;
-  try {
-    const { error } = await getSupabaseAdmin().from('macro_observations')
-      .upsert(rows, { onConflict: 'source_hash' });
-    if (error) throw error;
-    return rows.length;
-  } catch (error) {
+  const { error } = await getSupabaseAdmin().from('macro_observations')
+    .upsert(rows, { onConflict: 'source_hash' });
+  if (error) {
     console.error('Normalized macro observation persistence failed:', error);
-    return 0;
+    throw error;
   }
+  return rows.length;
 }

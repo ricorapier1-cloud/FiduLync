@@ -13,7 +13,8 @@ test('authenticated MT5 status handshake exposes only read-only verified heartbe
   for (const field of ['lastHeartbeatUtc', 'heartbeatAgeSeconds', 'connectedBrokerServer', 'accountEquity', 'accountBalance', 'dailyTradeCount', 'dailyLossCount']) {
     assert.match(route, new RegExp(field));
   }
-  assert.doesNotMatch(route, /liveSpread|spreadPoints|spreadSymbol/);
+  assert.match(route, /activeSpreadPoints/);
+  assert.match(route, /exposureByCurrency/);
   assert.match(route, /authStatus: 'VERIFIED'/);
   assert.match(route, /authStatus: 'INVALID TOKEN'/);
   assert.match(page, /token\.trim\(\)\.length < 32/);
@@ -68,8 +69,9 @@ test('calendar lockout is based on verified forward coverage and pair currency c
   const data = read('../lib/macroData.ts');
   const dossier = read('../lib/macro/dossierEngine.ts');
   assert.match(engine, /coverageEnd >= nowMs \+ 72 \* 60 \* 60_000/);
-  assert.match(engine, /Math\.abs\(item\.minutes\) <= item\.window/);
-  assert.match(engine, /\? 45 : 30/);
+  assert.match(engine, /item\.minutes <= preReleaseMinutes && item\.minutes >= -postReleaseMinutes/);
+  assert.match(engine, /MACRO_EVENT_PRE_RELEASE_MINUTES/);
+  assert.match(engine, /MACRO_EVENT_POST_RELEASE_MINUTES/);
   assert.match(engine, /ALL_CALENDAR_ADAPTERS_FAILED_AND_VERIFIED_FORWARD_CACHE_EXPIRED/);
   assert.match(data, /cachedCalendarVerified/);
   assert.match(data, /Keep the last verified forward schedule during a simultaneous provider/);
@@ -82,9 +84,10 @@ test('macro freshness follows quarterly, monthly, weekly and business-day public
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   assert.match(freshness, /QUARTERLY: 105/);
   assert.match(freshness, /MONTHLY: 45/);
-  assert.match(freshness, /WEEKLY: 10/);
-  assert.match(freshness, /DAILY: 4/);
-  assert.match(legacyFreshness, /DAILY: 4/);
+  assert.match(freshness, /WEEKLY: 9/);
+  assert.match(freshness, /DAILY: 3/);
+  assert.match(freshness, /POLICY: 45/);
+  assert.match(legacyFreshness, /DAILY: 3/);
   assert.match(telemetry, /isFresh\(usd\?\.gdpObservationDate, 'QUARTERLY'\)/);
   assert.match(telemetry, /isFreshInflationObservation\(usd\?\.inflationObservationDate, usd\?\.inflationProvider\)/);
   assert.match(telemetry, /isFresh\(item\.reportDate, 'WEEKLY'\)/);
@@ -120,7 +123,7 @@ test('EA contract exposes volatility regime and XAUUSD requires verified hedge a
   assert.match(route, /goldVerdict === 'BULLISH'/);
   assert.match(route, /goldRealYield <= 2\.25/);
   assert.match(route, /goldVix >= 20 && goldVix < 28/);
-  assert.match(route, /snapshot\.vix\?\.freshness === 'LATEST PUBLISHED'/);
+  assert.match(route, /snapshot\.vix && isFreshByCadence\(snapshot\.vix\.observationDate, 'DAILY'\)/);
   assert.match(route, /volatilityRegime,/);
   assert.match(bridge, /ML_JsonString\(response, "volatilityRegime"\)/);
   assert.match(bridge, /ML_JsonString\(response, "generated_at_utc"\)/);
@@ -168,17 +171,20 @@ test('global kill switch is server-authenticated, persisted, and fail-closed in 
   ]) {
     const bridge = read(bridgePath);
     assert.match(bridge, /ML_JsonScalar\(response, "killSwitchActive"\)/);
-    assert.match(bridge, /context\.global_kill_switch_active = global_kill_switch == "true"/);
+    assert.match(bridge, /context\.global_kill_switch_active = context\.global_kill_switch_active \|\| global_kill_switch == "true"/);
   }
 });
 
-test('heartbeat writes use a dedicated credential and exclude broker spread telemetry', () => {
+test('heartbeat writes use a dedicated credential and retain broker spread only as explicit heartbeat telemetry', () => {
   const heartbeatRoute = read('../app/api/v1/mt5-heartbeat/route.ts');
   const accountSync = read('../app/api/v1/account-sync/route.ts');
   const heartbeat = read('../lib/quant/mt5Heartbeat.ts');
   const status = read('../app/api/v1/mt5-status/route.ts');
   assert.match(heartbeatRoute, /const validTokens = dedicatedIngestToken\s*\n\s*\? \[dedicatedIngestToken\]/);
   assert.match(accountSync, /ignoredLegacyFields/);
-  assert.doesNotMatch(heartbeatRoute + heartbeat + status, /liveBrokerSpread|live_broker_spread_unit|spreadSymbol|liveSpread|spreadPoints/);
+  assert.match(heartbeatRoute, /activeSpreadPoints/);
+  assert.match(heartbeatRoute, /exposureByCurrency/);
+  assert.match(heartbeat, /live_broker_spread_unit: payload\.activeSpreadPoints/);
+  assert.match(status, /activeSpreadPoints: heartbeat\.activeSpreadPoints/);
   assert.match(accountSync, /ignoredLegacyFields = \['quotes', 'candles', 'liveBrokerSpread'/);
 });

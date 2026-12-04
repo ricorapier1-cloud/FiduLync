@@ -17,6 +17,7 @@ export type CurrencyRelativeValue = {
 export type MacroConvictionResult = {
   symbol: string;
   macroConvictionScore: number | null;
+  macroBiasScore: number | null;
   regimeAlignment: RegimeAlignment;
   vixRiskMultiplier: VixRiskMultiplier | null;
   vix: number | null;
@@ -47,7 +48,8 @@ function validYield(currency: MacroSnapshot['currencies'][number] | undefined, t
       && Number.isFinite(currency.twoYearYield) ? currency.twoYearYield! : null;
   }
   return currency.tenYearYieldSource === 'provider'
-    && isFreshByCadence(currency.tenYearYieldObservationDate, 'DAILY')
+    && (isFreshByCadence(currency.tenYearYieldObservationDate, 'DAILY')
+      || isFreshByCadence(currency.tenYearYieldObservationDate, 'MONTHLY'))
     && Number.isFinite(currency.tenYearYield) ? currency.tenYearYield! : null;
 }
 
@@ -87,7 +89,7 @@ export function getQuantLiquidityWindow(now = new Date()): 'LONDON' | 'NEW_YORK'
 
 function getVixMultiplier(snapshot: MacroSnapshot): { value: VixRiskMultiplier | null; vix: number | null; blocker: string | null } {
   const vix = snapshot.vix;
-  if (!vix || vix.freshness !== 'LATEST PUBLISHED' || !isFreshByCadence(vix.observationDate, 'DAILY')) {
+  if (!vix || !isFreshByCadence(vix.observationDate, 'DAILY')) {
     return { value: null, vix: null, blocker: 'FRESH_CBOE_VIX_REQUIRED' };
   }
   if (vix.value >= 28) return { value: 0, vix: vix.value, blocker: 'VIX_STRESS_LOCKOUT_28_OR_HIGHER' };
@@ -113,6 +115,8 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
     const blockers: string[] = [];
     if (policy === null) blockers.push('FRESH_PROVIDER_POLICY_RATE_MISSING');
     if (inflation === null) blockers.push('FRESH_PROVIDER_CPI_INFLATION_MISSING');
+    if (two === null) blockers.push('FRESH_PROVIDER_2Y_SOVEREIGN_YIELD_MISSING');
+    if (ten === null) blockers.push('FRESH_PROVIDER_10Y_SOVEREIGN_YIELD_MISSING');
     return { currency, two, ten, policy, inflation, cot, blockers };
   });
   if (source.some((item) => item.blockers.length > 0)) {
@@ -209,6 +213,21 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   const crowdingGuard: MacroConvictionResult['factors']['cotCrowdingGuard'] = requiredCotMissing
     ? 'UNAVAILABLE' : baseCrowded || quoteCrowded ? 'APPLIED' : 'NOT_REQUIRED';
 
+  let macroBiasScore: number | null = null;
+  if (!requiredCotMissing && twoYearYieldSpreadBps !== null && tenYearYieldSpreadBps !== null
+    && policyRateSpreadBps !== null && realPolicyRateSpreadBps !== null) {
+    const directionalFactors =
+      0.25 * Math.tanh(twoYearYieldSpreadBps / 100)
+      + 0.25 * Math.tanh(tenYearYieldSpreadBps / 150)
+      + 0.15 * Math.tanh(policyRateSpreadBps / 100)
+      + 0.2 * Math.tanh(realPolicyRateSpreadBps / 100);
+    const cotFactor = cotPercentileSpread === null ? 0 : 0.15 * Math.tanh(cotPercentileSpread / 25);
+    const composite = (directionalFactors + cotFactor) / (cotPercentileSpread === null ? 0.85 : 1);
+    const alignmentPenalty = regimeAlignment === 'ALIGNED' ? 1 : regimeAlignment === 'MIXED' ? 0.75 : 0.5;
+    macroBiasScore = Math.round(Math.max(-100, Math.min(100,
+      composite * 100 * alignmentPenalty * crowdingPenalty)));
+  }
+
   let macroConvictionScore: number | null = null;
   let direction: MacroConvictionResult['direction'] = 'UNAVAILABLE';
   if (blockers.length === 0 && twoYearYieldSpreadBps !== null && tenYearYieldSpreadBps !== null
@@ -233,6 +252,7 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   return {
     symbol: normalized,
     macroConvictionScore,
+    macroBiasScore,
     regimeAlignment,
     vixRiskMultiplier: vix.value,
     vix: vix.vix,
