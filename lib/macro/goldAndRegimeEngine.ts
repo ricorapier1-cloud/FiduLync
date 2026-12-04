@@ -5,6 +5,8 @@ import { getCboeVixHistory } from '@/lib/cboeVix';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import type { MacroSnapshot } from '@/types/macro';
 import { isObservationFresh } from '@/lib/macro/freshness';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
+import { calculateGoldDriverScore } from '@/lib/macro/goldScoring';
 
 type Observation = {
   date: string;
@@ -219,10 +221,6 @@ function makeDriver(
   };
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 function latestChange(observations: Observation[], lookback: number): number | null {
   if (observations.length <= lookback) return null;
   return observations[0].value - observations[lookback].value;
@@ -230,16 +228,15 @@ function latestChange(observations: Observation[], lookback: number): number | n
 
 function getGoldCot(snapshot: MacroSnapshot): GoldMacroContext['cot'] {
   const position = snapshot.cot.find((item) => item.market === 'GOLD');
-  const fresh = snapshot.cotSource === 'provider'
-    && position?.sampleSize !== undefined && position.sampleSize >= 52
-    && position.percentile !== null && isObservationFresh(position.reportDate ?? '', 'WEEKLY');
+  const freshPosition = getFreshCotPosition(snapshot, 'GOLD');
+  const fresh = freshPosition !== undefined;
   return {
     market: 'COMEX GOLD (088691)',
-    nonCommercialNet: fresh ? position.netContracts : null,
-    percentile: fresh ? position.percentile : null,
+    nonCommercialNet: fresh ? freshPosition.netContracts : null,
+    percentile: fresh ? freshPosition.percentile! : null,
     sampleSize: position?.sampleSize ?? 0,
-    reportDate: fresh ? position.reportDate ?? null : null,
-    retrievedAtUtc: fresh ? snapshot.asOf : null,
+    reportDate: fresh ? freshPosition.reportDate ?? null : null,
+    retrievedAtUtc: null,
     latencyMs: snapshot.providerLatencyMs?.CFTC ?? null,
     state: fresh ? 'HEALTHY' : position ? 'STALE' : 'UNAVAILABLE',
   };
@@ -251,12 +248,12 @@ function classifyRegime(
   vix: number | null,
   twoYearThreeMonthSpread: number | null,
 ): GoldMacroContext['liquidityRegime'] {
-  if (realYieldZ === null || vix === null || twoYearThreeMonthSpread === null) return 'INSUFFICIENT_EVIDENCE';
+  if (realYieldZ === null || creditOasZ === null || vix === null) return 'INSUFFICIENT_EVIDENCE';
   if (vix >= 30 || (realYieldZ !== null && realYieldZ > 0 && vix >= 22)
     || (creditOasZ !== null && ((creditOasZ >= 1.0 && vix >= 22) || creditOasZ >= 2.0))) {
     return 'RISK_OFF_DELEVERAGING';
   }
-  if (creditOasZ !== null && creditOasZ <= 0.5 && vix < 20 && twoYearThreeMonthSpread >= -0.5) {
+  if (creditOasZ <= 0.5 && vix < 20 && twoYearThreeMonthSpread !== null && twoYearThreeMonthSpread >= -0.5) {
     return 'RISK_ON_CARRY';
   }
   return 'NEUTRAL_BALANCED';
@@ -368,10 +365,10 @@ export async function buildGoldMacroContext(snapshot: MacroSnapshot): Promise<Go
   const cftcLatencyMs = cot.latencyMs;
   const totalLatencyMs = Math.max(0, Math.round(performance.now() - totalStarted));
 
-  const requiredDailySeries = ['DFII10', 'T10YIE', 'DGS2', 'DGS10', 'DTB3', 'VIXCLS'] as const;
-  const requiredFeedsHealthy = Boolean(cot.state === 'HEALTHY'
-    && requiredDailySeries.every((seriesId) => drivers[seriesId].state === 'HEALTHY' && drivers[seriesId].value !== null)
-    && drivers.twoYearMinusThreeMonthPct !== null);
+  const requiredCoreSeries = ['DFII10', 'T10YIE', 'BAMLH0A0HYM2', 'VIXCLS'] as const;
+  const coreFeedsHealthy = requiredCoreSeries.every((seriesId) =>
+    drivers[seriesId].state === 'HEALTHY' && drivers[seriesId].value !== null)
+    && drivers.BAMLH0A0HYM2.zScore65 !== null;
 
   const realYieldZ = drivers.DFII10.zScore65;
   const realYield = drivers.DFII10.value;
@@ -391,56 +388,41 @@ export async function buildGoldMacroContext(snapshot: MacroSnapshot): Promise<Go
   const contradictingEvidence: string[] = [];
   const invalidationTriggers: string[] = [];
 
-  if (requiredFeedsHealthy
+  if (coreFeedsHealthy
     && realYield !== null
     && realYieldSignal !== null
     && vix !== null
     && breakevenLevel !== null
-    && forwardSpread !== null
-    && cotNet !== null) {
-    const cotDirection = cot.percentile === null ? 0 : clamp((cot.percentile - 50) / 40, -1, 1);
-    const components: Array<{ name: string; score: number; weight: number; evidence: string }> = [
-      { name: '10Y real-yield pressure', weight: 35, score: -35 * clamp(realYieldSignal / 0.5, -1, 1), evidence: 'US Treasury 10Y TIPS real yield ' + realYield.toFixed(2) + '% (bearish-gold threshold 2.25%)' },
-      { name: 'breakeven inflation', weight: 15, score: 15 * clamp((breakevenChange ?? (breakevenLevel - 2.0)) / 0.5, -1, 1), evidence: breakevenChange === null ? 'US Treasury 10Y breakeven level ' + breakevenLevel.toFixed(2) + '% (20-observation momentum unavailable)' : 'US Treasury 10Y breakeven 20-observation change ' + breakevenChange.toFixed(3) + ' percentage points' },
-      { name: '2Y minus 3M curve', weight: 10, score: 10 * clamp(forwardSpread / 1.5, -1, 1), evidence: 'US Treasury 2Y minus 3M curve ' + forwardSpread.toFixed(3) + ' percentage points' },
-      { name: 'volatility stress', weight: 10, score: 10 * clamp((vix - 20) / 20, -1, 1), evidence: 'CBOE VIX latest published value ' + vix.toFixed(2) },
-      { name: 'CFTC non-commercial positioning', weight: 10, score: 10 * cotDirection, evidence: 'CFTC COMEX Gold non-commercial positioning at the ' + cot.percentile + 'th percentile (52-week sample)' },
-    ];
-    if (creditOasZ !== null && drivers.BAMLH0A0HYM2.state === 'HEALTHY') components.push({
-      name: 'high-yield credit stress', weight: 20,
-      score: 20 * clamp(creditOasZ / 3, -1, 1),
-      evidence: 'ICE BofA US HY OAS 65-observation z-score ' + creditOasZ.toFixed(2),
+    && creditOasZ !== null) {
+    const calculation = calculateGoldDriverScore({
+      realYield,
+      breakevenLevel,
+      breakevenChange,
+      creditOasZ,
+      vix,
+      curveSpread: forwardSpread,
+      cotPercentile: cot.percentile,
     });
-    evidenceCoveragePct = components.reduce((sum, item) => sum + item.weight, 0);
-    goldBiasScore = Math.round(clamp(components.reduce((sum, item) => sum + item.score, 0), -100, 100));
-    if (realYield > 2.25) goldBiasScore = Math.min(goldBiasScore, -20);
-    directionalVerdict = realYield > 2.25
-      ? 'BEARISH'
-      : goldBiasScore >= 20
-        ? 'BULLISH'
-        : goldBiasScore <= -20
-          ? 'BEARISH'
-          : 'NEUTRAL';
+    evidenceCoveragePct = calculation.evidenceCoveragePct;
+    goldBiasScore = calculation.score;
+    directionalVerdict = calculation.directionalVerdict;
     liquidityRegime = classifyRegime(realYieldSignal, creditOasZ, vix, forwardSpread);
-
-    for (const component of components) {
-      if (component.score >= 3) supportingEvidence.push(component.evidence);
-      else if (component.score <= -3) contradictingEvidence.push(component.evidence);
-    }
+    supportingEvidence.push(...calculation.supportingEvidence);
+    contradictingEvidence.push(...calculation.contradictingEvidence);
     if (realYield > 2.25 && !contradictingEvidence.some((item) => item.includes('bearish-gold threshold'))) {
       contradictingEvidence.push('US Treasury 10Y TIPS real yield ' + realYield.toFixed(2) + '% is above the 2.25% bearish-gold threshold.');
     }
     if (realYield > 2.25) invalidationTriggers.push('Real-yield headwind: reassess bearish gold exposure if the 10Y TIPS yield falls back below 2.25%.');
     if (realYield <= 2.25 && realYieldZ !== null && realYieldZ > 1) invalidationTriggers.push('Reassess bullish gold exposure if the DFII10 rolling z-score remains above +1.0.');
     if (creditOasZ > 1.5) invalidationTriggers.push('Reassess the risk-off interpretation if high-yield OAS normalizes below its rolling mean.');
-    if (cotNet !== 0) invalidationTriggers.push('Reassess positioning confirmation after the next published CFTC COMEX Gold report.');
-    if (creditOasZ === null) invalidationTriggers.push('High-yield credit-spread confirmation is unavailable; the score uses 80% of defined component weights.');
+    if (cotNet !== null && cotNet !== 0) invalidationTriggers.push('Reassess positioning confirmation after the next published CFTC COMEX Gold report.');
+    if (evidenceCoveragePct < 100) invalidationTriggers.push(`Optional inputs are incomplete; evidence coverage is ${evidenceCoveragePct}% and no missing value is imputed.`);
     if (invalidationTriggers.length === 0) invalidationTriggers.push('Reassess the score when any required official observation is revised or a new release is published.');
   }
 
   const anyEvidence = FRED_SERIES.some((seriesId) => drivers[seriesId].value !== null)
     || cot.reportDate !== null;
-  const overallState = requiredFeedsHealthy && goldBiasScore !== null
+  const overallState = coreFeedsHealthy && goldBiasScore !== null
     ? 'AVAILABLE'
     : anyEvidence ? 'INSUFFICIENT_EVIDENCE' : 'UNAVAILABLE';
 
@@ -468,7 +450,7 @@ export async function buildGoldMacroContext(snapshot: MacroSnapshot): Promise<Go
       rollingZScoreFormula: 'Z = (latest observation - arithmetic mean of latest 65 valid observations) / population standard deviation of those 65 observations.',
       dailyMacroSeriesCadence: 'PUBLISHED_DAILY',
       cftcCadence: 'WEEKLY',
-      interpretation: 'Deterministic fundamental research heuristic, not a calibrated probability or trading instruction. The core score requires fresh Treasury nominal and real yields, breakeven inflation, CBOE VIX and a current CFTC 52-week positioning percentile. The 10Y real-yield level above 2.25% applies a bearish-gold directional override. A 65-observation z-score and 20-observation breakeven change are supplementary diagnostics, not hard data gates. High-yield OAS is an optional 20% input when approved FRED access is enabled. No broker quote, candle, or spread input enters the score.',
+      interpretation: 'Deterministic fundamental research heuristic, not a calibrated probability or trading instruction. The core score requires fresh 10Y real yield, breakeven inflation, high-yield credit spread and CBOE VIX observations. Fresh 2Y-minus-3M curve and CFTC COMEX Gold positioning are optional components; missing optional inputs reduce evidence coverage and are never imputed. The 10Y real-yield level above 2.25% applies a bearish-gold directional override. No broker quote, candle, or spread input enters the score.',
       scoreWeights: {
         DFII10RealYieldZ: 35,
         HighYieldOasZ: 20,

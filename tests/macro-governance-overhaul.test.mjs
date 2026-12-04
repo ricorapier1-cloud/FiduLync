@@ -59,7 +59,7 @@ test('macro conviction never fabricates missing sovereign yield or policy observ
   assert.match(engine, /PAIR_2Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE/);
   assert.match(engine, /PAIR_10Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE/);
   assert.match(engine, /FRESH_PROVIDER_POLICY_RATE_MISSING/);
-  assert.match(engine, /normalizedScore: null/);
+  assert.match(engine, /normalizedScore: evidence \? normalizedByCurrency\.get\(item\.currency\)! : null/);
   assert.match(engine, /let macroConvictionScore: number \| null = null/);
   assert.doesNotMatch(engine, /twoYearYield\s*\?\?\s*0|tenYearYield\s*\?\?\s*0|forwardPolicyRate12m\s*\?\?\s*0/);
 });
@@ -84,13 +84,13 @@ test('macro freshness follows quarterly, monthly, weekly and business-day public
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   assert.match(freshness, /QUARTERLY: 105/);
   assert.match(freshness, /MONTHLY: 45/);
-  assert.match(freshness, /WEEKLY: 9/);
+  assert.match(freshness, /WEEKLY: 12/);
   assert.match(freshness, /DAILY: 3/);
   assert.match(freshness, /POLICY: 45/);
   assert.match(legacyFreshness, /DAILY: 3/);
   assert.match(telemetry, /isFresh\(usd\?\.gdpObservationDate, 'QUARTERLY'\)/);
   assert.match(telemetry, /isFreshInflationObservation\(usd\?\.inflationObservationDate, usd\?\.inflationProvider\)/);
-  assert.match(telemetry, /isFresh\(item\.reportDate, 'WEEKLY'\)/);
+  assert.match(telemetry, /getFreshCotPosition\(snapshot, market, nowTimestamp\)/);
   assert.match(telemetry, /latestDate\(\.\.\.snapshot\.cot\.map\(\(item\) => item\.reportDate\)\)/);
 });
 

@@ -16,14 +16,11 @@ import { getActiveMarketSession } from '@/lib/marketSessions';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { calculateMacroConviction } from '@/lib/macro/macroConviction';
 import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-function isFreshCotReport(date: string | undefined): boolean {
-  return isFreshByCadence(date, 'WEEKLY');
-}
 
 function safeEqual(left: string, right: string): boolean {
   const a = Buffer.from(left, 'utf8');
@@ -160,10 +157,10 @@ export async function GET(request: Request) {
       .sort((a, b) => Math.abs(a.minutes) - Math.abs(b.minutes))[0];
     const isRateDecision = Boolean(nearestRateDecision && Math.abs(nearestRateDecision.minutes) <= 60);
     const shieldEventMinutesAway = isRateDecision ? nearestRateDecision!.minutes : nearestHighImpact?.minutes ?? null;
-    const crowdedPositions = snapshot.cot
-      .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
-        && position.percentile !== null && isFreshCotReport(position.reportDate))
-      .map((position) => ({ symbol: position.market, percentile: position.percentile }));
+    const crowdedPositions = snapshot.cot.flatMap((position) => {
+      const freshPosition = getFreshCotPosition(snapshot, position.market);
+      return freshPosition ? [{ symbol: freshPosition.market, percentile: freshPosition.percentile! }] : [];
+    });
     const hasFreshBrokerHeartbeat = Boolean(latestHeartbeat && latestHeartbeat.fresh);
     const governance = hasFreshBrokerHeartbeat && latestHeartbeat ? {
       tradesToday: latestHeartbeat.dailyClosedTrades,
@@ -209,10 +206,8 @@ export async function GET(request: Request) {
         confidence: item.confidence,
       }];
     }));
-    const hasFreshBaseCot = snapshot.cotSource === 'provider' && snapshot.cot.some((position) => position.market === dossier.base
-      && position.sampleSize !== undefined && position.sampleSize >= 52 && position.percentile !== null && isFreshCotReport(position.reportDate));
-    const hasFreshQuoteCot = snapshot.cotSource === 'provider' && snapshot.cot.some((position) => position.market === dossier.quote
-      && position.sampleSize !== undefined && position.sampleSize >= 52 && position.percentile !== null && isFreshCotReport(position.reportDate));
+    const hasFreshBaseCot = getFreshCotPosition(snapshot, dossier.base === 'XAU' ? 'GOLD' : dossier.base) !== undefined;
+    const hasFreshQuoteCot = getFreshCotPosition(snapshot, dossier.quote) !== undefined;
     const selectedBias = symbolBiases[symbol];
     const macroGatePass = symbol === 'XAUUSD'
       ? goldHedgeAligned

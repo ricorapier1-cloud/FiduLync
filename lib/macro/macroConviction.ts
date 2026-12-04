@@ -1,5 +1,6 @@
 import type { MacroSnapshot } from '@/types/macro';
-import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { isFreshByCadence, isFreshInflationObservation } from './freshnessCadence.ts';
+import { getFreshCotPosition } from './cotStatistics.ts';
 
 export const G8_RELATIVE_VALUE_CURRENCIES = ['USD', 'EUR', 'JPY', 'GBP', 'CHF', 'AUD', 'CAD', 'NZD'] as const;
 export type RegimeAlignment = 'ALIGNED' | 'DIVERGENT' | 'MIXED' | 'UNAVAILABLE';
@@ -40,37 +41,46 @@ const COT_MARKET: Record<string, string> = {
   EUR: 'EUR', JPY: 'JPY', GBP: 'GBP', CHF: 'CHF', AUD: 'AUD', CAD: 'CAD', XAU: 'GOLD',
 };
 
-function validYield(currency: MacroSnapshot['currencies'][number] | undefined, tenor: 'two' | 'ten'): number | null {
+function validYield(
+  snapshot: MacroSnapshot,
+  currency: MacroSnapshot['currencies'][number] | undefined,
+  tenor: 'two' | 'ten',
+  nowTimestamp = Date.now(),
+): number | null {
   if (!currency) return null;
+  if (currency.code === 'USD' && snapshot.usTreasury?.source === 'US TREASURY'
+    && isFreshByCadence(snapshot.usTreasury.observationDate, 'DAILY', nowTimestamp)) {
+    const treasuryYield = tenor === 'two' ? snapshot.usTreasury.nominal2YPct : snapshot.usTreasury.nominal10YPct;
+    if (Number.isFinite(treasuryYield)) return treasuryYield;
+  }
   if (tenor === 'two') {
     return currency.twoYearYieldSource === 'provider'
-      && isFreshByCadence(currency.twoYearYieldObservationDate, 'DAILY')
+    && isFreshByCadence(currency.twoYearYieldObservationDate, 'DAILY', nowTimestamp)
       && Number.isFinite(currency.twoYearYield) ? currency.twoYearYield! : null;
   }
   return currency.tenYearYieldSource === 'provider'
-    && (isFreshByCadence(currency.tenYearYieldObservationDate, 'DAILY')
-      || isFreshByCadence(currency.tenYearYieldObservationDate, 'MONTHLY'))
+    && (isFreshByCadence(currency.tenYearYieldObservationDate, 'DAILY', nowTimestamp)
+    || isFreshByCadence(currency.tenYearYieldObservationDate, 'MONTHLY', nowTimestamp))
     && Number.isFinite(currency.tenYearYield) ? currency.tenYearYield! : null;
 }
 
-function validPolicy(currency: MacroSnapshot['currencies'][number] | undefined): number | null {
+function validPolicy(currency: MacroSnapshot['currencies'][number] | undefined, nowTimestamp = Date.now()): number | null {
   return currency?.policyRateSource === 'provider'
-    && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
+    && isFreshByCadence(currency.policyRateObservationDate, 'POLICY', nowTimestamp)
     && Number.isFinite(currency.policyRate) ? currency.policyRate : null;
 }
 
-function validInflation(currency: MacroSnapshot['currencies'][number] | undefined): number | null {
+function validInflation(currency: MacroSnapshot['currencies'][number] | undefined, nowTimestamp = Date.now()): number | null {
   return currency?.inflationSource === 'provider'
-    && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider)
+    && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider, nowTimestamp)
     && Number.isFinite(currency.inflation) ? currency.inflation : null;
 }
 
-function validCot(snapshot: MacroSnapshot, code: string) {
+function validCot(snapshot: MacroSnapshot, code: string, nowTimestamp = Date.now()) {
   const market = COT_MARKET[code];
   if (!market) return null;
-  const item = snapshot.cot.find((position) => position.market === market);
-  if (!item || snapshot.cotSource !== 'provider' || item.sampleSize === undefined || item.sampleSize < 52
-    || item.percentile === null || item.percentile === undefined || !isFreshByCadence(item.reportDate, 'WEEKLY')) return null;
+  const item = getFreshCotPosition(snapshot, market, nowTimestamp);
+  if (!item) return null;
   return item.percentile;
 }
 
@@ -104,33 +114,22 @@ function crowdingState(percentile: number | null): CurrencyRelativeValue['crowdi
   return 'NORMAL';
 }
 
-export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): CurrencyRelativeValue[] {
+export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot, nowTimestamp = Date.now()): CurrencyRelativeValue[] {
   const source = G8_RELATIVE_VALUE_CURRENCIES.map((currency) => {
     const item = snapshot.currencies.find((entry) => entry.code === currency);
-    const policy = validPolicy(item);
-    const inflation = validInflation(item);
-    const two = validYield(item, 'two');
-    const ten = validYield(item, 'ten');
-    const cot = validCot(snapshot, currency);
+    const policy = validPolicy(item, nowTimestamp);
+    const inflation = validInflation(item, nowTimestamp);
+    const two = validYield(snapshot, item, 'two', nowTimestamp);
+    const ten = validYield(snapshot, item, 'ten', nowTimestamp);
+    const cot = validCot(snapshot, currency, nowTimestamp);
     const blockers: string[] = [];
     if (policy === null) blockers.push('FRESH_PROVIDER_POLICY_RATE_MISSING');
     if (inflation === null) blockers.push('FRESH_PROVIDER_CPI_INFLATION_MISSING');
     if (two === null) blockers.push('FRESH_PROVIDER_2Y_SOVEREIGN_YIELD_MISSING');
     if (ten === null) blockers.push('FRESH_PROVIDER_10Y_SOVEREIGN_YIELD_MISSING');
-    return { currency, two, ten, policy, inflation, cot, blockers };
+    return { currency, two, ten, policy, inflation, cot, blockers, coreAvailable: policy !== null && inflation !== null };
   });
-  if (source.some((item) => item.blockers.length > 0)) {
-    return source.map((item) => ({
-      currency: item.currency,
-      normalizedScore: null,
-      status: 'INSUFFICIENT_EVIDENCE' as const,
-      crowding: crowdingState(item.cot),
-      evidenceCoveragePct: 0,
-      blockers: item.blockers,
-    }));
-  }
-
-  const raw = source.map((item) => {
+  const raw = source.filter((item) => item.coreAvailable).map((item) => {
     const factors = [
       { value: item.policy! - item.inflation!, weight: 0.5 },
       ...(item.two === null ? [] : [{ value: item.two, weight: 0.2 }]),
@@ -148,35 +147,46 @@ export function getEightCurrencyRelativeValue(snapshot: MacroSnapshot): Currency
   });
   const mean = raw.reduce((sum, item) => sum + item.score, 0) / raw.length;
   const deviation = Math.sqrt(raw.reduce((sum, item) => sum + (item.score - mean) ** 2, 0) / raw.length);
+  const normalizedByCurrency = new Map<string, number>();
   if (!Number.isFinite(deviation) || deviation <= 1e-9) {
-    return raw.map((item) => ({ ...item, normalizedScore: 0, status: 'AVAILABLE' as const, blockers: [] }));
+    for (const item of raw) normalizedByCurrency.set(item.currency, 0);
+  } else {
+    for (const item of raw) {
+      normalizedByCurrency.set(item.currency,
+        Math.round(Math.max(-100, Math.min(100, ((item.score - mean) / (2 * deviation)) * 100))));
+    }
   }
-  return raw.map((item) => ({
-    currency: item.currency,
-    normalizedScore: Math.round(Math.max(-100, Math.min(100, ((item.score - mean) / (2 * deviation)) * 100))),
-    status: 'AVAILABLE' as const,
-    crowding: item.crowding,
-    evidenceCoveragePct: item.evidenceCoveragePct,
-    blockers: [],
-  }));
+  const evidenceByCurrency = new Map(raw.map((item) => [item.currency, item]));
+  return source.map((item) => {
+    const evidence = evidenceByCurrency.get(item.currency);
+    return {
+      currency: item.currency,
+      normalizedScore: evidence ? normalizedByCurrency.get(item.currency)! : null,
+      status: evidence ? 'AVAILABLE' as const : 'INSUFFICIENT_EVIDENCE' as const,
+      crowding: crowdingState(item.cot),
+      evidenceCoveragePct: evidence?.evidenceCoveragePct ?? 0,
+      blockers: item.blockers,
+    };
+  });
 }
 
 export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string, now = new Date()): MacroConvictionResult {
   const normalized = symbol.trim().toUpperCase();
   const base = normalized.slice(0, 3);
   const quote = normalized.slice(3, 6);
+  const nowTimestamp = now.getTime();
   const baseCurrency = snapshot.currencies.find((item) => item.code === base);
   const quoteCurrency = snapshot.currencies.find((item) => item.code === quote);
-  const base2Y = validYield(baseCurrency, 'two');
-  const quote2Y = validYield(quoteCurrency, 'two');
-  const base10Y = validYield(baseCurrency, 'ten');
-  const quote10Y = validYield(quoteCurrency, 'ten');
-  const basePolicy = validPolicy(baseCurrency);
-  const quotePolicy = validPolicy(quoteCurrency);
-  const baseInflation = validInflation(baseCurrency);
-  const quoteInflation = validInflation(quoteCurrency);
-  const baseCot = validCot(snapshot, base);
-  const quoteCot = validCot(snapshot, quote);
+  const base2Y = validYield(snapshot, baseCurrency, 'two', nowTimestamp);
+  const quote2Y = validYield(snapshot, quoteCurrency, 'two', nowTimestamp);
+  const base10Y = validYield(snapshot, baseCurrency, 'ten', nowTimestamp);
+  const quote10Y = validYield(snapshot, quoteCurrency, 'ten', nowTimestamp);
+  const basePolicy = validPolicy(baseCurrency, nowTimestamp);
+  const quotePolicy = validPolicy(quoteCurrency, nowTimestamp);
+  const baseInflation = validInflation(baseCurrency, nowTimestamp);
+  const quoteInflation = validInflation(quoteCurrency, nowTimestamp);
+  const baseCot = validCot(snapshot, base, nowTimestamp);
+  const quoteCot = validCot(snapshot, quote, nowTimestamp);
   const vix = getVixMultiplier(snapshot);
   const blockers: string[] = [];
   if (base2Y === null || quote2Y === null) blockers.push('PAIR_2Y_SOVEREIGN_YIELD_SPREAD_UNAVAILABLE');
@@ -248,7 +258,7 @@ export function calculateMacroConviction(snapshot: MacroSnapshot, symbol: string
   }
 
   const liquidityWindow = getQuantLiquidityWindow(now);
-  const currencyStrength = getEightCurrencyRelativeValue(snapshot);
+  const currencyStrength = getEightCurrencyRelativeValue(snapshot, nowTimestamp);
   return {
     symbol: normalized,
     macroConvictionScore,

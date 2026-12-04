@@ -84,7 +84,7 @@ The publisher is read-only and has no order execution functions. It sends accoun
 
 ## Relative-value and cadence controls
 
-- BEA quarterly GDP uses quarter-end period parsing and a 105-calendar-day freshness ceiling. BLS CPI/NFP, monthly PCE and central-bank policy rates use 45 calendar days. CFTC weekly COT and EIA WTI/Brent use 9 calendar days. Daily Treasury nominal/TIPS yields and Cboe VIX require observations within three UTC business days, excluding weekends and U.S. market holidays.
+- BEA quarterly GDP uses quarter-end period parsing and a 105-calendar-day freshness ceiling. BLS CPI/NFP, monthly PCE and central-bank policy rates use 45 calendar days. CFTC weekly COT uses a 12-calendar-day window to account for holiday-shifted report publication; EIA WTI/Brent use 9 calendar days. Daily Treasury nominal/TIPS yields and Cboe VIX require observations within three UTC business days, excluding weekends and U.S. market holidays.
 - The scheduled macro sync persists observation date, fetch UTC timestamp and cadence metadata. Its response includes a freshness audit; G8 composite coverage is reported independently from the BIS provider's own supplemented coverage.
 - Provider telemetry records adapter-response latency in milliseconds. An unconfigured provider is shown as not configured; a failed request still records its measured response time.
 - The G8 composite coverage indicator reports verified policy and inflation counts independently. Pair directional scoring requires current provider-sourced policy-minus-inflation differentials and fresh 2Y/10Y sovereign yields; applicable COT inputs require a 52-report percentile. Missing required inputs produce `INSUFFICIENT_EVIDENCE`; no yield or COT value is imputed.

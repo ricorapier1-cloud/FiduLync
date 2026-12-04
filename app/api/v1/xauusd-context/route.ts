@@ -4,7 +4,7 @@ import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { evaluateSovereignShield } from '@/lib/quant/sovereignShield';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
-import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 
 export const runtime = 'nodejs';
@@ -68,10 +68,10 @@ export async function GET(request: Request): Promise<NextResponse> {
       vix: context.drivers.VIXCLS.state === 'HEALTHY' ? context.drivers.VIXCLS.value : null,
       eventMinutesAway,
       isCentralBankRateDecision: rateDecision,
-      cotPercentiles: snapshot.cot
-        .filter((position) => position.sampleSize !== undefined && position.sampleSize >= 52
-          && position.percentile !== null && isFreshByCadence(position.reportDate, 'WEEKLY'))
-        .map((position) => ({ symbol: position.market, percentile: position.percentile as number })),
+      cotPercentiles: snapshot.cot.flatMap((position) => {
+        const freshPosition = getFreshCotPosition(snapshot, position.market);
+        return freshPosition ? [{ symbol: freshPosition.market, percentile: freshPosition.percentile! }] : [];
+      }),
       governance: { tradesToday: null, lossesToday: null, rollingSevenDayDrawdownPct: null, ledgerVerified: false },
     });
     const newsLockoutActive = pairEventRisk.lockoutActive;

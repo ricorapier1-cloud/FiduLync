@@ -10,6 +10,7 @@ import PairOpportunityBoard from '@/app/components/PairOpportunityBoard';
 import EABridgeDiagnostics from '@/app/components/EABridgeDiagnostics';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 import { getSynchronizedBrentWtiSpread, isFreshEnergyObservation } from '@/lib/macro/energyMarkets';
 
 type MacroDashboardProps = {
@@ -418,7 +419,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                   <p className="text-slate-300 mt-1">
                     {goldContext?.cot.nonCommercialNet === null || goldContext?.cot.nonCommercialNet === undefined
                       ? 'Current CFTC COMEX Gold non-commercial net positioning is unavailable.'
-                      : `COMEX Gold non-commercial net long at ${snapshot.cot.find((item) => item.market === 'GOLD' && item.sampleSize !== undefined && item.sampleSize >= 52 && item.percentile !== null)?.percentile ?? 'unavailable'}th percentile; sample size ${snapshot.cot.find((item) => item.market === 'GOLD')?.sampleSize ?? 0} weekly observations.`}
+                      : `COMEX Gold non-commercial net long at ${getFreshCotPosition(snapshot, 'GOLD')?.percentile ?? 'unavailable'}th percentile; sample size ${snapshot.cot.find((item) => item.market === 'GOLD')?.sampleSize ?? 0} weekly observations.`}
                   </p>
                   <small className="text-slate-500">CFTC report: {goldContext?.cot.reportDate ?? 'UNAVAILABLE'} · Feed: {goldContext?.cot.state ?? 'UNAVAILABLE'}</small>
                 </div>
@@ -676,6 +677,10 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
             )}
             {snapshot.cot.map((position) => (
               <div className="macro-cot-row" key={position.market}>
+                {(() => {
+                  const freshPosition = getFreshCotPosition(snapshot, position.market);
+                  return (
+                    <>
                 <strong className="mono">{position.market}</strong>
                 <span className={`mono ${position.netContracts >= 0 ? 'macro-positive' : 'macro-negative'}`}>
                   {formatContracts(position.netContracts)}
@@ -684,16 +689,23 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
                   {position.weeklyChange === null ? 'UNAVAILABLE' : formatContracts(position.weeklyChange)}
                 </span>
                 <div className="macro-extreme">
-                  {position.sampleSize !== undefined && position.sampleSize >= 52 && position.percentile !== null ? (
+                  {freshPosition ? (
                     <>
-                      <div className="macro-extreme-track"><span style={{ width: `${position.percentile}%` }} /></div>
-                      <span className="mono">{position.percentile}%ile · n={position.sampleSize}</span>
-                      {(position.percentile >= 90 || position.percentile <= 10) && <span className="macro-crowded">CROWDED</span>}
+                      <div className="macro-extreme-track"><span style={{ width: `${freshPosition.percentile}%` }} /></div>
+                      <span className="mono">{freshPosition.percentile}%ile · n={freshPosition.sampleSize}</span>
+                      {(freshPosition.percentile! >= 90 || freshPosition.percentile! <= 10) && <span className="macro-crowded">CROWDED</span>}
                     </>
                   ) : (
-                    <span className="mono text-slate-500">INSUFFICIENT SAMPLE · n={position.sampleSize ?? 0}/52</span>
+                    <span className="mono text-slate-500">
+                      {position.sampleSize !== undefined && position.sampleSize >= 52 && position.percentile !== null
+                        ? `STALE REPORT · ${position.reportDate ?? 'date unavailable'}`
+                        : `INSUFFICIENT SAMPLE · n=${position.sampleSize ?? 0}/52`}
+                    </span>
                   )}
                 </div>
+                    </>
+                  );
+                })()}
               </div>
             ))}
             <div className="macro-panel-foot">
@@ -712,8 +724,10 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
               <span>MOST CROWDED CONTRACT</span>
               <strong className="mono">
                 {(() => {
-                  const valid = snapshot.cot.filter((position) => position.sampleSize !== undefined
-                    && position.sampleSize >= 52 && position.percentile !== null);
+                  const valid = snapshot.cot.flatMap((position) => {
+                    const freshPosition = getFreshCotPosition(snapshot, position.market);
+                    return freshPosition ? [freshPosition] : [];
+                  });
                   if (!valid.length) return 'Unavailable';
                   const highest = valid.reduce((best, current) => current.percentile! > best.percentile! ? current : best, valid[0]);
                   return `${highest.market} ${highest.percentile}%ile`;

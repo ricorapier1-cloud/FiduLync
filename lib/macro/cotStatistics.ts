@@ -1,4 +1,22 @@
+import type { CotPosition, MacroSnapshot } from '@/types/macro';
+import { isFreshByCadence } from './freshnessCadence.ts';
+
 export type CotHistoryObservation = { date: string; netContracts: number };
+
+export function getFreshCotPosition(
+  snapshot: Pick<MacroSnapshot, 'cot' | 'cotSource'>,
+  market: string,
+  nowTimestamp = Date.now(),
+): CotPosition | undefined {
+  if (snapshot.cotSource !== 'provider') return undefined;
+  const position = snapshot.cot.find((item) => item.market === market);
+  if (!position || !Number.isFinite(position.netContracts)
+    || position.sampleSize === undefined || position.sampleSize < 52
+    || position.percentile === null || position.percentile === undefined
+    || !Number.isFinite(position.percentile) || position.percentile < 0 || position.percentile > 100
+    || !isFreshByCadence(position.reportDate, 'WEEKLY', nowTimestamp)) return undefined;
+  return position;
+}
 
 export function parseCotNumber(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;

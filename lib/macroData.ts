@@ -921,7 +921,7 @@ async function getCftcCot(): Promise<CotPosition[]> {
       weeklyChange: latest.weeklyChange,
       sampleSize,
       reportDate: latest.date.slice(0, 10),
-      freshness: 'LATEST PUBLISHED',
+      freshness: isFreshByCadence(latest.date.slice(0, 10), 'WEEKLY') ? 'LATEST PUBLISHED' : 'STALE',
     }];
   });
   if (!positions.length) throw new Error('CFTC returned no supported currency or gold positions.');

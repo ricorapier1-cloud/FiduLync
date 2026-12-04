@@ -4,6 +4,7 @@ import { getCachedData } from '@/lib/redisCache';
 import { getEightCurrencyRelativeValue } from '@/lib/macro/macroConviction';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 
 export type MacroBrief = { bullets: string[]; source: 'gemini' | 'rules' };
@@ -19,8 +20,10 @@ function ruleBasedBrief(snapshot: Awaited<ReturnType<typeof getMacroSnapshot>>):
   const strongest = scoredStrengths[0];
   const weakest = scoredStrengths.at(-1);
   const missingStrengthInputs = Array.from(new Set(strengths.flatMap((item) => item.blockers)));
-  const eligibleCot = snapshot.cot.filter((position) => position.sampleSize !== undefined
-    && position.sampleSize >= 52 && position.percentile !== null);
+  const eligibleCot = snapshot.cot.flatMap((position) => {
+    const freshPosition = getFreshCotPosition(snapshot, position.market);
+    return freshPosition ? [freshPosition] : [];
+  });
   const crowded = eligibleCot
     .filter((position) => position.percentile !== null && (position.percentile >= 90 || position.percentile <= 10))
     .map((position) => position.market);
@@ -67,9 +70,11 @@ async function generateGeminiBrief(
     })),
     currencyStrength: getEightCurrencyRelativeValue(snapshot),
     dataQuality: { macroSource: snapshot.source, calendarSource: calendarVerified ? snapshot.calendarSource : 'unavailable', calendarVerified, calendarRetrievedAtUtc: snapshot.calendarRetrievedAtUtc ?? null, calendarCoverageEndUtc: snapshot.calendarCoverageEndUtc ?? null, cotSource: snapshot.cotSource, note: 'Only provider-sourced, fresh observations are eligible. Missing or stale data must be treated as unavailable.' },
-    cotExtremes: snapshot.cot.filter((item) => item.sampleSize !== undefined && item.sampleSize >= 52
-      && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY')
-      && (item.percentile >= 90 || item.percentile <= 10)),
+    cotExtremes: snapshot.cot.filter((item) => {
+      const position = getFreshCotPosition(snapshot, item.market);
+      return position?.percentile !== null && position?.percentile !== undefined
+        && (position.percentile >= 90 || position.percentile <= 10);
+    }),
     tierOneCalendar: calendarVerified ? snapshot.catalysts.filter((item) => item.impact === 'High')
       .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt)).slice(0, 5) : [],
   };

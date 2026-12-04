@@ -4,6 +4,7 @@ import { G8_PAIRS, generatePairDossier } from '@/lib/macro/dossierEngine';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,10 +60,8 @@ export async function GET() {
           quote?.policyRateSource === 'provider' && isFreshByCadence(quote.policyRateObservationDate, 'POLICY'),
           quote?.inflationSource === 'provider' && isFreshInflationObservation(quote.inflationObservationDate, quote.inflationProvider),
         ];
-        const baseCotPosition = snapshot.cot.find((item) => item.market === dossier.base && item.sampleSize !== undefined
-          && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
-        const quoteCotPosition = snapshot.cot.find((item) => item.market === dossier.quote && item.sampleSize !== undefined
-          && item.sampleSize >= 52 && item.percentile !== null && isFreshByCadence(item.reportDate, 'WEEKLY'));
+        const baseCotPosition = getFreshCotPosition(snapshot, dossier.base === 'XAU' ? 'GOLD' : dossier.base);
+        const quoteCotPosition = getFreshCotPosition(snapshot, dossier.quote);
         const hasFreshBaseCot = Boolean(baseCotPosition);
         const hasFreshQuoteCot = Boolean(quoteCotPosition);
         const baseCrowdingPercentile = baseCotPosition?.percentile ?? null;

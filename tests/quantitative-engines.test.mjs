@@ -24,8 +24,8 @@ test('pair dossier requires provider-sourced policy and inflation observations',
   assert.match(dossier, /inflationObservationDate/);
   assert.match(dossier, /isFreshByCadence/);
   assert.match(dossier, /policyDiffBps = essentialEvidenceVerified/);
-  assert.match(dossier, /baseCotRaw\.sampleSize >= 52/);
-  assert.match(dossier, /quoteCotRaw\.sampleSize >= 52/);
+  assert.match(dossier, /getFreshCotPosition\(snapshot, isGold \? 'GOLD' : base\)/);
+  assert.match(dossier, /getFreshCotPosition\(snapshot, quote\)/);
   assert.match(dossier, /cotPercentileDiff = baseCot && quoteCot/);
   assert.match(dossier, /: null;/);
   assert.match(dossier, /INSUFFICIENT EVIDENCE — NO RELIABLE CONCLUSION/);
@@ -41,15 +41,15 @@ test('country profile engine does not publish hardcoded macro baselines', () => 
   assert.match(profiles, /return \[\]/);
   assert.doesNotMatch(profiles, /gdpGrowthYoY: 2\.7|unemploymentRate: 4\.1/);
 });
-test('G8 relative value requires fresh policy and inflation evidence and uses available yields and CFTC positioning', () => {
+test('G8 relative value requires fresh policy and inflation evidence and verifies optional yields and CFTC positioning', () => {
   const conviction = read('../lib/macro/macroConviction.ts');
   assert.match(conviction, /twoYearYieldSource === 'provider'/);
   assert.match(conviction, /tenYearYieldSource === 'provider'/);
   assert.match(conviction, /policyRateSource === 'provider'/);
   assert.match(conviction, /inflationSource === 'provider'/);
   assert.doesNotMatch(conviction, /forwardPolicyRateSource/);
-  assert.match(conviction, /snapshot\.cotSource !== 'provider'/);
-  assert.match(conviction, /sampleSize < 52/);
+  assert.match(conviction, /getFreshCotPosition\(snapshot, market, nowTimestamp\)/);
+  assert.match(read('../lib/macro/cotStatistics.ts'), /sampleSize < 52/);
   assert.match(conviction, /XAU: 'GOLD'/);
   assert.match(conviction, /baseCotRequired = Boolean\(COT_MARKET\[base\]\)/);
   assert.match(conviction, /PAIR_COT_PERCENTILE_CROWDING_INPUT_UNAVAILABLE/);
@@ -101,9 +101,11 @@ test('dossier distinguishes real policy-rate proxies from market real yields', (
 });
 test('provider health is attributed to the actual source, not any provider flag', () => {
   const telemetry = read('../lib/macro/providerTelemetry.ts');
+  const bankOfCanadaHealth = read('../lib/macro/bankOfCanadaHealth.ts');
   assert.match(telemetry, /policyRateProvider === 'ECB'/);
   assert.match(telemetry, /inflationProvider === 'World Bank'/);
-  assert.match(telemetry, /policyRateProvider === 'Bank of Canada'/);
+  assert.match(telemetry, /getBankOfCanadaHealth\(cad, nowTimestamp\)/);
+  assert.match(bankOfCanadaHealth, /policyRateProvider === 'Bank of Canada'/);
   assert.match(telemetry, /BIS Statistics \/ G8 policy rates & CPI/);
 });
 test('normalized macro observations retain source, period, provenance and honest unknown release dates', () => {
@@ -284,7 +286,8 @@ test('XAUUSD macro context engine requires official macro series and weekly CFTC
   assert.match(engine, /088691/);
   assert.match(engine, /rollingZScore/);
   assert.match(engine, /FRED_WINDOW = 65/);
-  assert.match(engine, /requiredDailySeries = \['DFII10', 'T10YIE', 'DGS2', 'DGS10', 'DTB3', 'VIXCLS'\]/);
+  assert.match(engine, /requiredCoreSeries = \['DFII10', 'T10YIE', 'BAMLH0A0HYM2', 'VIXCLS'\]/);
+  assert.match(engine, /calculateGoldDriverScore/);
   assert.doesNotMatch(engine, /QUOTE_MAX_AGE_MS|Swissquote|XAUS/);
   assert.match(engine, /INSUFFICIENT_EVIDENCE/);
   assert.match(engine, /latencyMs/);
@@ -382,7 +385,7 @@ test('gold macro engine uses official Treasury yields and snapshot COT when FRED
   assert.ok(gold.includes('getGoldCot(snapshot)'));
   assert.ok(!gold.includes('Swissquote'));
   assert.ok(gold.includes('macro:us-treasury-yields-history-v2'));
-  assert.ok(gold.includes("requiredDailySeries = ['DFII10', 'T10YIE', 'DGS2', 'DGS10', 'DTB3', 'VIXCLS']"));
+  assert.ok(gold.includes("requiredCoreSeries = ['DFII10', 'T10YIE', 'BAMLH0A0HYM2', 'VIXCLS']"));
   assert.ok(gold.includes('evidenceCoveragePct'));
   assert.ok(gold.includes('snapshotTreasury?.history'));
   assert.ok(gold.includes('treasuryObservedLatencyMs'));
@@ -473,13 +476,14 @@ test('provider resilience handles Riksbank single-observation payloads, independ
   assert.ok(aiBrief.includes("GEMINI_MACRO_BRIEF_ENABLED !== 'true'"));
   assert.ok(aiBrief.includes("'macro:ai-brief:v4'"));
 });
-test('gold score uses healthy Treasury levels, canonical CBOE VIX and CFTC positioning without a FRED z-score gate', () => {
+test('gold score uses official macro inputs while optional curve and CFTC evidence do not gate it', () => {
   const engine = read('../lib/macro/goldAndRegimeEngine.ts');
   assert.match(engine, /const realYield = drivers\.DFII10\.value/);
   assert.match(engine, /realYield > 2\.25/);
   assert.match(engine, /snapshotVix/);
   assert.match(engine, /cot\.nonCommercialNet/);
-  assert.match(engine, /drivers\.twoYearMinusThreeMonthPct !== null/);
+  assert.match(engine, /twoYearMinusThreeMonthPct/);
+  assert.doesNotMatch(engine, /drivers\.twoYearMinusThreeMonthPct !== null/);
   assert.doesNotMatch(engine, /drivers\.DFII10\.zScore65 !== null && drivers\.twoYearMinusThreeMonthPct/);
 });
 test('EA macro context exposes flat deterministic session, lockout, regime and per-symbol bias fields', () => {

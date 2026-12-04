@@ -7,6 +7,7 @@ import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAs
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { getProviderTelemetry } from '@/lib/macro/providerTelemetry';
 import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 
 export type FundamentalSignal = {
   score: number;
@@ -74,12 +75,8 @@ export function getFundamentalSignal(snapshot: MacroSnapshot, pair: string): Fun
     && isFreshByCadence(currency.policyRateObservationDate, 'POLICY')
     && isFreshInflationObservation(currency.inflationObservationDate, currency.inflationProvider);
   if (!verified(base) || !verified(quote)) return null;
-  const baseCotRaw = snapshot.cot.find((position) => position.market === baseCode);
-  const quoteCotRaw = snapshot.cot.find((position) => position.market === quoteCode);
-  const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
-    && baseCotRaw.percentile !== null && isFreshByCadence(baseCotRaw.reportDate, 'WEEKLY') ? baseCotRaw : undefined;
-  const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
-    && quoteCotRaw.percentile !== null && isFreshByCadence(quoteCotRaw.reportDate, 'WEEKLY') ? quoteCotRaw : undefined;
+  const baseCot = getFreshCotPosition(snapshot, baseCode);
+  const quoteCot = getFreshCotPosition(snapshot, quoteCode);
   const policyDiffBps = base
     ? Math.round((base.policyRate - quote.policyRate) * 100)
     : Math.round(-quote.policyRate * 100);

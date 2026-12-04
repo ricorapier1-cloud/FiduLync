@@ -5,7 +5,7 @@ export type ObservationCadence = 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 
 export const CADENCE_TTL_DAYS: Record<ObservationCadence, number> = {
   QUARTERLY: 105,
   MONTHLY: 45,
-  WEEKLY: 9,
+  WEEKLY: 12,
   DAILY: 3,
   INTRADAY: 1 / 24,
   EVENT_DRIVEN: 180,

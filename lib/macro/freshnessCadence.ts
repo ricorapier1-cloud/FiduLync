@@ -3,7 +3,7 @@ export type ObservationCadence = 'QUARTERLY' | 'MONTHLY' | 'WEEKLY' | 'DAILY' | 
 export const CADENCE_MAX_AGE_DAYS: Record<ObservationCadence, number> = {
   QUARTERLY: 105,
   MONTHLY: 45,
-  WEEKLY: 9,
+  WEEKLY: 12,
   DAILY: 3,
   POLICY: 45,
   ANNUAL: 400,

@@ -42,7 +42,8 @@ Production currently has Upstash Redis and a Finnhub API key. The Finnhub plan-a
 |---|---:|
 | Quarterly BEA GDP | 105 calendar days after the quarter-end observation period |
 | Monthly CPI / labour and PCE | 45 calendar days after the observation period |
-| Weekly EIA petroleum and CFTC COT | 9 calendar days |
+| Weekly EIA petroleum | 9 calendar days |
+| Weekly CFTC COT | 12 calendar days to allow holiday-shifted report publication |
 | Daily Treasury yields, VIX and central-bank reference observations | 3 U.S. business days |
 | Policy-rate observations | 45 calendar days; official release dates are preserved independently when supplied |
 

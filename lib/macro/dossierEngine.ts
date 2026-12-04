@@ -9,6 +9,8 @@ import { getCrossAssetTelemetry, classifyMacroRegime } from '@/lib/macro/crossAs
 import { getCountryProfiles } from '@/lib/macro/countryProfiles';
 import { evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
+import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
+import { classifyDirectionalEvidence, resolveDossierRegime } from '@/lib/macro/dossierEvidence';
 
 export const G8_PAIRS = [
   'EURUSD', 'USDJPY', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDCAD', 'USDCHF',
@@ -27,7 +29,7 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   const quote = isGold ? 'USD' : normSymbol.slice(3, 6);
 
   const crossAsset = getCrossAssetTelemetry(snapshot);
-  const macroRegime = classifyMacroRegime(snapshot);
+  const globalMacroRegime = classifyMacroRegime(snapshot);
   const profiles = getCountryProfiles(snapshot);
 
   const baseProfile = isGold ? null : profiles.find((p) => p.currency === base);
@@ -35,12 +37,8 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
 
   const baseCcy = snapshot.currencies.find((c) => c.code === base);
   const quoteCcy = snapshot.currencies.find((c) => c.code === quote);
-  const baseCotRaw = snapshot.cot.find((c) => c.market === (isGold ? 'GOLD' : base));
-  const quoteCotRaw = snapshot.cot.find((c) => c.market === quote);
-  const baseCot = baseCotRaw && baseCotRaw.sampleSize !== undefined && baseCotRaw.sampleSize >= 52
-    && baseCotRaw.percentile !== null && isFreshByCadence(baseCotRaw.reportDate, 'WEEKLY') ? baseCotRaw : undefined;
-  const quoteCot = quoteCotRaw && quoteCotRaw.sampleSize !== undefined && quoteCotRaw.sampleSize >= 52
-    && quoteCotRaw.percentile !== null && isFreshByCadence(quoteCotRaw.reportDate, 'WEEKLY') ? quoteCotRaw : undefined;
+  const baseCot = getFreshCotPosition(snapshot, isGold ? 'GOLD' : base);
+  const quoteCot = getFreshCotPosition(snapshot, quote);
 
   // Missing data detection and penalty
   let missingComponents = 0;
@@ -103,6 +101,13 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   // lower evidence confidence without suppressing a valid policy/inflation thesis.
   const penaltyMultiplier = Math.max(0.75, 1.0 - (missingComponents * 0.08));
   const biasScore = Math.max(-100, Math.min(100, Math.round(rawScore * penaltyMultiplier)));
+  const macroRegime = resolveDossierRegime(
+    globalMacroRegime,
+    essentialEvidenceVerified,
+    policyDiffBps,
+    realPolicyRateDiffBps,
+    twoYearYieldDiffBps,
+  );
 
   let fundamentalBias: FundamentalBias = 'NEUTRAL';
   if (confidence === 'INSUFFICIENT_EVIDENCE') {
@@ -118,28 +123,25 @@ export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): Pa
   }
 
   // Supporting and contradicting evidence
-  const supporting: string[] = [];
-  const contradicting: string[] = [];
-
-  if (policyDiffBps !== null && policyDiffBps > 0) {
-    supporting.push(`Base currency holds a ${policyDiffBps} bps nominal policy rate premium.`);
-  } else if (policyDiffBps !== null && policyDiffBps < 0) {
-    contradicting.push(`Base currency suffers a ${Math.abs(policyDiffBps)} bps nominal policy rate discount.`);
-  }
-
-  if (realPolicyRateDiffBps !== null && realPolicyRateDiffBps > 0) {
-    supporting.push(`Real interest rate differential favors base currency by ${realPolicyRateDiffBps} bps.`);
-  } else if (realPolicyRateDiffBps !== null && realPolicyRateDiffBps < 0) {
-    contradicting.push(`Real interest rate differential favors quote currency by ${Math.abs(realPolicyRateDiffBps)} bps.`);
-  }
-
-  if (twoYearYieldDiffBps !== null) {
-    if (twoYearYieldDiffBps > 0) {
-      supporting.push(`2-Year sovereign bond yield spread confirms carry demand (+${twoYearYieldDiffBps} bps).`);
-    } else {
-      contradicting.push(`2-Year sovereign yield spread disfavors base currency (${twoYearYieldDiffBps} bps).`);
-    }
-  }
+  const directionalEvidence = classifyDirectionalEvidence(biasScore, [
+    ...(policyDiffBps === null ? [] : [{
+      difference: policyDiffBps,
+      positiveText: `Base currency holds a ${policyDiffBps} bps nominal policy rate premium.`,
+      negativeText: `Base currency has a ${Math.abs(policyDiffBps)} bps nominal policy rate discount.`,
+    }]),
+    ...(realPolicyRateDiffBps === null ? [] : [{
+      difference: realPolicyRateDiffBps,
+      positiveText: `Real interest rate differential favors base currency by ${realPolicyRateDiffBps} bps.`,
+      negativeText: `Real interest rate differential favors quote currency by ${Math.abs(realPolicyRateDiffBps)} bps.`,
+    }]),
+    ...(twoYearYieldDiffBps === null ? [] : [{
+      difference: twoYearYieldDiffBps,
+      positiveText: `2-Year sovereign bond yield spread favors base currency (+${twoYearYieldDiffBps} bps).`,
+      negativeText: `2-Year sovereign yield spread favors quote currency (${twoYearYieldDiffBps} bps).`,
+    }]),
+  ]);
+  const supporting = directionalEvidence.supporting;
+  const contradicting = directionalEvidence.contradicting;
 
   if (baseCot && baseCot.percentile !== null && baseCot.percentile > 75) {
     contradicting.push(`Speculative positioning on ${base} is crowded (${baseCot.percentile}%ile); vulnerable to unwind.`);

@@ -16,12 +16,14 @@ test('quarterly BEA periods are normalized to quarter-end and use the 105-day ca
   assert.equal(isFreshByCadence('2026Q1', 'QUARTERLY', now), false);
 });
 
-test('monthly BLS and PCE observations use 45 days and weekly COT uses nine days', () => {
+test('monthly BLS and PCE observations use 45 days and weekly COT allows a 12-day publication window', () => {
   const now = Date.parse('2026-11-30T12:00:00.000Z');
   assert.equal(isFreshByCadence('2026-10', 'MONTHLY', now), true);
   assert.equal(isFreshByCadence('2026-09', 'MONTHLY', now), false);
   assert.equal(isFreshByCadence('2026-11-24', 'WEEKLY', now), true);
   assert.equal(isFreshByCadence('2026-11-15', 'WEEKLY', now), false);
+  assert.equal(isFreshByCadence('2026-11-24', 'WEEKLY', Date.parse('2026-12-06T12:00:00.000Z')), true);
+  assert.equal(isFreshByCadence('2026-11-24', 'WEEKLY', Date.parse('2026-12-07T12:00:00.000Z')), false);
 });
 
 test('inflation freshness treats monthly start dates as period-end and annual World Bank dates as year-end', () => {
@@ -67,10 +69,11 @@ test('daily observations allow three business days, excluding weekends and marke
   assert.equal(isFreshByCadence('2026-11-25', 'DAILY', thirdBusinessDayAfterThanksgiving), true);
 });
 
-test('weekly observations use inclusive UTC calendar dates for the nine-day SLA', () => {
+test('weekly observations use inclusive UTC calendar dates for the 12-day SLA', () => {
   const now = Date.parse('2026-12-03T12:00:00.000Z');
   assert.equal(isFreshByCadence('2026-11-24', 'WEEKLY', now), true);
-  assert.equal(isFreshByCadence('2026-11-23', 'WEEKLY', now), false);
+  assert.equal(isFreshByCadence('2026-11-21', 'WEEKLY', now), true);
+  assert.equal(isFreshByCadence('2026-11-20', 'WEEKLY', now), false);
 });
 
 test('daily Treasury and Cboe observations meet the three-business-day freshness window', () => {
