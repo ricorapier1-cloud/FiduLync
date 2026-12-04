@@ -3,6 +3,7 @@ import { getMacroSnapshot } from '@/lib/macroEngine';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { auditMacroFreshness } from '@/lib/macro/freshnessAudit';
 import { persistMacroObservations } from '@/lib/macro/observationPersistence';
+import { getSafeErrorMetadata } from '@/lib/macro/syncDiagnostics';
 import { MACRO_CONTEXT_V1_SCHEMA_VERSION } from '@/types/desk';
 
 export const dynamic = 'force-dynamic';
@@ -16,12 +17,36 @@ export async function GET(req: Request) {
   }
 
   const timestamp = new Date().toISOString();
-
+  let failed_stage = 'provider_snapshot';
+  let snapshot: Awaited<ReturnType<typeof getMacroSnapshot>> | null = null;
+  let persistence: Awaited<ReturnType<typeof persistMacroObservations>> | null = null;
+  let providerStatus: Array<Record<string, unknown>> = [];
   try {
-    const snapshot = await getMacroSnapshot(true);
+    snapshot = await getMacroSnapshot(true);
     const storageConfigured = Boolean(process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
-    const persistedObservationCount = await persistMacroObservations(snapshot);
+    failed_stage = 'observation_persistence';
+    persistence = await persistMacroObservations(snapshot);
+    failed_stage = 'freshness_audit';
     const freshnessAudit = auditMacroFreshness(snapshot);
+    const persistenceByProvider = new Map(persistence.providers.map((provider) => [provider.provider, provider]));
+    providerStatus = (snapshot.providerStatus ?? []).map((provider) => {
+      const providerPersistence = persistenceByProvider.get(provider.name);
+      return {
+        name: provider.name,
+        status: provider.status,
+        latest_observation_date: provider.latestObservationDate ?? null,
+        latency_ms: provider.latencyMs,
+        observation_persistence: providerPersistence ?? { status: 'no_observations', persisted_rows: 0 },
+      };
+    });
+    for (const provider of persistence.providers) {
+      if (!providerStatus.some((item) => item.name === provider.provider)) {
+        providerStatus.push({
+          name: provider.provider,
+          observation_persistence: provider,
+        });
+      }
+    }
     const hasLiveMacroData = snapshot.source === 'provider' || snapshot.source === 'partial';
     const hasLiveCalendar = isForwardCalendarVerified(snapshot);
     const provenance = !hasLiveMacroData
@@ -34,18 +59,31 @@ export async function GET(req: Request) {
       : snapshot.source === 'partial' || !hasLiveCalendar
         ? 'partial'
         : 'success';
-    if (freshnessAudit.mismatches.length > 0 || !storageConfigured) status = 'partial';
+    if (freshnessAudit.mismatches.length > 0 || !storageConfigured || persistence.providers.some((provider) => provider.status === 'degraded') || persistence.schemaFallbackUsed) status = 'partial';
     const selfAudit = {
       macroContextSchemaVersion: MACRO_CONTEXT_V1_SCHEMA_VERSION,
-      observationRowsPersisted: persistedObservationCount,
+      observationRowsAttempted: persistence.attemptedRows,
+      observationRowsPersisted: persistence.persistedRows,
+      observationPersistenceSchemaFallbackUsed: persistence.schemaFallbackUsed,
       supabaseStorageConfigured: storageConfigured,
       freshness: freshnessAudit,
     };
 
     if (!hasLiveMacroData) {
+      const error_code = 'NO_LIVE_PROVIDER_DATA';
+      const error_message = 'No live macro provider data was available; reference values were not represented as live.';
+      console.error('Macro telemetry sync degraded:', JSON.stringify({
+        failed_stage: 'provider_snapshot',
+        error_code,
+        error_message,
+        provider_status: providerStatus,
+      }));
       return NextResponse.json({
         status,
-        message: 'No live macro provider data was available; reference values were not represented as live.',
+        failed_stage: 'provider_snapshot',
+        error_code,
+        error_message,
+        message: error_message,
         source: snapshot.source,
         calendarSource: hasLiveCalendar ? 'provider' : 'unavailable',
         calendarProvider: hasLiveCalendar ? snapshot.calendarProvider : null,
@@ -54,7 +92,37 @@ export async function GET(req: Request) {
         cotSource: snapshot.cotSource,
         currenciesCount: snapshot.currencies.length,
         provenance,
+        provider_status: providerStatus,
         selfAudit,
+        timestamp,
+      }, { status: 503 });
+    }
+
+    const failedProviders = persistence.providers.filter((provider) => provider.status === 'degraded');
+    if (persistence.attemptedRows > 0 && persistence.persistedRows === 0 && failedProviders.length > 0) {
+      failed_stage = 'observation_persistence';
+      const firstFailure = failedProviders[0];
+      console.error('Macro telemetry persistence unavailable:', JSON.stringify({
+        failed_stage,
+        error_code: firstFailure.error_code ?? 'PERSISTENCE_FAILED',
+        error_message: firstFailure.error_message ?? 'Provider observation persistence failed.',
+        provider_status: providerStatus,
+      }));
+      return NextResponse.json({
+        status: 'error',
+        failed_stage,
+        error_code: firstFailure.error_code ?? 'PERSISTENCE_FAILED',
+        error_message: firstFailure.error_message ?? 'Provider observation persistence failed.',
+        message: 'Live provider data was fetched, but no normalized observations could be persisted.',
+        source: snapshot.source,
+        provider_status: providerStatus,
+        selfAudit: {
+          macroContextSchemaVersion: MACRO_CONTEXT_V1_SCHEMA_VERSION,
+          observationRowsAttempted: persistence.attemptedRows,
+          observationRowsPersisted: persistence.persistedRows,
+          observationPersistenceSchemaFallbackUsed: persistence.schemaFallbackUsed,
+          supabaseStorageConfigured: storageConfigured,
+        },
         timestamp,
       }, { status: 503 });
     }
@@ -63,6 +131,8 @@ export async function GET(req: Request) {
       snapshot.source === 'partial' ? 'Macro provider coverage is partial.' : null,
       !hasLiveCalendar ? 'Verified 72-hour forward calendar coverage is unavailable.' : null,
       freshnessAudit.mismatches.length ? 'Cadence freshness self-audit found mismatched labels.' : null,
+      failedProviders.length ? `${failedProviders.length} provider observation batch(es) could not be persisted.` : null,
+      persistence.schemaFallbackUsed ? 'Cadence metadata columns are unavailable; observations were persisted using the legacy schema.' : null,
       !storageConfigured ? 'Supabase storage is not configured; no normalized observations were persisted.' : null,
     ].filter((reason): reason is string => reason !== null);
     return NextResponse.json({
@@ -78,14 +148,31 @@ export async function GET(req: Request) {
       cotSource: snapshot.cotSource,
       currenciesCount: snapshot.currencies.length,
       provenance,
+      provider_status: providerStatus,
       selfAudit,
       timestamp,
     }, { status: 200 });
   } catch (error) {
-    console.error('Macro telemetry sync failed:', error);
+    const metadata = getSafeErrorMetadata(error);
+    console.error('Macro telemetry sync failed:', JSON.stringify({
+      failed_stage,
+      ...metadata,
+      provider_status: providerStatus,
+    }));
     return NextResponse.json({
       status: 'error',
+      failed_stage,
+      ...metadata,
+      provider_status: providerStatus,
       message: 'Macro telemetry synchronization failed.',
+      ...(persistence ? {
+        selfAudit: {
+          macroContextSchemaVersion: MACRO_CONTEXT_V1_SCHEMA_VERSION,
+          observationRowsAttempted: persistence.attemptedRows,
+          observationRowsPersisted: persistence.persistedRows,
+          observationPersistenceSchemaFallbackUsed: persistence.schemaFallbackUsed,
+        },
+      } : {}),
       timestamp,
     }, { status: 503 });
   }

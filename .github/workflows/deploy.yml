@@ -3,8 +3,6 @@ name: Production DevSecOps CI/CD Pipeline
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '.github/workflows/**'
   pull_request:
     branches: [main]
 
@@ -36,10 +34,27 @@ jobs:
       - name: Verify production build
         run: npm run build
 
+      - name: Validate production deployment configuration
+        if: ${{ github.event_name == 'push' && vars.DEPLOY_VERCEL == 'true' }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          [ -n "$VERCEL_TOKEN" ] || { echo "::error::Required deployment secret is missing: VERCEL_TOKEN"; exit 1; }
+          [ -n "$VERCEL_ORG_ID" ] || { echo "::error::Required deployment variable is missing: VERCEL_ORG_ID"; exit 1; }
+          [ -n "$VERCEL_PROJECT_ID" ] || { echo "::error::Required deployment variable is missing: VERCEL_PROJECT_ID"; exit 1; }
+          [ -n "$CRON_SECRET" ] || { echo "::error::Required scheduled-sync secret is missing: CRON_SECRET"; exit 1; }
+
       - name: Deploy Production Build to Vercel
         if: ${{ github.event_name == 'push' && vars.DEPLOY_VERCEL == 'true' }}
-        run: npx vercel --prod --token=${{ secrets.VERCEL_TOKEN }} --confirm
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: npx vercel@latest --prod --yes --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID"
 
       - name: Report skipped Vercel deployment
         if: ${{ github.event_name == 'push' && vars.DEPLOY_VERCEL != 'true' }}
-        run: echo "::notice::Vercel deployment skipped; set the DEPLOY_VERCEL repository variable and VERCEL_TOKEN secret to enable it."
+        run: echo "::notice::Vercel deployment skipped; configure DEPLOY_VERCEL=true, VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID, and CRON_SECRET to enable production deployment and scheduled sync."

@@ -64,7 +64,9 @@ Apply `supabase/migrations/20261203120000_macro_observation_cadence_metadata.sql
 
 Supabase remains private. Server-only Supabase secret/service-role credentials must never be exposed in browser code, source control or EA files. Row-level security remains enabled.
 
-The scheduled `/api/cron/sync-macro` route requires the server-side `CRON_SECRET` bearer value. The hourly GitHub workflow can call the same protected route when its repository secret is configured; each run refreshes provider observations, persists idempotently, and returns a freshness self-audit (including the v1.0.0 context contract version). Daily and weekly observations use UTC business/calendar-day cadence SLAs rather than one wall-clock TTL. Macro snapshot caching is shared through Upstash when configured, with a safe process-local fallback.
+The scheduled `/api/cron/sync-macro` route requires the server-side `CRON_SECRET` bearer value. Configure the same secret independently in the Vercel Production environment and GitHub Actions secrets. The hourly GitHub workflow calls the protected route and fails visibly on non-2xx responses; sync responses include a failure stage, sanitized error code/message, and per-provider fetch/persistence status. Observation persistence is isolated by provider, and deployments made before cadence columns exist retry using the legacy observation schema and report that fallback. Daily and weekly observations use UTC business/calendar-day cadence SLAs rather than one wall-clock TTL. Macro snapshot caching is shared through Upstash when configured, with a safe process-local fallback.
+
+Production deployment is enabled only when the GitHub Actions repository variable `DEPLOY_VERCEL` is exactly `true`. Configure `VERCEL_TOKEN` and `CRON_SECRET` as GitHub Actions secrets, and `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as repository variables. Also configure the application's runtime secrets (including `CRON_SECRET` and Supabase credentials) in the Vercel Production environment; GitHub configuration does not populate Vercel runtime variables. The deployment workflow validates required names without printing values and targets the configured Vercel project explicitly.
 
 ## EA research-context interface
 
@@ -96,6 +98,10 @@ Configure secrets only in the Vercel project environment settings, never in this
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` | Server-only database persistence |
 | `CRON_SECRET` | Authenticates scheduled macro refresh |
+| `VERCEL_TOKEN` | GitHub Actions secret used to deploy to Vercel |
+| `VERCEL_ORG_ID` | GitHub repository variable identifying the Vercel team |
+| `VERCEL_PROJECT_ID` | GitHub repository variable identifying the Vercel project |
+| `DEPLOY_VERCEL` | Set to `true` as a GitHub repository variable to enable production deployment |
 | `MACRO_API_TOKEN` | Dedicated read-only EA macro-context service token (32+ characters) |
 | `MT5_ACCOUNT_INGEST_TOKEN` | Private MT5 publisher write-only ingestion token (32+ characters) |
 | `MT5_ACCOUNT_READ_TOKEN` | Separate private Portfolio & Accounts read token (32+ characters) |

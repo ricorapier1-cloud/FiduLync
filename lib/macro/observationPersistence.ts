@@ -3,6 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import type { MacroSnapshot } from '@/types/macro';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
+import { getMissingCadenceColumn, getSafeErrorMetadata } from '@/lib/macro/syncDiagnostics';
 
 type ObservationRow = {
   provider: string;
@@ -97,6 +98,23 @@ function fredStorageAllowed(): boolean {
   return process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false';
 }
 
+export type ObservationProviderPersistence = {
+  provider: string;
+  status: 'persisted' | 'degraded';
+  attemptedRows: number;
+  persistedRows: number;
+  schemaFallbackUsed: boolean;
+  error_code?: string;
+  error_message?: string;
+};
+
+export type MacroObservationPersistence = {
+  attemptedRows: number;
+  persistedRows: number;
+  schemaFallbackUsed: boolean;
+  providers: ObservationProviderPersistence[];
+};
+
 export async function purgeFREDObservations(): Promise<void> {
   if (fredStorageAllowed()) return;
   if (!(process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())) return;
@@ -108,8 +126,10 @@ export async function purgeFREDObservations(): Promise<void> {
   }
 }
 
-export async function persistMacroObservations(snapshot: MacroSnapshot): Promise<number> {
-  if (!(process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())) return 0;
+export async function persistMacroObservations(snapshot: MacroSnapshot): Promise<MacroObservationPersistence> {
+  if (!(process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())) {
+    return { attemptedRows: 0, persistedRows: 0, schemaFallbackUsed: false, providers: [] };
+  }
 
   const retrievedAt = new Date().toISOString();
   const rows: ObservationRow[] = [];
@@ -180,12 +200,66 @@ export async function persistMacroObservations(snapshot: MacroSnapshot): Promise
       snapshot.ecbRatesObservationDate, rate, 'units per EUR', 'DAILY');
   }
 
-  if (!rows.length) return 0;
-  const { error } = await getSupabaseAdmin().from('macro_observations')
-    .upsert(rows, { onConflict: 'source_hash' });
-  if (error) {
-    console.error('Normalized macro observation persistence failed:', error);
-    throw error;
+  if (!rows.length) {
+    return { attemptedRows: 0, persistedRows: 0, schemaFallbackUsed: false, providers: [] };
   }
-  return rows.length;
+
+  const rowsByProvider = new Map<string, ObservationRow[]>();
+  for (const row of rows) {
+    const providerRows = rowsByProvider.get(row.provider) ?? [];
+    providerRows.push(row);
+    rowsByProvider.set(row.provider, providerRows);
+  }
+
+  const providers: ObservationProviderPersistence[] = [];
+  for (const [provider, providerRows] of rowsByProvider) {
+    let schemaFallbackUsed = false;
+    try {
+      const omittedColumns = new Set<string>();
+      let error: unknown = null;
+      for (let attempt = 0; attempt <= 3; attempt += 1) {
+        const compatibleRows = providerRows.map((row) => {
+          const compatibleRow: Record<string, unknown> = { ...row };
+          for (const column of omittedColumns) delete compatibleRow[column];
+          return compatibleRow;
+        });
+        ({ error } = await getSupabaseAdmin().from('macro_observations')
+          .upsert(compatibleRows, { onConflict: 'source_hash' }));
+        if (!error) break;
+        const missingColumn = getMissingCadenceColumn(error);
+        if (!missingColumn || omittedColumns.has(missingColumn)) break;
+        schemaFallbackUsed = true;
+        omittedColumns.add(missingColumn);
+      }
+      if (error) throw error;
+      providers.push({
+        provider,
+        status: 'persisted',
+        attemptedRows: providerRows.length,
+        persistedRows: providerRows.length,
+        schemaFallbackUsed,
+      });
+    } catch (error) {
+      const metadata = getSafeErrorMetadata(error);
+      console.error('Normalized macro observation provider persistence failed:', JSON.stringify({
+        provider,
+        ...metadata,
+      }));
+      providers.push({
+        provider,
+        status: 'degraded',
+        attemptedRows: providerRows.length,
+        persistedRows: 0,
+        schemaFallbackUsed,
+        ...metadata,
+      });
+    }
+  }
+
+  return {
+    attemptedRows: rows.length,
+    persistedRows: providers.reduce((total, provider) => total + provider.persistedRows, 0),
+    schemaFallbackUsed: providers.some((provider) => provider.schemaFallbackUsed),
+    providers,
+  };
 }
