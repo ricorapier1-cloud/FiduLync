@@ -695,7 +695,7 @@ test('production desk uses authenticated broker account data and contains no man
   const validationPage = read('../app/validation/page.tsx');
   assert.doesNotMatch(validationEngine, /initialBalance = 10_000|volume: 0\.1|profit \/ 50|net \/ 100|99\.9/);
   assert.match(validationPage, /No qualifying chronological sample/);
-  assert.match(validationPage, /Load linked REAL MT5 history/);
+  assert.match(validationPage, /Load linked MT5 history/);
   assert.match(validationPage, /startingBalance === null/);
 });
 
@@ -808,7 +808,7 @@ test('validation engine requires chronological three-fold out-of-sample evidence
   assert.doesNotMatch(engine, /rewardDistance \/ riskDistance/);
 });
 
-test('validation workspace uses linked real MT5 history or imported reports, never the retired manual ledger', () => {
+test('validation workspace uses isolated real/demo MT5 history or imported reports, never the retired manual ledger', () => {
   const page = read('../app/validation/page.tsx');
   assert.match(page, /Load linked MT5 history/);
   assert.match(page, /MT5_BACKTEST_CSV/);
