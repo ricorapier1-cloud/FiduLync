@@ -336,6 +336,32 @@ export default function AccountsPage() {
           </div>
         </section>
 
+        <section className="mt-6 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.035] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-mono uppercase tracking-[0.18em] text-emerald-300">Investor authentication · read-only</p>
+              <h2 className="mt-1 text-lg font-semibold text-slate-100">Link an MT5 account without trading access</h2>
+            </div>
+            <span className="rounded-full border border-emerald-400/30 px-3 py-1 text-xs font-mono text-emerald-200">NO BROKER PASSWORD STORED</span>
+          </div>
+          <p className="mt-3 max-w-4xl text-sm leading-6 text-slate-300">
+            The investor password is entered only in the official MetaTrader 5 terminal. Never enter it on this website or send it to MacroLync. The terminal's investor session is view-only; this separate publisher sends account snapshots and history using the private ingestion token.
+          </p>
+          <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-slate-300">
+            <li>In MT5 Desktop, create or change the investor password from Tools → Options → Server → Change, then select the investor-password option. Keep your master password private.</li>
+            <li>Open a separate MT5 terminal instance and sign in using the account login, exact broker server and investor password.</li>
+            <li>Confirm the terminal is displaying the intended account and that its session is investor/read-only.</li>
+            <li>In that investor terminal, attach the MacroLync read-only account publisher below and configure its separate <code>MT5_ACCOUNT_INGEST_TOKEN</code>.</li>
+            <li>Keep this terminal online. MacroLync will show received account snapshots and deal history; stale or missing data is never treated as connected.</li>
+          </ol>
+          <div className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs leading-5 text-amber-100">
+            Use a separate terminal instance from any terminal running Integrated Quant_Core. Logging the execution terminal in with an investor password would replace its session and prevent that session from trading. Investor linking does not authorise live execution.
+          </div>
+          <p className="mt-3 text-xs leading-5 text-slate-400">
+            Investor passwords are not submitted to MacroLync, Vercel or Supabase. Only the terminal's read-only publisher token is used for data ingestion. Full publishing requires MT5 Desktop on a Windows computer or VPS; the Android app cannot run this publisher.
+          </p>
+        </section>
+
         <section className="mt-6 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.035] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
