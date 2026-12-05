@@ -7,17 +7,17 @@
 
 #include "MacroLyncBridge.mqh"
 
-enum ENUM_MACROLINC_EA_VERDICT
+enum ENUM_MACROLYNC_EA_VERDICT
 {
-   MACROLINC_APPROVE = 0,
-   MACROLINC_REDUCE  = 1,
-   MACROLINC_REJECT  = 2,
-   MACROLINC_ABSTAIN = 3
+   MACROLYNC_APPROVE = 0,
+   MACROLYNC_REDUCE  = 1,
+   MACROLYNC_REJECT  = 2,
+   MACROLYNC_ABSTAIN = 3
 };
 
 struct MacroLyncEADecision
 {
-   ENUM_MACROLINC_EA_VERDICT verdict;
+   ENUM_MACROLYNC_EA_VERDICT verdict;
    double risk_ceiling_pct;       // 0.50 means 0.50% of equity.
    string allowed_direction;     // BUY / SELL / NONE
    string reason_code;
@@ -29,7 +29,7 @@ struct MacroLyncEADecision
 
 void MacroLyncResetEADecision(MacroLyncEADecision &decision)
 {
-   decision.verdict = MACROLINC_ABSTAIN;
+   decision.verdict = MACROLYNC_ABSTAIN;
    decision.risk_ceiling_pct = 0.0;
    decision.allowed_direction = "NONE";
    decision.reason_code = "UNINITIALIZED";
@@ -99,7 +99,7 @@ bool MacroLyncEvaluateEA(
 
    if(context.global_kill_switch_active)
    {
-      decision.verdict = MACROLINC_REJECT;
+      decision.verdict = MACROLYNC_REJECT;
       decision.reason_code = "GLOBAL_KILL_SWITCH";
       decision.reason = context.global_kill_switch_reason;
       return true;
@@ -107,7 +107,7 @@ bool MacroLyncEvaluateEA(
 
    if(context.event_lockout || context.news_lockout_active || context.native_event_lockout)
    {
-      decision.verdict = MACROLINC_REJECT;
+      decision.verdict = MACROLYNC_REJECT;
       decision.reason_code = "EVENT_LOCKOUT";
       decision.reason = context.lockout_reason == "" ? "Verified economic-event lockout is active." : context.lockout_reason;
       return true;
@@ -115,7 +115,7 @@ bool MacroLyncEvaluateEA(
 
    if(context.sovereign_shield_blocked || context.sovereign_max_risk_pct <= 0.0)
    {
-      decision.verdict = MACROLINC_REJECT;
+      decision.verdict = MACROLYNC_REJECT;
       decision.reason_code = "SOVEREIGN_SHIELD_LOCKOUT";
       decision.reason = "Sovereign Shield has not granted a positive verified risk ceiling.";
       return true;
@@ -124,7 +124,7 @@ bool MacroLyncEvaluateEA(
    if(context.desk_status == "LOCKOUT" || !context.allowed_to_trade
       || context.allowed_direction == "NONE")
    {
-      decision.verdict = MACROLINC_REJECT;
+      decision.verdict = MACROLYNC_REJECT;
       decision.reason_code = "MACRO_GOVERNANCE_REJECT";
       decision.reason = context.desk_lockout_reason == "" ? "Macro governance has not authorized trading." : context.desk_lockout_reason;
       return true;
@@ -132,7 +132,7 @@ bool MacroLyncEvaluateEA(
 
    if(context.allowed_direction != direction)
    {
-      decision.verdict = MACROLINC_REJECT;
+      decision.verdict = MACROLYNC_REJECT;
       decision.reason_code = "DIRECTION_MISMATCH";
       decision.reason = "EA direction conflicts with MacroLync's permitted macro direction.";
       return true;
@@ -142,7 +142,7 @@ bool MacroLyncEvaluateEA(
    ceiling *= context.risk_multiplier;
    if(!MathIsValidNumber(ceiling) || ceiling <= 0.0 || ceiling > 1.0)
    {
-      decision.verdict = MACROLINC_REJECT;
+      decision.verdict = MACROLYNC_REJECT;
       decision.reason_code = "INVALID_RISK_CEILING";
       decision.reason = "MacroLync did not provide a valid positive risk ceiling.";
       return true;
@@ -153,23 +153,23 @@ bool MacroLyncEvaluateEA(
 
    if(requested_risk_pct > ceiling + 0.0000001)
    {
-      decision.verdict = MACROLINC_REDUCE;
+      decision.verdict = MACROLYNC_REDUCE;
       decision.reason_code = "RISK_ABOVE_MACRO_CEILING";
       decision.reason = "Reduce EA risk to the returned MacroLync ceiling or skip the trade.";
       return true;
    }
 
-   decision.verdict = MACROLINC_APPROVE;
+   decision.verdict = MACROLYNC_APPROVE;
    decision.reason_code = "MACRO_GATE_APPROVED";
    decision.reason = "Macro governance permits this direction within the returned risk ceiling. EA technical validation remains mandatory.";
    return true;
 }
 
-string MacroLyncEAVerdictToString(const ENUM_MACROLINC_EA_VERDICT verdict)
+string MacroLyncEAVerdictToString(const ENUM_MACROLYNC_EA_VERDICT verdict)
 {
-   if(verdict == MACROLINC_APPROVE) return "APPROVE";
-   if(verdict == MACROLINC_REDUCE) return "REDUCE";
-   if(verdict == MACROLINC_REJECT) return "REJECT";
+   if(verdict == MACROLYNC_APPROVE) return "APPROVE";
+   if(verdict == MACROLYNC_REDUCE) return "REDUCE";
+   if(verdict == MACROLYNC_REJECT) return "REJECT";
    return "ABSTAIN";
 }
 
