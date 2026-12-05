@@ -1,7 +1,7 @@
 # EA-Neutral MacroLync Integration Contract
 
 ## Purpose
-MacroLync is the macro/fundamental intelligence and governance service. It does not own an EA's technical strategy and never places, modifies, or closes orders. The same include contract is intended for current and future MQL5 Expert Advisors.
+MacroLync is the macro/fundamental intelligence and governance service. It does not own an EA's technical strategy and never places, modifies, or closes orders. The same include contract is intended for current and future MQL5 Expert Advisors. The existing Integrated Quant_Core can adopt it, but the contract is not named or coupled to that EA.
 
 ## Stable decision contract
 `MacroLyncEvaluateEA(broker_symbol, proposed_direction, requested_risk_pct, decision)` returns whether a decision could be produced. Inspect `decision.verdict`:
