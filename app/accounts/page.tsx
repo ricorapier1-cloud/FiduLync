@@ -345,7 +345,7 @@ export default function AccountsPage() {
             <span className="rounded-full border border-emerald-400/30 px-3 py-1 text-xs font-mono text-emerald-200">NO BROKER PASSWORD STORED</span>
           </div>
           <p className="mt-3 max-w-4xl text-sm leading-6 text-slate-300">
-            The investor password is entered only in the official MetaTrader 5 terminal. Never enter it on this website or send it to MacroLync. The terminal's investor session is view-only; this separate publisher sends account snapshots and history using the private ingestion token.
+            The investor password is entered only in the official MetaTrader 5 terminal. Never enter it on this website or send it to MacroLync. The terminal&apos;s investor session is view-only; this separate publisher sends account snapshots and history using the private ingestion token.
           </p>
           <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-slate-300">
             <li>In MT5 Desktop, create or change the investor password from Tools → Options → Server → Change, then select the investor-password option. Keep your master password private.</li>
@@ -358,7 +358,7 @@ export default function AccountsPage() {
             Use a separate terminal instance from any terminal running Integrated Quant_Core. Logging the execution terminal in with an investor password would replace its session and prevent that session from trading. Investor linking does not authorise live execution.
           </div>
           <p className="mt-3 text-xs leading-5 text-slate-400">
-            Investor passwords are not submitted to MacroLync, Vercel or Supabase. Only the terminal's read-only publisher token is used for data ingestion. Full publishing requires MT5 Desktop on a Windows computer or VPS; the Android app cannot run this publisher.
+            Investor passwords are not submitted to MacroLync, Vercel or Supabase. Only the terminal&apos;s read-only publisher token is used for data ingestion. Full publishing requires MT5 Desktop on a Windows computer or VPS; the Android app cannot run this publisher.
           </p>
         </section>
 
