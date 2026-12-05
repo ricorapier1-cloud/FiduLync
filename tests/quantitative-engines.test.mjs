@@ -810,9 +810,11 @@ test('validation engine requires chronological three-fold out-of-sample evidence
 
 test('validation workspace uses linked real MT5 history or imported reports, never the retired manual ledger', () => {
   const page = read('../app/validation/page.tsx');
-  assert.match(page, /Load linked REAL MT5 history/);
+  assert.match(page, /Load linked MT5 history/);
   assert.match(page, /MT5_BACKTEST_CSV/);
-  assert.match(page, /account_mode !== 'REAL'/);
+  assert.match(page, /account_mode !== 'REAL' && account.account_mode !== 'DEMO'/);
+  assert.match(page, /MT5_DEMO_HISTORY/);
+  assert.match(page, /cannot satisfy REAL-account governance or live deployment approval/);
   assert.match(page, /Entry cash-risk amount is not included in deal history/);
   assert.match(page, /ROBUST CANDIDATE · NOT APPROVED/);
   assert.doesNotMatch(page, /fidulync-manual-trades-history-v1|Load From Verified Manual Ledger|manualLedger|profitSweeps/);

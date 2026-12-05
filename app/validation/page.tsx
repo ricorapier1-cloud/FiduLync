@@ -54,7 +54,8 @@ const netDeal = (deal: BrokerDeal): number | null =>
 
 const closesPosition = (deal: BrokerDeal) => ['OUT', 'OUT_BY', 'INOUT'].includes(deal.entry_type);
 
-const statusLabel = (status: string) => {
+const statusLabel = (status: string, demoForwardOnly = false) => {
+  if (demoForwardOnly) return status === 'INSUFFICIENT_SAMPLE' ? 'DEMO SAMPLE INSUFFICIENT' : 'DEMO FORWARD TEST · NOT LIVE APPROVED';
   if (status === 'ROBUST_CANDIDATE') return 'ROBUST CANDIDATE · NOT APPROVED';
   if (status === 'MODERATE_DEGRADATION') return 'EDGE DEGRADATION / REVIEW';
   if (status === 'OVERFITTED_FAILURE') return 'OUT-OF-SAMPLE FAILURE';
@@ -69,7 +70,7 @@ export default function StrategyValidationPage() {
   const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState('');
   const [loadingAccount, setLoadingAccount] = useState(false);
-  const [sourceType, setSourceType] = useState<'NONE' | 'MT5_LINKED_HISTORY' | 'MT5_BACKTEST_CSV'>('NONE');
+  const [sourceType, setSourceType] = useState<'NONE' | 'MT5_LINKED_HISTORY' | 'MT5_DEMO_HISTORY' | 'MT5_BACKTEST_CSV'>('NONE');
   const [currency, setCurrency] = useState<string | null>(null);
 
   useEffect(() => {
@@ -102,8 +103,8 @@ export default function StrategyValidationPage() {
       if (!response.ok) throw new Error(payload.error ?? 'Private MT5 account history is unavailable.');
       const account = payload.accounts?.find((item) => item.account_key === selectedKey);
       if (!account) throw new Error('The selected MT5 account is not available. Re-select it in the Accounts workspace.');
-      if (account.account_mode !== 'REAL') {
-        throw new Error('Only linked REAL account history can be loaded here. DEMO and contest history are excluded from live research validation.');
+      if (account.account_mode !== 'REAL' && account.account_mode !== 'DEMO') {
+        throw new Error('Contest or unknown MT5 account modes are not accepted for strategy research.');
       }
 
       const openIds = new Set(account.positions.map((position) => position.positionId).filter((value): value is string => Boolean(value)));
@@ -149,9 +150,10 @@ export default function StrategyValidationPage() {
       }
       setTrades(loaded);
       setCurrency(account.currency);
-      setSourceType('MT5_LINKED_HISTORY');
-      setDataSourceName(`MT5 linked account · ${account.broker ?? 'Broker'} · ${account.account_login} · ${loaded.length} reconciled closed positions`);
-      setStatusMessage('Loaded ' + loaded.length + ' cost-complete broker-sourced closed positions. ' + excludedCostIncompletePositions + ' positions with missing commission/swap/fee evidence were excluded. The API retains up to 500 recent deal records; this is descriptive account history, not a full historical backtest. Entry cash-risk amount is not included in deal history, so net R-multiple and 1:2 risk/reward validation remain unavailable until a tester report supplies an explicit R-multiple or initial cash-risk amount.');
+      const demoForwardOnly = account.account_mode === 'DEMO';
+      setSourceType(demoForwardOnly ? 'MT5_DEMO_HISTORY' : 'MT5_LINKED_HISTORY');
+      setDataSourceName(`MT5 ${account.account_mode} account · ${account.broker ?? 'Broker'} · ${account.account_login} · ${loaded.length} reconciled closed positions`);
+      setStatusMessage('Loaded ' + loaded.length + ' cost-complete broker-sourced closed positions. ' + excludedCostIncompletePositions + ' positions with missing commission/swap/fee evidence were excluded. The API retains up to 500 recent deal records; this is descriptive account history, not a full historical backtest. Entry cash-risk amount is not included in deal history, so net R-multiple and 1:2 risk/reward validation remain unavailable until a tester report supplies an explicit R-multiple or initial cash-risk amount.' + (demoForwardOnly ? ' DEMO FORWARD-TEST ONLY: these results cannot satisfy REAL-account governance or live deployment approval.' : ' REAL-account history remains descriptive until a complete independent research report is approved.'));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load linked MT5 account history.');
     } finally {
@@ -217,8 +219,10 @@ export default function StrategyValidationPage() {
     : 0;
 
   const sourceNote = sourceType === 'MT5_LINKED_HISTORY'
-    ? 'RECENT LIVE ACCOUNT DEAL SAMPLE · MAX 500 DEALS · NOT A POINT-IN-TIME BACKTEST'
-    : sourceType === 'MT5_BACKTEST_CSV'
+    ? 'REAL ACCOUNT DEAL SAMPLE · MAX 500 DEALS · NOT A POINT-IN-TIME BACKTEST'
+    : sourceType === 'MT5_DEMO_HISTORY'
+      ? 'DEMO FORWARD-TEST SAMPLE · RESEARCH ONLY · CANNOT APPROVE LIVE TRADING'
+      : sourceType === 'MT5_BACKTEST_CSV'
       ? 'USER-IMPORTED MT5 TESTER / STATEMENT FILE · VERIFY REPORT PERIOD AND TESTER SETTINGS'
       : 'NO VERIFIED TRADE DATASET';
 
@@ -258,15 +262,15 @@ export default function StrategyValidationPage() {
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold">Real trade data only</h2>
-              <p className="mt-1 text-xs text-slate-400">Load reconciled closed deals from the linked real MT5 account or import an MT5 tester/report CSV. No manual trade journal or synthetic dataset is used.</p>
+              <h2 className="text-lg font-semibold">Broker-sourced MT5 trade records</h2>
+              <p className="mt-1 text-xs text-slate-400">Load reconciled closed deals from a linked REAL or DEMO MT5 account, or import an MT5 tester/report CSV. DEMO results are strictly forward-research evidence and can never approve live trading.</p>
             </div>
             <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-mono text-slate-300">{trades.length} TRADES LOADED</span>
           </div>
           <div className="mt-4 flex flex-wrap gap-3">
             <button onClick={() => void loadLinkedAccountHistory()} disabled={loadingAccount}
               className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">
-              {loadingAccount ? 'Loading MT5 history…' : 'Load linked REAL MT5 history'}
+              {loadingAccount ? 'Loading MT5 history…' : 'Load linked MT5 history'}
             </button>
             <label className="cursor-pointer rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800">
               Import MT5 report CSV
@@ -307,7 +311,7 @@ export default function StrategyValidationPage() {
           <article className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><p className="font-mono text-[10px] tracking-widest text-cyan-300">01 / OUT-OF-SAMPLE</p><h2 className="mt-1 text-lg font-semibold">Three-fold expanding walk-forward</h2></div>
-              <span className="rounded-full bg-slate-800 px-3 py-1 text-[10px] font-mono text-slate-300">{statusLabel(walkForward.status)}</span>
+              <span className="rounded-full bg-slate-800 px-3 py-1 text-[10px] font-mono text-slate-300">{statusLabel(walkForward.status, sourceType === 'MT5_DEMO_HISTORY')}</span>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
               <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">OOS TRADES</p><p className="mt-1 text-xl font-semibold">{walkForward.outOfSampleTrades} / {walkForward.minimumOutOfSampleTrades}</p></div>
