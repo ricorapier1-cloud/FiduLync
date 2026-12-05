@@ -7,6 +7,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const validation = read('../lib/macro/validationEngine.ts');
 const dossier = read('../lib/macro/dossierEngine.ts');
 const crossAsset = read('../lib/macro/crossAssetEngine.ts');
+const eaAdapter = read('../mql5/MacroLyncEAAdapter.mqh');
+const eaIntegrationGuide = read('../docs/EA_NEUTRAL_MACROLINC_INTEGRATION.md');
 const profiles = read('../lib/macro/countryProfiles.ts');
 const dashboard = read('../app/components/MacroDashboard.tsx');
 test('validation engine withholds unsupported historical performance claims', () => {
@@ -830,4 +832,21 @@ test('missing macro differentials and positioning are null, never zero-valued su
   assert.match(types, /policyDiffBps: number \| null/);
   assert.match(types, /realPolicyRateDiffBps: number \| null/);
   assert.match(types, /cotPercentileDiff: number \| null/);
+});
+
+
+test('EA-neutral MacroLync adapter exposes only a fail-closed governance decision contract', () => {
+  assert.match(eaAdapter, /MACROLINC_APPROVE/);
+  assert.match(eaAdapter, /MACROLINC_REDUCE/);
+  assert.match(eaAdapter, /MACROLINC_REJECT/);
+  assert.match(eaAdapter, /MACROLINC_ABSTAIN/);
+  assert.match(eaAdapter, /MacroLyncEvaluateEA/);
+  assert.match(eaAdapter, /!MacroLyncGetMacroContext\(symbol, context\)/);
+  assert.match(eaAdapter, /requested_risk_pct > ceiling/);
+  assert.match(eaAdapter, /context\.global_kill_switch_active/);
+  assert.match(eaAdapter, /context\.native_calendar_verified/);
+  assert.doesNotMatch(eaAdapter, /OrderSend|CTrade|PositionClose|PositionModify/);
+  assert.match(eaIntegrationGuide, /Integrated Quant_Core/);
+  assert.match(eaIntegrationGuide, /MQL5\/Include\/MacroLync/);
+  assert.match(eaIntegrationGuide, /MetaEditor/);
 });
