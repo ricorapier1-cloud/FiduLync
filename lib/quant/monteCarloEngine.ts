@@ -51,6 +51,7 @@ export type WalkForwardAnalysis = {
   minimumOutOfSampleTrades: number;
   minimumWalkForwardFolds: number;
   chronologicalDataVerified: boolean;
+  costsComplete: boolean;
   inSample: WalkForwardMetrics;
   outOfSample: WalkForwardMetrics;
   walkForwardEfficiencyPct: number | null;
@@ -72,8 +73,15 @@ export type MonteCarloSimulationResult = {
   };
 };
 
-const netPnl = (trade: TradeInput) =>
-  trade.profit + (trade.commission ?? 0) + (trade.swap ?? 0) + (trade.fee ?? 0);
+const hasCompleteCosts = (trade: TradeInput) =>
+  [trade.commission, trade.swap, trade.fee].every((value) => typeof value === 'number' && Number.isFinite(value));
+
+const netPnl = (trade: TradeInput) => {
+  if (!hasCompleteCosts(trade)) {
+    throw new Error('Complete commission, swap and fee evidence is required; missing costs are never assumed to be zero.');
+  }
+  return trade.profit + trade.commission! + trade.swap! + trade.fee!;
+};
 
 const ZERO_METRICS: WalkForwardMetrics = {
   tradesCount: 0,
@@ -178,6 +186,7 @@ export function runWalkForwardAnalysis(
 ): WalkForwardAnalysis {
   const minimumOutOfSampleTrades = RESEARCH_OBJECTIVES.minimumOutOfSampleTrades;
   const minimumWalkForwardFolds = RESEARCH_OBJECTIVES.minimumWalkForwardFolds;
+  const costsComplete = trades.every(hasCompleteCosts);
   const ordered = [...trades].sort((a, b) => (a.closeTime ?? '').localeCompare(b.closeTime ?? ''));
   const chronologicalDataVerified = ordered.length === trades.length && ordered.every(hasChronologicalTimestamp);
   const insufficient = (): WalkForwardAnalysis => ({
@@ -188,6 +197,7 @@ export function runWalkForwardAnalysis(
     minimumOutOfSampleTrades,
     minimumWalkForwardFolds,
     chronologicalDataVerified,
+    costsComplete,
     inSample: ZERO_METRICS,
     outOfSample: ZERO_METRICS,
     walkForwardEfficiencyPct: null,
@@ -197,7 +207,7 @@ export function runWalkForwardAnalysis(
     folds: [],
   });
 
-  if (!Number.isFinite(initialBalance) || initialBalance <= 0 || !chronologicalDataVerified) return insufficient();
+  if (!Number.isFinite(initialBalance) || initialBalance <= 0 || !chronologicalDataVerified || !costsComplete) return insufficient();
 
   const initialTrainingRatio = 0.55;
   const outOfSampleFoldRatio = 0.15;
@@ -264,6 +274,7 @@ export function runWalkForwardAnalysis(
     minimumOutOfSampleTrades,
     minimumWalkForwardFolds,
     chronologicalDataVerified,
+    costsComplete,
     inSample,
     outOfSample,
     walkForwardEfficiencyPct,
@@ -310,6 +321,7 @@ export function runMonteCarloStressSimulation(
   }
   if (!Number.isInteger(iterations) || iterations < 1) throw new Error('Iterations must be a positive integer.');
   if (trades.length < 30) throw new Error('At least 30 closed trades are required for block-bootstrap stress analysis.');
+  if (!trades.every(hasCompleteCosts)) throw new Error('Complete commission, swap and fee evidence is required for every trade; missing costs are never assumed to be zero.');
   const seed = stableSeed(trades, initialBalance, iterations);
   const random = mulberry32(seed);
   const blockLength = Math.max(2, Math.min(10, Math.floor(Math.sqrt(trades.length))));
@@ -398,6 +410,7 @@ export function parseMt5ReportCsv(csvText: string): TradeInput[] {
   const commissionIndex = indexOf(/commission/);
   const swapIndex = indexOf(/swap/);
   const feeIndex = indexOf(/^fee$|fees/);
+  if ([commissionIndex, swapIndex, feeIndex].some((index) => index < 0)) return [];
   const rIndex = indexOf(/^r$|r multiple|rmultiple|r units/);
   const openTimeIndex = indexOf(/open time|open date/);
   const closeTimeIndex = indexOf(/close time|close date|^time$|^date$/);
@@ -425,8 +438,11 @@ export function parseMt5ReportCsv(csvText: string): TradeInput[] {
     const initialStopLoss = optionalNumber(initialStopLossIndex);
     const initialRiskAmount = optionalNumber(initialRiskAmountIndex);
     const importedR = optionalNumber(rIndex);
-    const netResult = profit + (optionalNumber(commissionIndex) ?? 0)
-      + (optionalNumber(swapIndex) ?? 0) + (optionalNumber(feeIndex) ?? 0);
+    const commission = optionalNumber(commissionIndex);
+    const swap = optionalNumber(swapIndex);
+    const fee = optionalNumber(feeIndex);
+    if ([commission, swap, fee].some((value) => value === undefined)) return [];
+    const netResult = profit + commission! + swap! + fee!;
     const rMultiple = importedR ?? (initialRiskAmount !== undefined && initialRiskAmount > 0
       ? netResult / initialRiskAmount : undefined);
     trades.push({
@@ -435,9 +451,9 @@ export function parseMt5ReportCsv(csvText: string): TradeInput[] {
       direction,
       volume,
       profit,
-      commission: optionalNumber(commissionIndex),
-      swap: optionalNumber(swapIndex),
-      fee: optionalNumber(feeIndex),
+      commission,
+      swap,
+      fee,
       rMultiple,
       openTime: openTimeIndex >= 0 ? cols[openTimeIndex] : undefined,
       closeTime: closeTimeIndex >= 0 ? cols[closeTimeIndex] : undefined,

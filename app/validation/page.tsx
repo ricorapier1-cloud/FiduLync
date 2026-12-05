@@ -133,7 +133,10 @@ export default function StrategyValidationPage() {
           symbol: entry.symbol,
           direction: entry.side === 'BUY' ? 'BUY' : 'SELL',
           volume: rows.filter((deal) => deal.entry_type === 'IN').reduce((sum, deal) => sum + Number(deal.volume), 0),
-          profit: (netValues as number[]).reduce((sum, value) => sum + value, 0),
+          profit: rows.reduce((sum, deal) => sum + Number(deal.profit), 0),
+          commission: rows.reduce((sum, deal) => sum + Number(deal.commission), 0),
+          swap: rows.reduce((sum, deal) => sum + Number(deal.swap), 0),
+          fee: rows.reduce((sum, deal) => sum + Number(deal.fee), 0),
           closeTime: exit.deal_time_server,
         });
       }
@@ -317,7 +320,7 @@ export default function StrategyValidationPage() {
             <div className="mt-4 space-y-2 text-xs text-slate-400">
               <p>Walk-forward efficiency: <b className="text-slate-200">{walkForward.walkForwardEfficiencyPct === null ? 'Unavailable' : moneyNumber(walkForward.walkForwardEfficiencyPct) + '%'}</b></p>
               <p>Win-rate objective: <b className="text-slate-200">{walkForward.targetWinRateBand.replaceAll('_', ' ')}</b> · 1:2 R objective: <b className="text-slate-200">{walkForward.targetRewardRiskMet ? 'MET IN THIS SAMPLE' : 'NOT VERIFIED'}</b></p>
-              <p>Chronological close timestamps: <b className="text-slate-200">{walkForward.chronologicalDataVerified ? 'PRESENT' : 'MISSING / UNVERIFIED'}</b></p>
+              <p>Chronological close timestamps: <b className="text-slate-200">{walkForward.chronologicalDataVerified ? 'PRESENT' : 'MISSING / UNVERIFIED'}</b> · complete spread/commission/swap/fee fields: <b className="text-slate-200">{walkForward.costsComplete ? 'VERIFIED IN DATASET' : 'MISSING — VALIDATION BLOCKED'}</b></p>
               <p>R-multiple coverage: <b className="text-slate-200">{moneyNumber(rCoverage)}%</b> · cash average win/loss is not substituted for risk/reward.</p>
               <p>OOS max drawdown: <b className="text-slate-200">{moneyNumber(walkForward.outOfSample.maxDrawdownPct)}%</b> · average payoff ratio: <b className="text-slate-200">{walkForward.outOfSample.averagePayoffRatio === null ? 'Unavailable' : moneyNumber(walkForward.outOfSample.averagePayoffRatio)}</b></p>
             </div>

@@ -15,6 +15,8 @@ const makeTrades = (count) => Array.from({ length: count }, (_, index) => {
     volume: 0.1,
     profit: win ? 200 : -100,
     commission: -1,
+    swap: 0,
+    fee: 0,
     rMultiple: win ? 2 : -1,
     closeTime: new Date(Date.UTC(2025, 0, 1) + index * 60_000).toISOString(),
   };
@@ -65,8 +67,24 @@ test('CSV parser calculates net R only from explicit R or initial cash risk, not
   assert.equal(parsed[1].rMultiple, -1.02);
 
   const priceOnly = [
-    'Ticket,Symbol,Type,Volume,Open Time,Close Time,Profit,Open Price,Close Price,Initial SL',
-    '3,EURUSD,buy,0.10,2025.01.01 00:00:00,2025.01.01 01:00:00,200,1.1000,1.1020,1.0990',
+    'Ticket,Symbol,Type,Volume,Open Time,Close Time,Profit,Commission,Swap,Fee,Open Price,Close Price,Initial SL',
+    '3,EURUSD,buy,0.10,2025.01.01 00:00:00,2025.01.01 01:00:00,200,-2,0,0,1.1000,1.1020,1.0990',
   ].join('\n');
   assert.equal(parseMt5ReportCsv(priceOnly)[0].rMultiple, undefined);
+  const missingCosts = 'Ticket,Symbol,Type,Volume,Profit\\n4,EURUSD,buy,0.10,200';
+  assert.deepEqual(parseMt5ReportCsv(missingCosts), []);
+  const incompleteCosts = [
+    'Ticket,Symbol,Type,Volume,Profit,Commission,Swap,Fee',
+    '5,EURUSD,buy,0.10,200,-2,,0',
+  ].join('\\n');
+  assert.deepEqual(parseMt5ReportCsv(incompleteCosts), []);
+});
+
+test('validation blocks incomplete transaction-cost evidence instead of treating missing costs as zero', () => {
+  const trades = makeTrades(700);
+  delete trades[0].fee;
+  const result = runWalkForwardAnalysis(trades, 10_000);
+  assert.equal(result.costsComplete, false);
+  assert.equal(result.status, 'INSUFFICIENT_SAMPLE');
+  assert.throws(() => runMonteCarloStressSimulation(trades, 10_000, 100), /Complete commission, swap and fee evidence/);
 });
