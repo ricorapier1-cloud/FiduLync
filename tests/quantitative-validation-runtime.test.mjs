@@ -71,12 +71,12 @@ test('CSV parser calculates net R only from explicit R or initial cash risk, not
     '3,EURUSD,buy,0.10,2025.01.01 00:00:00,2025.01.01 01:00:00,200,-2,0,0,1.1000,1.1020,1.0990',
   ].join('\n');
   assert.equal(parseMt5ReportCsv(priceOnly)[0].rMultiple, undefined);
-  const missingCosts = 'Ticket,Symbol,Type,Volume,Profit\\n4,EURUSD,buy,0.10,200';
+  const missingCosts = 'Ticket,Symbol,Type,Volume,Profit\n4,EURUSD,buy,0.10,200';
   assert.deepEqual(parseMt5ReportCsv(missingCosts), []);
   const incompleteCosts = [
     'Ticket,Symbol,Type,Volume,Profit,Commission,Swap,Fee',
     '5,EURUSD,buy,0.10,200,-2,,0',
-  ].join('\\n');
+  ].join('\n');
   assert.deepEqual(parseMt5ReportCsv(incompleteCosts), []);
 });
 
