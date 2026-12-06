@@ -1,6 +1,7 @@
 import { isAuthorizedMt5AccountRead } from '@/lib/mt5AccountAccess';
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
+import { consumeRequestRateLimit } from '@/lib/serverRequestSecurity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,6 +10,10 @@ const headers = { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options'
 export async function GET(request: Request) {
   if (!isAuthorizedMt5AccountRead(request)) return NextResponse.json({ error: 'A valid private account-read token is required.' }, { status: 401, headers });
   try {
+    const rateLimit = await consumeRequestRateLimit(request, 'mt5-account-read', 120);
+    if (!rateLimit.allowed) return NextResponse.json({ error: 'Account-read rate limit exceeded.' }, {
+      status: 429, headers: { ...headers, 'Retry-After': String(rateLimit.retryAfterSeconds) },
+    });
     const supabase = getSupabaseAdmin();
     const { data: accounts, error: accountError } = await supabase.from('macrolinc_account_snapshots')
       .select('account_key,account_login,broker,server,currency,leverage,account_mode,balance,equity,margin,free_margin,margin_level,positions,observed_at,received_at')
