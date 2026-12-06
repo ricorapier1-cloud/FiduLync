@@ -105,7 +105,10 @@ export default function DeskTerminal({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setAccountReadToken(window.sessionStorage.getItem('macrolinc-account-read-token'));
+      void fetch('/api/v1/account-session', { cache: 'no-store', credentials: 'same-origin' })
+        .then((response) => response.json())
+        .then((session: { authenticated?: boolean }) => setAccountReadToken(session.authenticated ? 'COOKIE_SESSION' : null))
+        .catch(() => setAccountReadToken(null));
       const killToken = window.sessionStorage.getItem(KILL_SWITCH_TOKEN_KEY);
       if (killToken) {
         setKillSwitchToken(killToken);
@@ -127,8 +130,7 @@ export default function DeskTerminal({
     let active = true;
     const loadAccounts = async () => {
       const response = await fetch('/api/v1/accounts', {
-        cache: 'no-store',
-        headers: { Authorization: 'Bearer ' + accountReadToken },
+        cache: 'no-store', credentials: 'same-origin',
       });
       if (!response.ok) throw new Error('Authenticated MT5 accounts are unavailable.');
       const payload: unknown = await response.json();
@@ -168,8 +170,7 @@ export default function DeskTerminal({
     let active = true;
     const refresh = async () => {
       const response = await fetch('/api/v1/mt5-status?' + new URLSearchParams({ accountKey }).toString(), {
-        cache: 'no-store',
-        headers: { Authorization: 'Bearer ' + accountReadToken },
+        cache: 'no-store', credentials: 'same-origin',
       });
       const payload: unknown = await response.json();
       if (!response.ok || !isRecord(payload) || typeof payload.status !== 'string') {
