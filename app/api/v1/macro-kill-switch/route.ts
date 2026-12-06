@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
+import { consumeRequestRateLimit, readBoundedJson } from '@/lib/serverRequestSecurity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,6 +33,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'A valid private kill-switch token is required.' }, { status: 401, headers });
   }
   try {
+    const rateLimit = await consumeRequestRateLimit(request, 'macro-kill-switch-read', 60);
+    if (!rateLimit.allowed) return NextResponse.json({ error: 'Kill-switch read rate limit exceeded.' }, {
+      status: 429, headers: { ...headers, 'Retry-After': String(rateLimit.retryAfterSeconds) },
+    });
     return NextResponse.json(await getGlobalKillSwitchState(), { status: 200, headers });
   } catch (error) {
     console.error('Global kill-switch state lookup failed:', error);
@@ -43,12 +48,20 @@ export async function POST(request: Request) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: 'A valid private kill-switch token is required.' }, { status: 401, headers });
   }
-  let body: unknown;
+  let rateLimit: { allowed: boolean; retryAfterSeconds: number };
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400, headers });
+    rateLimit = await consumeRequestRateLimit(request, 'macro-kill-switch-write', 10);
+  } catch (error) {
+    console.error('Kill-switch rate-limit service unavailable:', error);
+    return NextResponse.json({ error: 'Kill-switch security controls are unavailable.' }, { status: 503, headers });
   }
+  if (!rateLimit.allowed) return NextResponse.json({ error: 'Kill-switch update rate limit exceeded.' }, {
+    status: 429, headers: { ...headers, 'Retry-After': String(rateLimit.retryAfterSeconds) },
+  });
+
+  const parsed = await readBoundedJson(request, 4_096);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
+  const body = parsed.value;
   if (!isRecord(body) || typeof body.enabled !== 'boolean'
     || (body.reason !== undefined
       && (typeof body.reason !== 'string' || body.reason.length > 240))) {
