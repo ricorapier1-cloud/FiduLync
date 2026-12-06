@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { recordMT5Heartbeat } from '@/lib/quant/mt5Heartbeat';
+import { consumeRequestRateLimit, readBoundedJson } from '@/lib/serverRequestSecurity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,13 +57,16 @@ function safeJson(value: unknown): unknown[] {
 
 export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized account publisher.' }, { status: 401, headers });
-  const declaredLength = Number(request.headers.get('content-length') ?? 0);
-  if (declaredLength > 1_000_000) return NextResponse.json({ error: 'Payload too large.' }, { status: 413, headers });
-
   try {
-    const raw = await request.text();
-    if (raw.length > 1_000_000) return NextResponse.json({ error: 'Payload too large.' }, { status: 413, headers });
-    const payload = record(JSON.parse(raw));
+    const rateLimit = await consumeRequestRateLimit(request, 'mt5-account-sync', 120);
+    if (!rateLimit.allowed) {
+      return NextResponse.json({ error: 'Account publisher rate limit exceeded.' }, {
+        status: 429, headers: { ...headers, 'Retry-After': String(rateLimit.retryAfterSeconds) },
+      });
+    }
+    const parsed = await readBoundedJson(request, 1_000_000);
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
+    const payload = record(parsed.value);
     const account = record(payload?.account);
     if (!payload || !account) return NextResponse.json({ error: 'Invalid account payload.' }, { status: 400, headers });
     const ignoredLegacyFields = ['quotes', 'candles', 'liveBrokerSpread', 'liveBrokerSpreadUnit', 'spreadSymbol']
