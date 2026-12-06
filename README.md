@@ -83,7 +83,7 @@ The optional Portfolio & Accounts workspace accepts a read-only snapshot publish
 - Apply `supabase/migrations/20261126165443_mt5_account_intelligence.sql`, `20261128140000_macrolinc_broker_market_data.sql` and `20261128150000_macrolinc_market_data_time_provenance.sql` before enabling the connector.
 - Configure separate server-side `MT5_ACCOUNT_INGEST_TOKEN` and `MT5_ACCOUNT_READ_TOKEN` values in Vercel. Each must be a unique random secret of at least 32 characters. Never commit either value or embed the read token in the MT5 publisher.
 - Install `public/MacroLyncAccountPublisher.mq5` in MT5, set its `InpAccountIngestToken` to the ingest token, and allow `https://fidulync.vercel.app` under MT5 Expert Advisors → WebRequest.
-- Open `/accounts` and enter the read token to view synchronized data. The browser keeps it in session storage for that tab only.
+- Open `/accounts` and enter the read token to view synchronized data. The app exchanges it for a one-hour HttpOnly, Secure, SameSite=Strict cookie; the raw token is not retained in browser JavaScript storage.
 - The publisher sends current account/position snapshots and up to 500 recent deal records from its configured history window every 60 seconds. Deal timestamps are retained as broker-server time because broker historical UTC offsets cannot be safely inferred. The account observation timestamp is UTC.
 - Repeated deal tickets are deduplicated. Numeric P&L is shown in the account's reported deposit currency; no currency conversion is invented.
 
