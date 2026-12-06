@@ -15,6 +15,12 @@ const headers = {
   'Vary': 'Authorization',
 };
 
+function validOrigin(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; }
+}
+
 function isAuthorized(request: Request): boolean {
   const expected = process.env.MACRO_KILL_SWITCH_TOKEN?.trim() ?? '';
   if (expected.length < 32) return false;
@@ -54,6 +60,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const hasSessionCookie = (request.headers.get('cookie') ?? '').includes('__Secure-macrolinc-kill-switch=');
+  if (hasSessionCookie && !validOrigin(request)) {
+    return NextResponse.json({ error: 'Same-origin kill-switch control is required.' }, { status: 403, headers });
+  }
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: 'A valid private kill-switch token is required.' }, { status: 401, headers });
   }
