@@ -27,18 +27,23 @@ export async function GET(request: Request) {
     let deals: Record<string, unknown>[] = [];
     if (keys.length) {
       const { data, error } = await supabase.from('macrolinc_account_deals')
-        .select('account_key,deal_ticket,order_ticket,position_id,symbol,side,entry_type,volume,price,profit,commission,swap,fee,costs_verified,deal_time_server,magic,comment')
+        .select('account_key,deal_ticket,order_ticket,position_id,symbol,side,entry_type,volume,price,profit,commission,swap,fee,costs_verified,deal_time_server,magic,comment', { count: 'exact' })
         .in('account_key', keys).order('deal_time_server', { ascending: false }).limit(500);
       if (error) throw error;
       deals = (data ?? []) as Record<string, unknown>[];
+      const historyCoverage = count === null ? 'UNKNOWN' : count > 500 ? 'TRUNCATED' : 'COMPLETE';
+      const generatedAtUtc = new Date().toISOString();
+      return NextResponse.json({
+        status: accounts?.length ? 'CONNECTED' : 'AWAITING_FIRST_SYNC',
+        generatedAtUtc,
+        accounts: accounts ?? [],
+        deals,
+        totalDealCount: count,
+        returnedDealCount: deals.length,
+        historyCoverage,
+      }, { status: 200, headers });
     }
-    const generatedAtUtc = new Date().toISOString();
-    return NextResponse.json({
-      status: accounts?.length ? 'CONNECTED' : 'AWAITING_FIRST_SYNC',
-      generatedAtUtc,
-      accounts: accounts ?? [],
-      deals,
-    }, { status: 200, headers });
+
   } catch (error) {
     console.error('MT5 account read failed:', error);
     return NextResponse.json({ error: 'Private account data is temporarily unavailable.' }, { status: 503, headers });
