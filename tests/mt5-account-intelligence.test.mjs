@@ -7,10 +7,18 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 test('MT5 ingestion and account-read routes use separate private bearer credentials', () => {
   const ingest = read('../app/api/v1/account-sync/route.ts');
   const readRoute = read('../app/api/v1/accounts/route.ts');
+  const accountAccess = read('../lib/mt5AccountAccess.ts');
+  const sessionRoute = read('../app/api/v1/account-session/route.ts');
   assert.match(ingest, /MT5_ACCOUNT_INGEST_TOKEN/);
-  assert.match(readRoute, /MT5_ACCOUNT_READ_TOKEN/);
+  assert.match(readRoute, /isAuthorizedMt5AccountRead/);
+  assert.match(accountAccess, /MT5_ACCOUNT_READ_TOKEN/);
+  assert.match(accountAccess, /timingSafeEqual/);
+  assert.match(accountAccess, /__Host-macrolinc-account-read/);
+  assert.match(sessionRoute, /HttpOnly; Secure; SameSite=Strict/);
+  assert.match(sessionRoute, /validOrigin/);
   assert.match(ingest, /timingSafeEqual/);
-  assert.match(readRoute, /timingSafeEqual/);
+  assert.match(ingest, /readBoundedJson/);
+  assert.match(ingest, /consumeRequestRateLimit/);
   assert.match(ingest, /upsert\(snapshot/);
   assert.doesNotMatch(ingest, /ignoreDuplicates: true/);
   assert.match(ingest, /upsert\(deals, \{ onConflict: 'account_key,deal_ticket' \}\)/);
@@ -133,4 +141,21 @@ test('MT5 performance analytics exclude trades with unverified or missing deal c
   assert.match(page, /if \(!deal\.costs_verified \|\| deal\.commission === null \|\| deal\.swap === null \|\| deal\.fee === null\) return null/);
   assert.match(page, /trade\.net === null \? \[\] : \[trade\.net\]/);
   assert.match(page, /COSTS UNVERIFIED/);
+});
+
+
+test('private MT5 and kill-switch sessions use bounded inputs and HttpOnly cookies', () => {
+  const accountSession = read('../app/api/v1/account-session/route.ts');
+  const killSession = read('../app/api/v1/kill-switch-session/route.ts');
+  const killRoute = read('../app/api/v1/macro-kill-switch/route.ts');
+  const security = read('../lib/serverRequestSecurity.ts');
+  const desk = read('../app/components/DeskTerminal.tsx');
+  assert.match(accountSession, /__Host-macrolinc-account-read/);
+  assert.match(killSession, /__Host-macrolinc-kill-switch/);
+  assert.match(killRoute, /__Host-macrolinc-kill-switch/);
+  assert.match(security, /request\.body\.getReader\(\)/);
+  assert.match(security, /totalBytes > maxBytes/);
+  assert.match(security, /consume_api_rate_limit/);
+  assert.doesNotMatch(desk, /macrolinc-kill-switch-token|macrolinc-account-read-token/);
+  assert.doesNotMatch(desk, /Authorization: 'Bearer ' \+ killSwitchToken/);
 });
