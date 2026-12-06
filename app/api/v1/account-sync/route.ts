@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       });
     }
     const parsed = await readBoundedJson(request, 1_000_000);
-    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
+    if (parsed.ok === false) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
     const payload = record(parsed.value);
     const account = record(payload?.account);
     if (!payload || !account) return NextResponse.json({ error: 'Invalid account payload.' }, { status: 400, headers });
