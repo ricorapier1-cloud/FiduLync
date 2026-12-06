@@ -26,8 +26,8 @@ No browser login, owner console, customer account, licensing, or publisher regis
 ## Private portfolio telemetry boundary
 
 - MT5 account data is pushed by a separate read-only publisher to `POST /api/v1/account-sync` using `MT5_ACCOUNT_INGEST_TOKEN`.
-- The dashboard reads `GET /api/v1/accounts` using a different `MT5_ACCOUNT_READ_TOKEN`; both credentials are server-side secrets and are never sent in URLs.
-- Account and deal tables are RLS-enabled, have no browser-role policies or grants, and are accessed only by server routes using the Supabase service role after token validation.
+- The dashboard exchanges the separate `MT5_ACCOUNT_READ_TOKEN` for a one-hour HttpOnly, Secure, SameSite=Strict cookie; the raw token is not retained in browser JavaScript storage. Session establishment is same-origin and rate-limited.
+- Account and deal tables are RLS-enabled, have no browser-role policies or grants, and are accessed only by server routes using the Supabase service role after bearer-token or HttpOnly-session validation.
 - The publisher does not collect broker passwords and contains no trade execution functions. Deal timestamps remain broker-server time. Quotes and candles are not sent to MacroLync.
 - The initial publisher synchronizes at most 500 recent deal records per cycle. Partial history must be disclosed; incomplete position groups are excluded from trade-level performance metrics.
 
