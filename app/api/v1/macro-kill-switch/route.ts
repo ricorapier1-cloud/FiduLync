@@ -21,7 +21,7 @@ function isAuthorized(request: Request): boolean {
   const authorization = request.headers.get('authorization')?.trim() ?? '';
   const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
   const cookieItem = (request.headers.get('cookie') ?? '').split(';').map((item) => item.trim())
-    .find((item) => item.startsWith('__Host-macrolinc-kill-switch='));
+    .find((item) => item.startsWith('__Secure-macrolinc-kill-switch='));
   let cookieToken = '';
   if (cookieItem) {
     try { cookieToken = decodeURIComponent(cookieItem.slice(cookieItem.indexOf('=') + 1)); } catch { cookieToken = ''; }
