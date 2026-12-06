@@ -13,7 +13,7 @@ test('MT5 ingestion and account-read routes use separate private bearer credenti
   assert.match(readRoute, /isAuthorizedMt5AccountRead/);
   assert.match(accountAccess, /MT5_ACCOUNT_READ_TOKEN/);
   assert.match(accountAccess, /timingSafeEqual/);
-  assert.match(accountAccess, /__Host-macrolinc-account-read/);
+  assert.match(accountAccess, /__Secure-macrolinc-account-read/);
   assert.match(sessionRoute, /HttpOnly; Secure; SameSite=Strict/);
   assert.match(sessionRoute, /validOrigin/);
   assert.match(ingest, /timingSafeEqual/);
@@ -151,9 +151,9 @@ test('private MT5 and kill-switch sessions use bounded inputs and HttpOnly cooki
   const killRoute = read('../app/api/v1/macro-kill-switch/route.ts');
   const security = read('../lib/serverRequestSecurity.ts');
   const desk = read('../app/components/DeskTerminal.tsx');
-  assert.match(accountSession, /__Host-macrolinc-account-read/);
-  assert.match(killSession, /__Host-macrolinc-kill-switch/);
-  assert.match(killRoute, /__Host-macrolinc-kill-switch/);
+  assert.match(accountSession, /__Secure-macrolinc-account-read/);
+  assert.match(killSession, /__Secure-macrolinc-kill-switch/);
+  assert.match(killRoute, /__Secure-macrolinc-kill-switch/);
   assert.match(security, /request\.body\.getReader\(\)/);
   assert.match(security, /totalBytes > maxBytes/);
   assert.match(security, /consume_api_rate_limit/);
