@@ -9,6 +9,7 @@ import { getStrategyValidationGate } from '@/lib/quant/strategyValidationGate';
 import { getPointInTimeIntegrity } from '@/lib/quant/pointInTimeIntegrity';
 import { isForwardCalendarVerified, evaluatePairEventRisk } from '@/lib/macro/calendarGovernance';
 import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
+import { consumeRequestRateLimit, readBoundedJson } from '@/lib/serverRequestSecurity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,12 +48,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized MT5 heartbeat request.' }, { status: 401 });
   }
 
-  let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+    const rateLimit = await consumeRequestRateLimit(request, 'mt5-heartbeat', 30);
+    if (!rateLimit.allowed) {
+      return NextResponse.json({ error: 'MT5 heartbeat rate limit exceeded.' }, {
+        status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds), 'Cache-Control': 'no-store' },
+      });
+    }
+  } catch (error) {
+    console.error('MT5 heartbeat rate-limit service unavailable:', error);
+    return NextResponse.json({ error: 'Heartbeat security controls are unavailable. Governance remains locked.' }, { status: 503 });
   }
+
+  const parsed = await readBoundedJson(request, 32_768);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.value;
   if (!isRecord(body)) {
     return NextResponse.json({ error: 'Missing heartbeat payload.' }, { status: 400 });
   }
