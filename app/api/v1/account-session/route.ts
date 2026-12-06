@@ -66,7 +66,7 @@ export async function POST(request: Request) {
   }
 
   const parsed = await readBoundedJson(request, 4_096);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
+  if (parsed.ok === false) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
   if (typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)
     || typeof (parsed.value as Record<string, unknown>).token !== 'string') {
     return NextResponse.json({ error: 'A valid account-read token is required.' }, { status: 400, headers });
