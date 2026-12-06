@@ -555,12 +555,13 @@ test('Sovereign Shield fails closed when VIX evidence is missing or invalid', ()
 });
 test('broker trade history derives outcomes only from reconciled MT5 deals, without synthetic journal context', () => {
   const accounts = read('../app/accounts/page.tsx');
-  assert.match(accounts, /const netDeal = \(deal: Deal\) =>\s*Number\(deal\.profit\) \+ Number\(deal\.commission\) \+ Number\(deal\.swap\) \+ Number\(deal\.fee\)/);
+  assert.match(accounts, /const netDeal = \(deal: Deal\): number \| null =>/);
+  assert.match(accounts, /if \(!deal\.costs_verified \|\| deal\.commission === null \|\| deal\.swap === null \|\| deal\.fee === null\) return null/);
   assert.match(accounts, /selectedDeals\.forEach\(\(deal\) =>/);
   assert.match(accounts, /if \(!deal\.position_id\) return/);
   assert.match(accounts, /items\.some\(\(deal\) => deal\.entry_type === 'IN'\)/);
   assert.match(accounts, /items\.some\(closesPosition\)/);
-  assert.match(accounts, /net: items\.reduce\(\(sum, deal\) => sum \+ netDeal\(deal\), 0\)/);
+  assert.match(accounts, /net: items\.every\(\(deal\) => netDeal\(deal\) !== null\)/);
   assert.doesNotMatch(accounts, /riskPct|rMultiple|macroBiasScore|hurstRegime|vixLevel/);
 });
 test('account history attribution uses the broker-recorded position instrument and direction', () => {
