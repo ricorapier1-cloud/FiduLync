@@ -50,8 +50,9 @@ test('MT5 publisher is read-only and account dashboard uses session-scoped read 
   assert.match(publisher, /PositionsTotal/);
   assert.match(publisher, /TimeGMT/);
   assert.doesNotMatch(publisher, /OrderSend|OrderModify|OrderDelete|CTrade/i);
-  assert.match(page, /sessionStorage/);
+  assert.match(page, /api\\/v1\\/account-session/);
   assert.match(page, /MT5_ACCOUNT_READ_TOKEN/);
+  assert.doesNotMatch(page, /macrolinc-account-read-token/);
   assert.match(page, /Never paste your IC Markets master or investor password/);
   assert.match(page, /Closed broker trade history/);
 });
