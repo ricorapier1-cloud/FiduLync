@@ -14,11 +14,23 @@ export type Mt5AccountMarketIdentity = {
 
 export function isAuthorizedMt5AccountRead(request: Request): boolean {
   const expected = process.env.MT5_ACCOUNT_READ_TOKEN?.trim() ?? '';
-  const header = request.headers.get('authorization')?.trim() ?? '';
-  const candidate = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  const a = Buffer.from(candidate);
-  const b = Buffer.from(expected);
-  return expected.length >= 32 && a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+  if (expected.length < 32) return false;
+
+  const authorization = request.headers.get('authorization')?.trim() ?? '';
+  const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  const cookieHeader = request.headers.get('cookie') ?? '';
+  const sessionCookie = cookieHeader.split(';').map((item) => item.trim())
+    .find((item) => item.startsWith('__Host-macrolinc-account-read='));
+  let cookieToken = '';
+  if (sessionCookie) {
+    try { cookieToken = decodeURIComponent(sessionCookie.slice(sessionCookie.indexOf('=') + 1)); } catch { cookieToken = ''; }
+  }
+
+  return [bearer, cookieToken].some((candidate) => {
+    const a = Buffer.from(candidate, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+  });
 }
 
 export async function getMt5AccountMarketIdentity(accountKey: string): Promise<Mt5AccountMarketIdentity | null> {
