@@ -20,7 +20,7 @@ export function isAuthorizedMt5AccountRead(request: Request): boolean {
   const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
   const cookieHeader = request.headers.get('cookie') ?? '';
   const sessionCookie = cookieHeader.split(';').map((item) => item.trim())
-    .find((item) => item.startsWith('__Host-macrolinc-account-read='));
+    .find((item) => item.startsWith('__Secure-macrolinc-account-read='));
   let cookieToken = '';
   if (sessionCookie) {
     try { cookieToken = decodeURIComponent(sessionCookie.slice(sessionCookie.indexOf('=') + 1)); } catch { cookieToken = ''; }
