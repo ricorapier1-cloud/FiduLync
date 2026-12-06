@@ -125,7 +125,7 @@ test('MT5 account dashboard requires broker-observed and server-received freshne
   const page = read('../app/accounts/page.tsx');
   assert.match(page, /observedAgeMs/);
   assert.match(page, /receivedAgeMs/);
-  assert.match(page, /timestampFresh\(observedAgeMs\) && timestampFresh\(receivedAgeMs\)/);
+  assert.match(page, /timestampFresh\(receivedAgeMs\) && timestampFresh\(observedAgeMs\)/);
 });
 
 test('MT5 performance analytics exclude trades with unverified or missing deal costs', () => {
