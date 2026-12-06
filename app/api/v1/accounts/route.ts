@@ -25,24 +25,26 @@ export async function GET(request: Request) {
     if (accountError) throw accountError;
     const keys = (accounts ?? []).map((item) => item.account_key);
     let deals: Record<string, unknown>[] = [];
+    let totalDealCount: number | null = keys.length ? null : 0;
     if (keys.length) {
-      const { data, error } = await supabase.from('macrolinc_account_deals')
+      const { data, error, count } = await supabase.from('macrolinc_account_deals')
         .select('account_key,deal_ticket,order_ticket,position_id,symbol,side,entry_type,volume,price,profit,commission,swap,fee,costs_verified,deal_time_server,magic,comment', { count: 'exact' })
         .in('account_key', keys).order('deal_time_server', { ascending: false }).limit(500);
       if (error) throw error;
       deals = (data ?? []) as Record<string, unknown>[];
-      const historyCoverage = count === null ? 'UNKNOWN' : count > 500 ? 'TRUNCATED' : 'COMPLETE';
-      const generatedAtUtc = new Date().toISOString();
-      return NextResponse.json({
-        status: accounts?.length ? 'CONNECTED' : 'AWAITING_FIRST_SYNC',
-        generatedAtUtc,
-        accounts: accounts ?? [],
-        deals,
-        totalDealCount: count,
-        returnedDealCount: deals.length,
-        historyCoverage,
-      }, { status: 200, headers });
+      totalDealCount = count;
     }
+    const historyCoverage = totalDealCount === null ? 'UNKNOWN' : totalDealCount > 500 ? 'TRUNCATED' : 'COMPLETE';
+    const generatedAtUtc = new Date().toISOString();
+    return NextResponse.json({
+      status: accounts?.length ? 'CONNECTED' : 'AWAITING_FIRST_SYNC',
+      generatedAtUtc,
+      accounts: accounts ?? [],
+      deals,
+      totalDealCount,
+      returnedDealCount: deals.length,
+      historyCoverage,
+    }, { status: 200, headers });
 
   } catch (error) {
     console.error('MT5 account read failed:', error);
