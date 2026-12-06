@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 const headers = {
   'Cache-Control': 'no-store, private',
   'X-Content-Type-Options': 'nosniff',
-  'Vary': 'Authorization',
+  'Vary': 'Authorization, Cookie',
 };
 
 function validOrigin(request: Request): boolean {
