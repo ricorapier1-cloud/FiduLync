@@ -29,7 +29,7 @@ type Position = {
   side: string;
   volume: number;
   profit: number;
-  swap: number;
+  swap: number | null;
   openedAtServer: string;
   magic: string | null;
   comment: string | null;
@@ -438,8 +438,8 @@ export default function AccountsPage() {
                         <td className="py-3 font-semibold">{position.symbol}</td>
                         <td>{position.side}</td>
                         <td className="tabular-nums">{number(position.volume, 3)}</td>
-                        <td className={'tabular-nums font-semibold ' + (position.profit + position.swap >= 0 ? 'text-emerald-300' : 'text-rose-300')}>
-                          {money(position.profit + position.swap, selected.currency)}
+                        <td className={'tabular-nums font-semibold ' + (position.swap === null ? 'text-amber-200' : position.profit + position.swap >= 0 ? 'text-emerald-300' : 'text-rose-300')}>
+                          {position.swap === null ? 'SWAP UNVERIFIED' : money(position.profit + position.swap, selected.currency)}
                         </td>
                       </tr>
                     ))}
@@ -470,7 +470,7 @@ export default function AccountsPage() {
                 </p>
               )}
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">NET REALISED P/L</p><p className="mt-1 font-semibold">{money(analytics.net, selected.currency)}</p></div>
+                <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">COST-VERIFIED NET P/L</p><p className="mt-1 font-semibold">{money(analytics.net, selected.currency)}</p></div>
                 <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">OBSERVED WIN RATE</p><p className="mt-1 font-semibold">{analytics.winRate === null ? '—' : number(analytics.winRate) + '%'}</p></div>
                 <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">OBSERVED PROFIT FACTOR</p><p className="mt-1 font-semibold">{analytics.profitFactor === null ? '—' : number(analytics.profitFactor)}</p></div>
               </div>
