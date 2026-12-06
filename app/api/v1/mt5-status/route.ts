@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getLatestMT5Heartbeat } from '@/lib/quant/mt5Heartbeat';
 import { isAuthorizedMt5AccountRead } from '@/lib/mt5AccountAccess';
 import { getMt5AccountQuotes } from '@/lib/mt5AccountMarketData';
+import { consumeRequestRateLimit } from '@/lib/serverRequestSecurity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,10 @@ export async function GET(request: Request) {
   }
 
   try {
+    const rateLimit = await consumeRequestRateLimit(request, 'mt5-status-read', 60);
+    if (!rateLimit.allowed) return NextResponse.json({ error: 'MT5 status rate limit exceeded.' }, {
+      status: 429, headers: { ...headers, 'Retry-After': String(rateLimit.retryAfterSeconds) },
+    });
     const accountKey = new URL(request.url).searchParams.get('accountKey')?.trim() || undefined;
     const heartbeat = await getLatestMT5Heartbeat(accountKey, true);
     if (!heartbeat) {
