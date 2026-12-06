@@ -768,7 +768,8 @@ test('web technical endpoints are retired and MT5 read access is limited to acco
 test('desk consumes the selected private MT5 account and labels public reference data honestly', () => {
   const desk = read('../app/components/DeskTerminal.tsx');
   const accounts = read('../app/accounts/page.tsx');
-  assert.match(desk, /macrolinc-account-read-token/);
+  assert.match(desk, /api\/v1\/account-session/);
+  assert.match(desk, /COOKIE_SESSION/);
   assert.match(desk, /macrolinc-selected-account-key/);
   assert.match(desk, /accountKey/);
   assert.match(desk, /OPEN EXPOSURE/);
