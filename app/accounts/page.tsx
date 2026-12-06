@@ -193,7 +193,7 @@ export default function AccountsPage() {
   }, [selectedAccountKey]);
 
   useEffect(() => {
-    if (!token || status !== 'CONNECTED') return;
+    if (status !== 'CONNECTED') return;
     const timer = window.setInterval(() => void refresh(selectedAccountKey), 30_000);
     return () => window.clearInterval(timer);
   }, [status, selectedAccountKey, refresh]);
