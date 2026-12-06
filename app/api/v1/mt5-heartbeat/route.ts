@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   }
 
   const parsed = await readBoundedJson(request, 32_768);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  if (parsed.ok === false) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.value;
   if (!isRecord(body)) {
     return NextResponse.json({ error: 'Missing heartbeat payload.' }, { status: 400 });
