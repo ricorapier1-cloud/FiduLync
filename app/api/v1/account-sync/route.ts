@@ -144,7 +144,7 @@ export async function POST(request: Request) {
 
     if (deals.length) {
       const { error: dealsError } = await supabase.from('macrolinc_account_deals')
-        .upsert(deals, { onConflict: 'account_key,deal_ticket', ignoreDuplicates: true });
+        .upsert(deals, { onConflict: 'account_key,deal_ticket' });
       if (dealsError) throw dealsError;
     }
 
