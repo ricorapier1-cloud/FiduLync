@@ -85,9 +85,8 @@ export default function StrategyValidationPage() {
   }, []);
 
   const loadLinkedAccountHistory = useCallback(async () => {
-    const token = window.sessionStorage.getItem('macrolinc-account-read-token') ?? '';
     const selectedKey = window.sessionStorage.getItem('macrolinc-selected-account-key') ?? '';
-    if (!token || !selectedKey) {
+    if (!selectedKey) {
       setError('Connect and select your MT5 account in the Accounts workspace first.');
       return;
     }
@@ -96,8 +95,7 @@ export default function StrategyValidationPage() {
     setStatusMessage('');
     try {
       const response = await fetch('/api/v1/accounts', {
-        cache: 'no-store',
-        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store', credentials: 'same-origin',
       });
       const payload = await response.json() as AccountResponse;
       if (!response.ok) throw new Error(payload.error ?? 'Private MT5 account history is unavailable.');
