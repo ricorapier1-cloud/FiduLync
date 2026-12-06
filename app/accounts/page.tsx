@@ -13,9 +13,10 @@ type Deal = {
   volume: number;
   price: number;
   profit: number;
-  commission: number;
-  swap: number;
-  fee: number;
+  commission: number | null;
+  swap: number | null;
+  fee: number | null;
+  costs_verified: boolean;
   deal_time_server: string;
   magic: string | null;
   comment: string | null;
@@ -57,6 +58,9 @@ type Payload = {
   generatedAtUtc: string;
   accounts: Account[];
   deals: Deal[];
+  totalDealCount: number | null;
+  returnedDealCount: number;
+  historyCoverage: 'COMPLETE' | 'TRUNCATED' | 'UNKNOWN';
   error?: string;
 };
 
@@ -82,7 +86,7 @@ type ClosedTrade = {
   symbol: string;
   side: string;
   volume: number;
-  net: number;
+  net: number | null;
   closedAtServer: string;
   magic: string | null;
 };
@@ -109,8 +113,11 @@ const utcToWat = (value: string | null | undefined) => {
   }).format(new Date(value));
 };
 
-const netDeal = (deal: Deal) =>
-  Number(deal.profit) + Number(deal.commission) + Number(deal.swap) + Number(deal.fee);
+const netDeal = (deal: Deal): number | null => {
+  if (!deal.costs_verified || deal.commission === null || deal.swap === null || deal.fee === null) return null;
+  const net = Number(deal.profit) + deal.commission + deal.swap + deal.fee;
+  return Number.isFinite(net) ? net : null;
+};
 
 const closesPosition = (deal: Deal) => ['OUT', 'OUT_BY', 'INOUT'].includes(deal.entry_type);
 
@@ -219,7 +226,9 @@ export default function AccountsPage() {
         symbol: entry.symbol,
         side: entry.side,
         volume: items.filter((deal) => deal.entry_type === 'IN').reduce((sum, deal) => sum + Number(deal.volume), 0),
-        net: items.reduce((sum, deal) => sum + netDeal(deal), 0),
+        net: items.every((deal) => netDeal(deal) !== null)
+          ? items.reduce((sum, deal) => sum + (netDeal(deal) ?? 0), 0)
+          : null,
         closedAtServer: exit.deal_time_server,
         magic: entry.magic,
       }];
@@ -227,22 +236,26 @@ export default function AccountsPage() {
   }, [selected, selectedDeals]);
 
   const analytics = useMemo(() => {
-    const values = closedTrades.map((trade) => trade.net);
+    const values = closedTrades.flatMap((trade) => trade.net === null ? [] : [trade.net]);
     const wins = values.filter((value) => value > 0);
     const losses = values.filter((value) => value < 0);
     const grossWin = wins.reduce((sum, value) => sum + value, 0);
     const grossLoss = Math.abs(losses.reduce((sum, value) => sum + value, 0));
     return {
       count: values.length,
+      totalClosed: closedTrades.length,
+      incompleteCosts: closedTrades.length - values.length,
       net: values.reduce((sum, value) => sum + value, 0),
       winRate: values.length ? wins.length / values.length * 100 : null,
       profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,
     };
   }, [closedTrades]);
 
-  const accountAgeMs = selected && now > 0 ? now - Date.parse(selected.received_at) : null;
-  const accountFresh = accountAgeMs !== null && Number.isFinite(accountAgeMs)
-    && accountAgeMs >= -30_000 && accountAgeMs <= 60_000;
+  const receivedAgeMs = selected && now > 0 ? now - Date.parse(selected.received_at) : null;
+  const observedAgeMs = selected && now > 0 ? now - Date.parse(selected.observed_at) : null;
+  const timestampFresh = (age: number | null) => age !== null && Number.isFinite(age)
+    && age >= -30_000 && age <= 60_000;
+  const accountFresh = timestampFresh(receivedAgeMs) && timestampFresh(observedAgeMs);
 
   const saveToken = () => {
     const value = token.trim();
@@ -442,8 +455,20 @@ export default function AccountsPage() {
                   <h2 className="text-lg font-semibold">Closed broker trade history</h2>
                   <p className="mt-1 text-xs text-slate-400">Trades are reconstructed from MT5 deal tickets and position identifiers. Times below remain in broker-server time.</p>
                 </div>
-                <span className="text-xs font-mono text-slate-400">{analytics.count} CLOSED</span>
+                <span className="text-xs font-mono text-slate-400">{analytics.count} COST-VERIFIED / {analytics.totalClosed} CLOSED</span>
               </div>
+              {payload.historyCoverage !== 'COMPLETE' && (
+                <p className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs leading-5 text-amber-200">
+                  {payload.historyCoverage === 'TRUNCATED'
+                    ? `History is incomplete: ${number(payload.totalDealCount, 0)} deals exist but only ${number(payload.returnedDealCount, 0)} were returned. Performance statistics are partial and must not be treated as full-history results.`
+                    : 'History coverage could not be verified. Performance statistics must be treated as incomplete.'}
+                </p>
+              )}
+              {analytics.incompleteCosts > 0 && (
+                <p className="mt-2 text-xs text-amber-200">
+                  {analytics.incompleteCosts} reconstructed closed trade(s) excluded because at least one deal has unverified commission, swap or fee data.
+                </p>
+              )}
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">NET REALISED P/L</p><p className="mt-1 font-semibold">{money(analytics.net, selected.currency)}</p></div>
                 <div className="rounded-lg bg-slate-950/70 p-3"><p className="text-[10px] font-mono text-slate-500">OBSERVED WIN RATE</p><p className="mt-1 font-semibold">{analytics.winRate === null ? '—' : number(analytics.winRate) + '%'}</p></div>
@@ -463,7 +488,7 @@ export default function AccountsPage() {
                         <td className="tabular-nums">{number(trade.volume, 3)}</td>
                         <td className="font-mono text-xs text-slate-500">{trade.positionId}</td>
                         <td className="font-mono text-xs">{trade.closedAtServer}</td>
-                        <td className={'tabular-nums font-semibold ' + (trade.net >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{money(trade.net, selected.currency)}</td>
+                        <td className={'tabular-nums font-semibold ' + (trade.net === null ? 'text-amber-200' : trade.net >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{trade.net === null ? 'COSTS UNVERIFIED' : money(trade.net, selected.currency)}</td>
                       </tr>
                     ))}
                     {closedTrades.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-500">No complete closed trades have been received from MT5 yet.</td></tr>}
