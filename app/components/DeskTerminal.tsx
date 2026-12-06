@@ -29,7 +29,6 @@ type MT5Status = {
 
 type KillSwitchStatus = { active: boolean; reason: string | null; updatedAtUtc: string };
 type Account = { account_key: string; broker: string | null; server: string };
-const KILL_SWITCH_TOKEN_KEY = 'macrolinc-kill-switch-token';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -109,11 +108,13 @@ export default function DeskTerminal({
         .then((response) => response.json())
         .then((session: { authenticated?: boolean }) => setAccountReadToken(session.authenticated ? 'COOKIE_SESSION' : null))
         .catch(() => setAccountReadToken(null));
-      const killToken = window.sessionStorage.getItem(KILL_SWITCH_TOKEN_KEY);
-      if (killToken) {
-        setKillSwitchToken(killToken);
-        setKillSwitchInput(killToken);
-      }
+      void fetch('/api/v1/kill-switch-session', { cache: 'no-store', credentials: 'same-origin' })
+        .then((response) => response.json())
+        .then((session: { authenticated?: boolean }) => {
+          setKillSwitchToken(session.authenticated ? 'COOKIE_SESSION' : '');
+          if (session.authenticated) setKillSwitchKnown(false);
+        })
+        .catch(() => setKillSwitchToken(''));
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -195,7 +196,7 @@ export default function DeskTerminal({
     if (!killSwitchToken) return;
     const response = await fetch('/api/v1/macro-kill-switch', {
       cache: 'no-store',
-      headers: { Authorization: 'Bearer ' + killSwitchToken },
+      credentials: 'same-origin',
     });
     const payload: unknown = await response.json();
     if (!response.ok || !isRecord(payload) || typeof payload.active !== 'boolean'
@@ -260,19 +261,26 @@ export default function DeskTerminal({
     }
   };
 
-  const saveKillSwitchToken = () => {
+  const saveKillSwitchToken = async () => {
     const token = killSwitchInput.trim();
     if (token.length < 32) {
       setKillSwitchError('The private kill-switch token must be at least 32 characters.');
       return;
     }
     try {
-      window.sessionStorage.setItem(KILL_SWITCH_TOKEN_KEY, token);
-      setKillSwitchToken(token);
+      const response = await fetch('/api/v1/kill-switch-session', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      const result = await response.json() as { authenticated?: boolean; error?: string };
+      if (!response.ok || !result.authenticated) throw new Error(result.error ?? 'Secure kill-switch session could not be established.');
+      setKillSwitchToken('COOKIE_SESSION');
+      setKillSwitchInput('');
       setKillSwitchKnown(false);
       setKillSwitchError(null);
     } catch (error) {
-      setKillSwitchError(error instanceof Error ? error.message : 'The token could not be stored for this browser session.');
+      setKillSwitchError(error instanceof Error ? error.message : 'Secure kill-switch session could not be established.');
     }
   };
 
@@ -286,7 +294,8 @@ export default function DeskTerminal({
       const response = await fetch('/api/v1/macro-kill-switch', {
         method: 'POST',
         cache: 'no-store',
-        headers: { Authorization: 'Bearer ' + killSwitchToken, 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
       });
       const payload: unknown = await response.json();
