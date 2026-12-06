@@ -6,7 +6,7 @@ import { consumeRequestRateLimit } from '@/lib/serverRequestSecurity';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const headers = { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Authorization' };
+const headers = { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Authorization, Cookie' };
 export async function GET(request: Request) {
   if (!isAuthorizedMt5AccountRead(request)) return NextResponse.json({ error: 'A valid private account-read token is required.' }, { status: 401, headers });
   try {
