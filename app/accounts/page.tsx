@@ -132,13 +132,11 @@ export default function AccountsPage() {
   const [authStatus, setAuthStatus] = useState<'UNVERIFIED' | 'VERIFIED' | 'INVALID TOKEN'>('UNVERIFIED');
   const [now, setNow] = useState(0);
 
-  const refresh = useCallback(async (credential: string, preferredAccountKey = '') => {
-    if (!credential.trim()) return;
+  const refresh = useCallback(async (preferredAccountKey = '') => {
     setStatus((current) => current === 'CONNECTED' ? current : 'CONNECTING');
     setAuthStatus('UNVERIFIED');
     try {
-      const authorization = { Authorization: 'Bearer ' + credential.trim() };
-      const statusResponse = await fetch('/api/v1/mt5-status', { cache: 'no-store', headers: authorization });
+      const statusResponse = await fetch('/api/v1/mt5-status', { cache: 'no-store', credentials: 'same-origin' });
       const statusData = await statusResponse.json() as Mt5Status & { error?: string };
       setAuthStatus(statusData.authStatus);
       setMt5Status(statusData);
@@ -149,8 +147,7 @@ export default function AccountsPage() {
       }
       if (!statusResponse.ok) throw new Error(statusData.error ?? 'MT5 status handshake unavailable.');
       const response = await fetch('/api/v1/accounts', {
-        cache: 'no-store',
-        headers: authorization,
+        cache: 'no-store', credentials: 'same-origin',
       });
       const data = await response.json() as Payload;
       if (!response.ok) throw new Error(data.error ?? 'Account service unavailable.');
@@ -179,13 +176,14 @@ export default function AccountsPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const savedToken = window.sessionStorage.getItem('macrolinc-account-read-token') ?? '';
       const savedAccountKey = window.sessionStorage.getItem('macrolinc-selected-account-key') ?? '';
-      if (savedToken) {
-        setToken(savedToken);
-        void refresh(savedToken, savedAccountKey);
-      }
       if (savedAccountKey) setSelectedAccountKey(savedAccountKey);
+      void fetch('/api/v1/account-session', { cache: 'no-store', credentials: 'same-origin' })
+        .then((response) => response.json())
+        .then((session: { authenticated?: boolean }) => {
+          if (session.authenticated) void refresh(savedAccountKey);
+        })
+        .catch(() => setMessage('Private account session could not be verified. Reconnect your account-read credential.'));
     }, 0);
     return () => window.clearTimeout(timer);
   }, [refresh]);
@@ -196,9 +194,9 @@ export default function AccountsPage() {
 
   useEffect(() => {
     if (!token || status !== 'CONNECTED') return;
-    const timer = window.setInterval(() => void refresh(token, selectedAccountKey), 30_000);
+    const timer = window.setInterval(() => void refresh(selectedAccountKey), 30_000);
     return () => window.clearInterval(timer);
-  }, [token, status, selectedAccountKey, refresh]);
+  }, [status, selectedAccountKey, refresh]);
 
   const selected = payload?.accounts.find((account) => account.account_key === selectedAccountKey) ?? payload?.accounts[0] ?? null;
   const selectedDeals = useMemo(() => selected
@@ -257,19 +255,34 @@ export default function AccountsPage() {
     && age >= -30_000 && age <= 60_000;
   const accountFresh = timestampFresh(receivedAgeMs) && timestampFresh(observedAgeMs);
 
-  const saveToken = () => {
+  const saveToken = async () => {
     const value = token.trim();
     if (value.length < 32) {
       setMessage('The account-read token must be at least 32 characters.');
       setStatus('ERROR');
       return;
     }
-    window.sessionStorage.setItem('macrolinc-account-read-token', value);
-    void refresh(value, selectedAccountKey);
+    setStatus('CONNECTING');
+    try {
+      const response = await fetch('/api/v1/account-session', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: value }),
+      });
+      const result = await response.json() as { error?: string; authenticated?: boolean };
+      if (!response.ok || !result.authenticated) throw new Error(result.error ?? 'Secure account session could not be established.');
+      setToken('');
+      await refresh(selectedAccountKey);
+    } catch (error) {
+      setStatus('ERROR');
+      setMessage(error instanceof Error ? error.message : 'Secure account session could not be established.');
+    }
   };
 
   const disconnect = () => {
-    window.sessionStorage.removeItem('macrolinc-account-read-token');
+    void fetch('/api/v1/account-session', {
+      method: 'DELETE', credentials: 'same-origin',
+    }).catch(() => undefined);
     window.sessionStorage.removeItem('macrolinc-selected-account-key');
     setToken('');
     setPayload(null);
@@ -277,7 +290,7 @@ export default function AccountsPage() {
     setMt5Status(null);
     setAuthStatus('UNVERIFIED');
     setStatus('DISCONNECTED');
-    setMessage('Private account data disconnected from this browser session.');
+    setMessage('Private account session disconnected from this browser.');
   };
 
   return (
@@ -367,7 +380,7 @@ export default function AccountsPage() {
             <li>In MT5, open Tools → Options → Expert Advisors and allow WebRequest for <code>https://fidulync.vercel.app</code>.</li>
             <li>Attach the publisher to one chart. Set <code>InpAccountIngestToken</code> to the exact Vercel <code>MT5_ACCOUNT_INGEST_TOKEN</code> value.</li>
             <li>Keep MT5 online. Account-health snapshots publish every 15 seconds; deal history is refreshed every five minutes.</li>
-            <li>Return to the Desk. The selected account is shared in this browser session; stale account data remains explicitly unverified.</li>
+            <li>Return to the Desk. The selected account is remembered in this browser session; the read credential remains in an HttpOnly cookie.</li>
           </ol>
           <p className="mt-4 text-xs leading-5 text-amber-200/90">
             The publisher has not been compiled or connected to your broker from this environment. Do not treat the account feed as connected until heartbeat and account timestamps appear fresh.
