@@ -17,11 +17,20 @@ const headers = {
 
 function isAuthorized(request: Request): boolean {
   const expected = process.env.MACRO_KILL_SWITCH_TOKEN?.trim() ?? '';
+  if (expected.length < 32) return false;
   const authorization = request.headers.get('authorization')?.trim() ?? '';
-  const candidate = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
-  const a = Buffer.from(candidate, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  return expected.length >= 32 && a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+  const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  const cookieItem = (request.headers.get('cookie') ?? '').split(';').map((item) => item.trim())
+    .find((item) => item.startsWith('__Host-macrolinc-kill-switch='));
+  let cookieToken = '';
+  if (cookieItem) {
+    try { cookieToken = decodeURIComponent(cookieItem.slice(cookieItem.indexOf('=') + 1)); } catch { cookieToken = ''; }
+  }
+  return [bearer, cookieToken].some((candidate) => {
+    const a = Buffer.from(candidate, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
