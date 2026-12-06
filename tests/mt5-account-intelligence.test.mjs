@@ -12,7 +12,10 @@ test('MT5 ingestion and account-read routes use separate private bearer credenti
   assert.match(ingest, /timingSafeEqual/);
   assert.match(readRoute, /timingSafeEqual/);
   assert.match(ingest, /upsert\(snapshot/);
-  assert.match(ingest, /ignoreDuplicates: true/);
+  assert.doesNotMatch(ingest, /ignoreDuplicates: true/);
+  assert.match(ingest, /upsert\(deals, \{ onConflict: 'account_key,deal_ticket' \}\)/);
+  assert.match(readRoute, /count: 'exact'/);
+  assert.match(readRoute, /historyCoverage/);
   assert.doesNotMatch(ingest + readRoute, /searchParams\.get\(['"]token/);
   assert.doesNotMatch(ingest + readRoute, /brokerPassword|investorPassword|OrderSend|OrderModify|OrderClose/i);
 });
@@ -116,4 +119,18 @@ test('MT5 macro bridge heartbeat sends authenticated governance and risk telemet
   }
   assert.equal(bridges[0], bridges[1]);
   assert.equal(bridges[0], bridges[2]);
+});
+
+test('MT5 account dashboard requires broker-observed and server-received freshness', () => {
+  const page = read('../app/accounts/page.tsx');
+  assert.match(page, /observedAgeMs/);
+  assert.match(page, /receivedAgeMs/);
+  assert.match(page, /timestampFresh\(observedAgeMs\) && timestampFresh\(receivedAgeMs\)/);
+});
+
+test('MT5 performance analytics exclude trades with unverified or missing deal costs', () => {
+  const page = read('../app/accounts/page.tsx');
+  assert.match(page, /if \(!deal\.costs_verified \|\| deal\.commission === null \|\| deal\.swap === null \|\| deal\.fee === null\) return null/);
+  assert.match(page, /trade\.net === null \? \[\] : \[trade\.net\]/);
+  assert.match(page, /COSTS UNVERIFIED/);
 });
