@@ -5,7 +5,7 @@ import { consumeRequestRateLimit, readBoundedJson } from '@/lib/serverRequestSec
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const COOKIE_NAME = '__Host-macrolinc-kill-switch';
+const COOKIE_NAME = '__Secure-macrolinc-kill-switch';
 const COOKIE_MAX_AGE_SECONDS = 60 * 30;
 const headers = { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Cookie' };
 
@@ -31,7 +31,7 @@ function authorized(candidate: string): boolean {
 
 function cookie(value: string, maxAge: number): string {
   return COOKIE_NAME + '=' + encodeURIComponent(value)
-    + '; Path=/; Max-Age=' + maxAge + '; HttpOnly; Secure; SameSite=Strict';
+    + '; Path=/api/v1; Max-Age=' + maxAge + '; HttpOnly; Secure; SameSite=Strict';
 }
 
 export async function GET(request: Request) {
