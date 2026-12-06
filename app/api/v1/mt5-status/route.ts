@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const headers = {
   'Cache-Control': 'no-store, private',
   'X-Content-Type-Options': 'nosniff',
-  'Vary': 'Authorization',
+  'Vary': 'Authorization, Cookie',
 };
 
 export async function GET(request: Request) {
