@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { isAuthorizedMt5AccountRead } from '@/lib/mt5AccountAccess';
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 
@@ -6,17 +6,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const headers = { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Authorization' };
-function authorized(request: Request): boolean {
-  const expected = process.env.MT5_ACCOUNT_READ_TOKEN?.trim() ?? '';
-  const header = request.headers.get('authorization')?.trim() ?? '';
-  const candidate = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  const a = Buffer.from(candidate);
-  const b = Buffer.from(expected);
-  return expected.length >= 32 && a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
-}
-
 export async function GET(request: Request) {
-  if (!authorized(request)) return NextResponse.json({ error: 'A valid private account-read token is required.' }, { status: 401, headers });
+  if (!isAuthorizedMt5AccountRead(request)) return NextResponse.json({ error: 'A valid private account-read token is required.' }, { status: 401, headers });
   try {
     const supabase = getSupabaseAdmin();
     const { data: accounts, error: accountError } = await supabase.from('macrolinc_account_snapshots')
