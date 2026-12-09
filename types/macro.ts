@@ -234,7 +234,7 @@ export type MacroSnapshot = {
   source: 'fallback' | 'provider' | 'partial';
   cotSource?: 'unavailable' | 'provider';
   calendarSource?: 'unavailable' | 'reference' | 'provider';
-  calendarProvider?: 'FAIRECONOMY_PUBLIC' | 'FINNHUB' | 'FMP' | 'CUSTOM_MACRO_PROVIDER';
+  calendarProvider?: 'FAIRECONOMY_PUBLIC' | 'SHOWMYTRADES_PUBLIC' | 'FINNHUB' | 'FMP' | 'CUSTOM_MACRO_PROVIDER';
   calendarRetrievedAtUtc?: string;
   calendarCoverageEndUtc?: string;
   calendarCoverageCurrencies?: string[];
