@@ -236,6 +236,9 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
   assert.match(macroData, /getFairEconomyCatalysts\(\)/);
+  assert.match(macroData, /getShowMyTradesCatalysts\(\)/);
+  assert.match(macroData, /https:\/\/showmytrades\.com\/api\/public\/calendar\/v1/);
+  assert.match(macroData, /ShowMyTrades calendar clock, freshness, or forward coverage failed verification/);
   assert.match(macroData, /if \(!response\.ok\) \{/);
   assert.match(macroData, /FairEconomy .* returned HTTP/);
   assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
@@ -246,11 +249,11 @@ test('public FairEconomy calendar is no-key, Tier-1-only, and records verified s
   assert.match(macroData, /coverageCurrencies: \['USD', 'EUR', 'JPY', 'GBP', 'CHF'\]/);
   assert.doesNotMatch(macroData, /if \(!response\.ok\) return \[\]/);
   assert.match(macroData, /item\.impact === 'High'/);
-  assert.match(macroData, /\['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'\]\.includes\(event\.region\)/);
+  assert.match(macroData, /\['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO', 'CN'\]\.includes\(event\.region\)/);
   assert.match(macroData, /snapshot\.calendarProvider = selectedCalendar\.provider/);
   assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
   assert.match(macroData, /snapshot\.calendarCoverageEndUtc = selectedCalendar\.coverageEndUtc/);
-  assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC'/);
+  assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC' \| 'SHOWMYTRADES_PUBLIC'/);
   assert.match(macroContext, /calendar_verified: calendarVerified/);
   assert.match(macroContext, /evaluatePairEventRisk\(snapshot, symbol/);
   assert.match(macroContext, /const newsLockoutActive = pairEventRisk\.lockoutActive \|\| dossier\.eventRiskLockout/);
