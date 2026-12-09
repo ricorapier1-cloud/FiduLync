@@ -690,6 +690,73 @@ async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
   };
 }
 
+async function getShowMyTradesCatalysts(): Promise<CalendarFeedData> {
+  const startedAt = performance.now();
+  const providerUrl = new URL('https://showmytrades.com/api/public/calendar/v1');
+  providerUrl.searchParams.set('currency', 'USD,EUR,GBP,JPY,CHF');
+  providerUrl.searchParams.set('impact', 'high,medium,low');
+  providerUrl.searchParams.set('days', '30');
+  providerUrl.searchParams.set('format', 'json');
+  const response = await fetch(providerUrl, {
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`ShowMyTrades calendar returned HTTP ${response.status}.`);
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !Array.isArray(payload.events)
+    || typeof payload.server_time_iso !== 'string'
+    || typeof payload.generated_at !== 'string'
+    || typeof payload.from !== 'string' || typeof payload.to !== 'string') {
+    throw new Error('ShowMyTrades calendar response is missing required schedule metadata.');
+  }
+  const serverTime = Date.parse(payload.server_time_iso);
+  const generatedAt = Date.parse(payload.generated_at);
+  const coverageStart = Date.parse(payload.from);
+  const coverageEnd = Date.parse(payload.to);
+  const now = Date.now();
+  if (![serverTime, generatedAt, coverageStart, coverageEnd].every(Number.isFinite)
+    || serverTime > now + 30_000 || Math.abs(serverTime - now) > 10 * 60_000
+    || generatedAt > serverTime + 30_000 || serverTime - generatedAt > 2 * 60 * 60_000
+    || coverageStart > now + 5 * 60_000 || coverageEnd < now + 72 * 60 * 60_000) {
+    throw new Error('ShowMyTrades calendar clock, freshness, or forward coverage failed verification.');
+  }
+  const regions: Record<string, string> = {
+    USD: 'US', EUR: 'EU', GBP: 'UK', JPY: 'JP', CHF: 'CH',
+    AUD: 'AU', CAD: 'CA', NZD: 'NZ', CNY: 'CN',
+  };
+  const events = payload.events.flatMap((item, index): EconomicCatalyst[] => {
+    if (!isRecord(item)) return [];
+    const impactText = typeof item.impact === 'string' ? item.impact.toLowerCase() : '';
+    if (impactText !== 'high' && impactText !== 'medium') return [];
+    if (typeof item.time !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.time)
+      || typeof item.currency !== 'string' || !regions[item.currency]
+      || typeof item.title !== 'string' || !item.title.trim()) {
+      throw new Error('ShowMyTrades high/medium-impact event failed schema or timestamp validation.');
+    }
+    const scheduledAt = new Date(item.time);
+    if (!Number.isFinite(scheduledAt.getTime())) throw new Error('ShowMyTrades returned an invalid event timestamp.');
+    return [{
+      id: typeof item.id === 'string' && item.id ? `showmytrades-${item.id}` : `showmytrades-${scheduledAt.toISOString()}-${index}`,
+      region: regions[item.currency],
+      title: item.title,
+      scheduledAt: scheduledAt.toISOString(),
+      impact: impactText === 'high' ? 'High' : 'Medium',
+      consensus: typeof item.forecast === 'string' && item.forecast ? item.forecast : 'TBD',
+      actual: typeof item.actual === 'string' && item.actual ? item.actual : null,
+      previous: typeof item.previous === 'string' && item.previous ? item.previous : undefined,
+    }];
+  });
+  return {
+    events,
+    retrievedAtUtc: new Date(serverTime).toISOString(),
+    coverageStartUtc: new Date(coverageStart).toISOString(),
+    coverageEndUtc: new Date(coverageEnd).toISOString(),
+    coverageCurrencies: ['USD', 'EUR', 'JPY', 'GBP', 'CHF'],
+    latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
+  };
+}
+
 async function getFinnhubCatalysts(apiKey: string): Promise<CalendarFeedData> {
   const startedAt = performance.now();
   const from = new Date().toISOString().slice(0, 10);
@@ -985,7 +1052,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     source: cachedSnapshot.source === 'fallback' ? 'fallback' : 'partial',
   };
   const providerLatencyMs: Record<string, number> = {};
-  const [fredResult, fredG8YieldResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, ecbResult, bocResult, bocYieldResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
+  const [fredResult, fredG8YieldResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, showMyTradesResult, ecbResult, bocResult, bocYieldResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
     fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredUsdUpdates(fredApiKey)) : Promise.resolve(null),
     fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredG8TenYearYields(fredApiKey)) : Promise.resolve(null),
     finnhubApiKey ? measureProvider(providerLatencyMs, 'FINNHUB', getFinnhubCatalysts(finnhubApiKey)) : Promise.resolve(null),
@@ -994,6 +1061,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     measureProvider(providerLatencyMs, 'CFTC', cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot()),
     measureProvider(providerLatencyMs, 'FRANKFURTER', getFrankfurterRates()),
     measureProvider(providerLatencyMs, 'CALENDAR', getFairEconomyCatalysts()),
+    measureProvider(providerLatencyMs, 'SHOWMYTRADES', getShowMyTradesCatalysts()),
     measureProvider(providerLatencyMs, 'ECB', getEcbMacroInputs()),
     measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaMacroInputs()),
     measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaYieldCurve()),
@@ -1123,6 +1191,9 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     console.warn('ECB benchmark exchange rates are unavailable:', frankfurterResult.reason);
   }
   const calendarCandidates = [
+    showMyTradesResult.status === 'fulfilled'
+      ? { provider: 'SHOWMYTRADES_PUBLIC' as const, ...showMyTradesResult.value }
+      : null,
     fmpResult.status === 'fulfilled' && fmpResult.value
       ? { provider: 'FMP' as const, ...fmpResult.value }
       : null,
@@ -1147,7 +1218,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
 
   const providerCalendar = selectedCalendar
     ? filterCurrentCatalysts(selectedCalendar.events)
-      .filter((event) => event.impact === 'High' && ['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO'].includes(event.region))
+      .filter((event) => (event.impact === 'High' || event.impact === 'Medium') && ['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO', 'CN'].includes(event.region))
     : [];
 
   const cachedCalendarRetrievedAt = cachedSnapshot.calendarRetrievedAtUtc ? Date.parse(cachedSnapshot.calendarRetrievedAtUtc) : NaN;
