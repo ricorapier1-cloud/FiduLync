@@ -10,7 +10,7 @@ The v1 response also exposes `macro_bias_score` (-100 to +100), `directional_reg
 
 ## Economic calendar
 
-The primary adapter fetches both FairEconomy current-week and next-week feeds. Configured Finnhub and FMP adapters are fallback candidates. Successful adapter responses are cached using Upstash Redis; its stale-value window is used only while the cached schedule still extends at least 72 hours into the future.
+The preferred no-key public adapter is ShowMyTrades, queried for USD, EUR, GBP, JPY and CHF across a 30-day horizon. It is accepted only when its server clock, generated timestamp, event timestamps, and at least 72 hours of forward coverage validate. It is a third-party public feed with no SLA; use it as a calendar schedule source, not as an authoritative release-vintage archive. FairEconomy current-week/next-week remains an independent no-key fallback. Configured Finnhub and FMP adapters remain optional fallbacks and require their documented plan/usage approvals. Successful snapshots are cached using Upstash Redis; stale values are used only while the cached schedule still extends at least 72 hours into the future.
 
 Calendar verification requires:
 - Successful JSON payload validation from the selected provider.
