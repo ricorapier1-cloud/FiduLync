@@ -12,7 +12,6 @@ import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/fresh
 import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 import { classifyDirectionalEvidence, resolveDossierRegime } from '@/lib/macro/dossierEvidence';
 
-import { G8_PAIRS } from './supportedSymbols';
 export { G8_PAIRS } from './supportedSymbols';
 
 export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): PairDossier {
