@@ -43,7 +43,7 @@ function parseClientKeys(raw: string | undefined): Array<{ clientId: string; tok
       : typeof rawAccountKey === 'string' && /^[a-f0-9]{64}$/.test(rawAccountKey)
         ? rawAccountKey
         : undefined;
-    if (!token || token.length < 32 || token.trim() !== valueTokenTrim(token)
+    if (!token || token.length < 32 || token.trim() !== token
       || accountKey === undefined) return null;
 
     const tokenHash = createHash('sha256').update(token).digest('hex');
