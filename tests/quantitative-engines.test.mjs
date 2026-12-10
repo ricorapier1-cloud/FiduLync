@@ -308,11 +308,13 @@ test('XAUUSD fundamental context does not include broker spot or spread fields',
   assert.match(engine, /getGoldCot\(snapshot\)/);
   assert.doesNotMatch(engine, /source: 'XAUS'|spreadUsd|Swissquote/);
 });
-test('authenticated macro bridge accepts the configured MACRO_API_TOKEN through constant-time comparison', () => {
+test('authenticated macro bridge accepts legacy and per-EA credentials through constant-time comparison', () => {
   const route = read('../app/api/v1/macro-context/route.ts');
-  assert.match(route, /process\.env\.MACRO_API_TOKEN\?\.trim\(\)/);
-  assert.match(route, /timingSafeEqual/);
-  assert.match(route, /candidate, secret/);
+  const auth = read('../lib/macroApiAuth.ts');
+  assert.match(route, /process\.env\.MACRO_API_TOKEN/);
+  assert.match(route, /process\.env\.MACRO_API_CLIENT_KEYS/);
+  assert.match(route, /authenticateMacroApiClient/);
+  assert.match(auth, /timingSafeEqual/);
   assert.match(route, /consumePersistentRateLimit/);
 });
 test('web research terminal does not render server-side intraday technical signals', () => {
