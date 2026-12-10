@@ -36,7 +36,7 @@ test('macro context binds account governance to the authenticated EA client when
   const route = read('../app/api/v1/macro-context/route.ts');
   const auth = read('../lib/macroApiAuth.ts');
   const heartbeat = read('../app/api/v1/mt5-heartbeat/route.ts');
-  assert.match(route, /getLatestMT5Heartbeat\(identity\.accountKey\)/);
+  assert.match(route, /getLatestMT5Heartbeat\(identity\.accountKey\s*\?\?\s*undefined\)/);
   assert.match(auth, /account_key/);
   assert.match(auth, /accountKey: match\.accountKey/);
   assert.match(heartbeat, /accountKey: stored\.accountKey/);
