@@ -53,9 +53,9 @@ export async function POST(request: Request) {
   if ('response' in auth) return auth.response;
 
   const parsedBody = await readBoundedJson(request, 16_384);
-  if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status, headers });
+  if (parsedBody.ok === false) return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status, headers });
   const parsed = parseEAMarketTelemetry(parsedBody.value);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 422, headers });
+  if (parsed.ok === false) return NextResponse.json({ error: parsed.error }, { status: 422, headers });
 
   const { symbol, timestampUtc, metrics } = parsed.value;
   const { error } = await getSupabaseAdmin()
