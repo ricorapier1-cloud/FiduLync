@@ -59,3 +59,21 @@ test('event lockout windows accept validated runtime overrides', () => {
     else process.env.MACRO_EVENT_POST_RELEASE_MINUTES = previousPost;
   }
 });
+
+
+test('calendar older than the 900-second trading freshness SLA cannot authorize entries', () => {
+  const now = Date.parse('2026-12-10T12:00:00.000Z');
+  const stale = verifiedCalendar(now - 901_000, 120);
+  const result = evaluatePairEventRisk(stale, 'EURUSD', now);
+  assert.equal(result.calendarVerified, false);
+  assert.equal(result.lockoutActive, true);
+  assert.equal(result.reason, 'ALL_CALENDAR_ADAPTERS_FAILED_AND_VERIFIED_FORWARD_CACHE_EXPIRED');
+});
+
+test('calendar exactly at the 900-second boundary remains within the freshness SLA', () => {
+  const now = Date.parse('2026-12-10T12:00:00.000Z');
+  const freshBoundary = verifiedCalendar(now - 900_000, 120);
+  const result = evaluatePairEventRisk(freshBoundary, 'EURUSD', now);
+  assert.equal(result.calendarVerified, true);
+  assert.equal(result.lockoutActive, false);
+});
