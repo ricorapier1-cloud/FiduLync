@@ -110,7 +110,7 @@ export async function GET(request: Request) {
     const contextNow = Date.now();
     const [snapshot, latestHeartbeat, validationGate, pointInTimeIntegrity, globalKillSwitch] = await Promise.all([
       getMacroSnapshot(),
-      getLatestMT5Heartbeat(identity.accountKey),
+      getLatestMT5Heartbeat(identity.accountKey ?? undefined),
       getStrategyValidationGate(),
       getPointInTimeIntegrity(),
       getGlobalKillSwitchState(),
