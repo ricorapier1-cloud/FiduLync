@@ -19,7 +19,7 @@ test('universal EA v3 is authenticated, proposal-aware, read-only and versioned'
 test('multi-EA identity is credential-derived, hashed for rate limits and fails closed on ambiguity', () => {
   const auth = read('../lib/macroApiAuth.ts');
   assert.match(auth, /timingSafeEqual/);
-  assert.match(auth, /MACRO_API_CLIENT_KEYS/);
+  assert.match(read('../app/api/v1/macro-context/route.ts'), /MACRO_API_CLIENT_KEYS/);
   assert.match(auth, /rateLimitKey/);
   assert.match(auth, /matches\.length !== 1/);
   assert.doesNotMatch(auth, /request\.headers\.get\(['"]x-macro-client-id/);

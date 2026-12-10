@@ -72,7 +72,6 @@ test('security: macro context API accepts only the private read-only service cre
   assert.match(read('../lib/macroApiAuth.ts'), /timingSafeEqual/);
   assert.doesNotMatch(macroContextRoute, /flmt5_|mt5_installations/);
   assert.match(macroContextRoute, /status: 503/);
-  assert.match(macroContextRoute, /timingSafeEqual/);
   assert.doesNotMatch(macroContextRoute, /isLocalhost|if \(!macroSecret\) return true/);
 });
 
