@@ -29,7 +29,7 @@ test('proposal decision engine has explicit APPROVE REDUCE REJECT and ABSTAIN se
   const engine = read('../lib/macroDecision.ts');
   for (const verdict of ['APPROVE', 'REDUCE', 'REJECT', 'ABSTAIN']) assert.ok(engine.includes(verdict));
   assert.match(engine, /requestedRiskPct > effectiveRiskCeilingPct/);
-  assert.match(engine, /riskCeilingPct: input\.riskCeilingPct/);
+  assert.match(engine, /riskCeilingPct: effectiveRiskCeilingPct/);
 });
 
 test('macro context binds account governance to the authenticated EA client when configured', () => {
