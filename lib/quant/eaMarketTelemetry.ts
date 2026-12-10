@@ -1,4 +1,4 @@
-import { G8_PAIRS } from '@/lib/macro/dossierEngine';
+import { G8_PAIRS } from '../macro/dossierEngine.ts';
 
 export type EAMarketTelemetryMetrics = {
   atrRatio: number;
