@@ -23,7 +23,7 @@ import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function authenticate(request: Request): { clientId: string; rateLimitKey: string } | null {
+function authenticate(request: Request): { clientId: string; rateLimitKey: string; accountKey: string | null } | null {
   const authorization = request.headers.get('authorization')?.trim() ?? '';
   const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
   const candidate = (request.headers.get('x-macro-key')?.trim() || bearer).trim();
