@@ -66,7 +66,7 @@ const headers = {
 };
 
 export async function GET(request: Request) {
-  let identity: string | null;
+  let identity: { clientId: string; rateLimitKey: string } | null;
   try {
     identity = await authenticate(request);
   } catch (error) {
