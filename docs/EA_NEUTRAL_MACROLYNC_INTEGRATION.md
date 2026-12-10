@@ -105,6 +105,10 @@ The existing `MACRO_API_TOKEN` remains supported as the backward-compatible `leg
 
 Each authenticated client receives its own 30-requests-per-minute identity limit; the shared IP protection limit remains in place. The v1 and v2 contracts remain available for existing integrations.
 
+### Capital-preservation ceiling
+
+The current platform-wide maximum per-trade macro risk ceiling is 0.25% of equity. A lower market/account governance ceiling takes precedence, and elevated-risk conditions may reduce it further. The API never raises an EA's requested risk. Each EA must independently enforce its own lower limit and aggregate open-risk ceiling (initial policy: 0.50% aggregate open risk); MacroLync cannot verify aggregate risk unless the EA supplies complete, trusted account telemetry.
+
 ### Decision semantics
 
 - `APPROVE`: the macro gate permits the proposed direction within the returned ceiling.

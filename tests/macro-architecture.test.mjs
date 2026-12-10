@@ -103,7 +103,7 @@ test('macro-context v1 preserves its UTC contract and denies permission when req
   assert.match(macroContextRoute, /const effectiveAllowed = allowedToTrade/);
   assert.match(macroContextRoute, /allowedToTrade: effectiveAllowed/);
   assert.match(macroContextRoute, /allowedDirection: effectiveAllowed \? macroAllowedDirection : 'NONE'/);
-  assert.match(macroContextRoute, /maxRiskPct: effectiveAllowed && !globalKillSwitch\.active \? sovereignShield\.maxAllowedRiskPct : 0/);
+  assert.match(macroContextRoute, /Math.min\(sovereignShield\.maxAllowedRiskPct, MACROLYNC_MAX_RISK_PER_TRADE_PCT\)/);
 });
 test('macro-context v2 separates fundamental research from execution clearance while retaining v1', () => {
   const v2Route = read('../app/api/v2/macro-context/route.ts');

@@ -47,13 +47,13 @@ test('malformed, duplicate, short and ambiguous EA credentials fail closed', () 
 test('proposal decision approves only a verified aligned proposal within its ceiling', () => {
   const result = resolveMacroDecision(base);
   assert.equal(result.decision, 'APPROVE');
-  assert.equal(result.riskCeilingPct, 0.5);
+  assert.equal(result.riskCeilingPct, 0.25);
 });
 
 test('proposal decision reduces risk without ever increasing the ceiling', () => {
   const result = resolveMacroDecision({ ...base, requestedRiskPct: 0.75 });
   assert.equal(result.decision, 'REDUCE');
-  assert.equal(result.riskCeilingPct, 0.5);
+  assert.equal(result.riskCeilingPct, 0.25);
 });
 
 test('proposal decision rejects verified kill switches, event lockouts and direction conflicts', () => {
@@ -85,4 +85,10 @@ test('EA client credentials can be bound to one opaque MT5 account key', () => {
   assert.equal(authenticateMacroApiClient(tokenA, JSON.stringify({
     'ea-alpha': { token: tokenA, account_key: 'not-a-hash' },
   }), undefined), null);
+});
+
+test('the universal contract never raises the platform per-trade risk ceiling', () => {
+  const result = resolveMacroDecision({ ...base, requestedRiskPct: 0.5, riskCeilingPct: 1 });
+  assert.equal(result.decision, 'REDUCE');
+  assert.equal(result.riskCeilingPct, 0.25);
 });

@@ -41,3 +41,12 @@ test('macro context binds account governance to the authenticated EA client when
   assert.match(auth, /accountKey: match\.accountKey/);
   assert.match(heartbeat, /accountKey: stored\.accountKey/);
 });
+
+test('platform per-trade risk ceiling is centrally defined and enforced by v1 and v3', () => {
+  const policy = read('../lib/quant/riskPolicy.ts');
+  const route = read('../app/api/v1/macro-context/route.ts');
+  const decision = read('../lib/macroDecision.ts');
+  assert.match(policy, /MACROLYNC_MAX_RISK_PER_TRADE_PCT = 0\.25/);
+  assert.match(route, /MACROLYNC_MAX_RISK_PER_TRADE_PCT/);
+  assert.match(decision, /Math\.min\([\s\S]*MACROLYNC_MAX_RISK_PER_TRADE_PCT/);
+});

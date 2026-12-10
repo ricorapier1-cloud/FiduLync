@@ -1,3 +1,5 @@
+import { MACROLYNC_MAX_RISK_PER_TRADE_PCT } from '@/lib/quant/riskPolicy';
+
 export type MacroGateDecision = 'APPROVE' | 'REDUCE' | 'REJECT' | 'ABSTAIN';
 
 export type MacroDecisionInput = {
@@ -44,16 +46,20 @@ export function resolveMacroDecision(input: MacroDecisionInput): MacroDecisionRe
   if (!Number.isFinite(input.riskCeilingPct) || input.riskCeilingPct <= 0) {
     return reject('NO_POSITIVE_MACRO_RISK_CEILING');
   }
-  if (input.requestedRiskPct > input.riskCeilingPct) {
+  const effectiveRiskCeilingPct = Math.min(
+    input.riskCeilingPct,
+    MACROLYNC_MAX_RISK_PER_TRADE_PCT,
+  );
+  if (input.requestedRiskPct > effectiveRiskCeilingPct) {
     return {
       decision: 'REDUCE',
-      riskCeilingPct: input.riskCeilingPct,
+      riskCeilingPct: effectiveRiskCeilingPct,
       reasonCodes: ['REQUESTED_RISK_ABOVE_MACRO_CEILING'],
     };
   }
   return {
     decision: 'APPROVE',
-    riskCeilingPct: input.riskCeilingPct,
+    riskCeilingPct: effectiveRiskCeilingPct,
     reasonCodes: ['MACRO_GOVERNANCE_APPROVED'],
   };
 }

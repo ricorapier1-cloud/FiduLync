@@ -19,6 +19,7 @@ import { calculateMacroConviction } from '@/lib/macro/macroConviction';
 import { isFreshByCadence } from '@/lib/macro/freshnessCadence';
 import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
+import { MACROLYNC_MAX_RISK_PER_TRADE_PCT } from '@/lib/quant/riskPolicy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -284,7 +285,8 @@ export async function GET(request: Request) {
       deskStatus,
       killSwitchActive: globalKillSwitch.active,
       killSwitchReason: globalKillSwitch.active ? globalKillSwitch.reason : null,
-      maxRiskPct: effectiveAllowed && !globalKillSwitch.active ? sovereignShield.maxAllowedRiskPct : 0,
+      maxRiskPct: effectiveAllowed && !globalKillSwitch.active
+        ? Math.min(sovereignShield.maxAllowedRiskPct, MACROLYNC_MAX_RISK_PER_TRADE_PCT) : 0,
       activeSessionWat,
       deskLockoutReason,
       allowedDirection: effectiveAllowed ? macroAllowedDirection : 'NONE',
@@ -307,7 +309,7 @@ export async function GET(request: Request) {
       decisionScope: 'MACRO_GATE_ONLY',
       sovereignShield: {
         status: sovereignShield.status,
-        maxAllowedRiskPct: sovereignShield.maxAllowedRiskPct,
+        maxAllowedRiskPct: Math.min(sovereignShield.maxAllowedRiskPct, MACROLYNC_MAX_RISK_PER_TRADE_PCT),
         blockReasons: sovereignShield.blockReasons,
         crowdedUnwindRisk: sovereignShield.crowdedUnwindRisk,
         governanceVerified: sovereignShield.governanceVerified,
