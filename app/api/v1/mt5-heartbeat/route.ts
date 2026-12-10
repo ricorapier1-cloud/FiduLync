@@ -227,6 +227,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     status: 'HEARTBEAT_PERSISTED',
+    accountKey: stored.accountKey,
     receivedAtUtc: stored.receivedAtUtc,
     deskStatus,
     allowedDirection: 'NONE',

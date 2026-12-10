@@ -31,3 +31,13 @@ test('proposal decision engine has explicit APPROVE REDUCE REJECT and ABSTAIN se
   assert.match(engine, /requestedRiskPct > input\.riskCeilingPct/);
   assert.match(engine, /riskCeilingPct: input\.riskCeilingPct/);
 });
+
+test('macro context binds account governance to the authenticated EA client when configured', () => {
+  const route = read('../app/api/v1/macro-context/route.ts');
+  const auth = read('../lib/macroApiAuth.ts');
+  const heartbeat = read('../app/api/v1/mt5-heartbeat/route.ts');
+  assert.match(route, /getLatestMT5Heartbeat\(identity\.accountKey\)/);
+  assert.match(auth, /account_key/);
+  assert.match(auth, /accountKey: match\.accountKey/);
+  assert.match(heartbeat, /accountKey: stored\.accountKey/);
+});

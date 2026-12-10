@@ -25,6 +25,7 @@ test('EA credentials derive isolated identities from server-side token matches',
   const beta = authenticateMacroApiClient(tokenB, config, undefined);
   assert.equal(alpha?.clientId, 'ea-alpha');
   assert.equal(beta?.clientId, 'ea-beta');
+  assert.equal(alpha?.accountKey, null);
   assert.notEqual(alpha?.rateLimitKey, beta?.rateLimitKey);
   assert.equal(authenticateMacroApiClient('wrong-secret-0123456789-abcdef012345', config, undefined), null);
 });
@@ -71,4 +72,17 @@ test('proposal decision abstains when evidence, calendar or account governance i
 test('proposal decision rejects sovereign shield lockout and zero risk ceiling', () => {
   assert.equal(resolveMacroDecision({ ...base, sovereignLockout: true }).decision, 'REJECT');
   assert.equal(resolveMacroDecision({ ...base, riskCeilingPct: 0 }).decision, 'REJECT');
+});
+
+test('EA client credentials can be bound to one opaque MT5 account key', () => {
+  const accountKey = 'a'.repeat(64);
+  const config = JSON.stringify({
+    'ea-alpha': { token: tokenA, account_key: accountKey },
+    'ea-beta': { token: tokenB, account_key: 'b'.repeat(64) },
+  });
+  assert.equal(authenticateMacroApiClient(tokenA, config, undefined)?.accountKey, accountKey);
+  assert.equal(authenticateMacroApiClient(tokenB, config, undefined)?.accountKey, 'b'.repeat(64));
+  assert.equal(authenticateMacroApiClient(tokenA, JSON.stringify({
+    'ea-alpha': { token: tokenA, account_key: 'not-a-hash' },
+  }), undefined), null);
 });

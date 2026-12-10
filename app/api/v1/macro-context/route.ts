@@ -66,7 +66,7 @@ const headers = {
 };
 
 export async function GET(request: Request) {
-  let identity: { clientId: string; rateLimitKey: string } | null;
+  let identity: { clientId: string; rateLimitKey: string; accountKey: string | null } | null;
   try {
     identity = await authenticate(request);
   } catch (error) {
@@ -110,7 +110,7 @@ export async function GET(request: Request) {
     const contextNow = Date.now();
     const [snapshot, latestHeartbeat, validationGate, pointInTimeIntegrity, globalKillSwitch] = await Promise.all([
       getMacroSnapshot(),
-      getLatestMT5Heartbeat(),
+      getLatestMT5Heartbeat(identity.accountKey),
       getStrategyValidationGate(),
       getPointInTimeIntegrity(),
       getGlobalKillSwitchState(),

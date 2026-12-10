@@ -86,10 +86,18 @@ For independent EA identity and rate limits, configure the Vercel server environ
 
 ```json
 {
-  "mt5-eurusd-system-a": "<unique-random-secret-at-least-32-characters>",
-  "mt5-usdjpy-system-b": "<different-unique-random-secret-at-least-32-characters>"
+  "mt5-eurusd-system-a": {
+    "token": "<unique-random-secret-at-least-32-characters>",
+    "account_key": "<64-character-hex-account-key-returned-by-heartbeat>"
+  },
+  "mt5-usdjpy-system-b": {
+    "token": "<different-unique-random-secret-at-least-32-characters>",
+    "account_key": "<same-or-different-account-key>"
+  }
 }
 ```
+
+For simpler setups, a value may remain a plain token string. The optional `account_key` binds that EA client to one linked MT5 account's governance history. The authenticated heartbeat response returns this opaque SHA-256 account key as `accountKey`; it is not the account login or a credential. Multiple EA clients can share one account key, while different accounts receive separate governance histories. Without an explicit account binding, the legacy/global lookup deliberately refuses to select between multiple simultaneously active accounts.
 
 Keep this value in Vercel environment variables only; never commit real credentials, put them in browser code, or log them. Each request is authenticated by its bearer token or `x-macro-key` header. The server derives the client identity from the matched secret, hashes the credential for rate-limit identity, and never trusts a caller-supplied client ID. Duplicate credentials or malformed client-key configuration fail closed.
 
