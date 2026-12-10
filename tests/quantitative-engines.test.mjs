@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { evaluateMarketShift } from '../lib/quant/suddenMarketShift.ts';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -854,4 +855,93 @@ test('EA-neutral MacroLync adapter exposes only a fail-closed governance decisio
   assert.match(eaIntegrationGuide, /Integrated Quant_Core/);
   assert.match(eaIntegrationGuide, /MQL5\/Include\/MacroLync/);
   assert.match(eaIntegrationGuide, /MetaEditor/);
+});
+
+
+const healthyShiftTelemetry = () => ({
+  evaluatedAtUtc: '2026-12-10T12:00:00.000Z',
+  calendarVerified: true,
+  calendarAgeSeconds: 60,
+  eventLockout: false,
+  rolloverLockout: false,
+  heartbeatAgeSeconds: 10,
+  globalKillSwitch: false,
+  atrRatio: 1,
+  realizedRangeRatio: 1,
+  volatilityZ: 0,
+  spreadRatio: 1,
+  spreadRobustZ: 0,
+  tickGapSeconds: 1,
+  expectedTickGapSeconds: 1,
+  usdImpulseZ: 0,
+  crossPairDislocationBps: 0,
+  crossPairDislocationZ: 0,
+  trendSlopeInflection: false,
+  dailyLossPct: 0,
+  hwmDrawdownPct: 0,
+  marginUsagePct: 5,
+  fiveMinuteDrawdownVelocityPct: 0,
+});
+
+test('market-shift detector fails closed on stale or incomplete required evidence', () => {
+  const stale = evaluateMarketShift({ ...healthyShiftTelemetry(), calendarAgeSeconds: 901 });
+  assert.equal(stale.state, 'EVENT_LOCKOUT');
+  assert.equal(stale.verdict, 'ABSTAIN');
+  assert.equal(stale.riskCeilingPct, 0);
+
+  const missing = evaluateMarketShift({ ...healthyShiftTelemetry(), usdImpulseZ: null });
+  assert.equal(missing.state, 'EVENT_LOCKOUT');
+  assert.equal(missing.verdict, 'ABSTAIN');
+  assert.ok(missing.reasons.includes('MISSING_USD_IMPULSE_Z'));
+});
+
+test('market-shift detector blocks scheduled event and rollover windows', () => {
+  const event = evaluateMarketShift({ ...healthyShiftTelemetry(), eventLockout: true });
+  assert.equal(event.state, 'EVENT_LOCKOUT');
+  assert.equal(event.verdict, 'REJECT');
+
+  const rollover = evaluateMarketShift({ ...healthyShiftTelemetry(), rolloverLockout: true });
+  assert.equal(rollover.state, 'EVENT_LOCKOUT');
+  assert.equal(rollover.riskCeilingPct, 0);
+});
+
+test('market-shift detector rejects abrupt spread, volatility and cross-pair shocks', () => {
+  const spread = evaluateMarketShift({ ...healthyShiftTelemetry(), spreadRatio: 3.1 });
+  assert.equal(spread.state, 'REGIME_SHIFT');
+  assert.equal(spread.riskCeilingPct, 0);
+
+  const volatility = evaluateMarketShift({
+    ...healthyShiftTelemetry(), atrRatio: 2.7, volatilityZ: 3.4,
+  });
+  assert.equal(volatility.state, 'REGIME_SHIFT');
+
+  const dislocation = evaluateMarketShift({
+    ...healthyShiftTelemetry(), crossPairDislocationBps: 12, crossPairDislocationZ: 3.5,
+  });
+  assert.equal(dislocation.state, 'REGIME_SHIFT');
+});
+
+test('market-shift detector reduces risk during elevated conditions and enforces capital locks', () => {
+  const elevated = evaluateMarketShift({ ...healthyShiftTelemetry(), atrRatio: 1.9 });
+  assert.equal(elevated.state, 'ELEVATED_VOL');
+  assert.equal(elevated.verdict, 'REDUCE');
+  assert.equal(elevated.riskCeilingPct, 0.125);
+
+  const daily = evaluateMarketShift({ ...healthyShiftTelemetry(), dailyLossPct: 1.01 });
+  assert.equal(daily.state, 'KILL_SWITCH');
+  assert.equal(daily.verdict, 'REJECT');
+
+  const hwm = evaluateMarketShift({ ...healthyShiftTelemetry(), hwmDrawdownPct: 4.01 });
+  assert.equal(hwm.state, 'KILL_SWITCH');
+
+  const heartbeat = evaluateMarketShift({ ...healthyShiftTelemetry(), heartbeatAgeSeconds: 91 });
+  assert.equal(heartbeat.state, 'EVENT_LOCKOUT');
+  assert.equal(heartbeat.verdict, 'ABSTAIN');
+});
+
+test('market-shift detector only grants the configured normal ceiling with complete healthy evidence', () => {
+  const normal = evaluateMarketShift(healthyShiftTelemetry());
+  assert.equal(normal.state, 'NORMAL');
+  assert.equal(normal.verdict, 'APPROVE');
+  assert.equal(normal.riskCeilingPct, 0.25);
 });

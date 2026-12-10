@@ -717,7 +717,7 @@ async function getShowMyTradesCatalysts(): Promise<CalendarFeedData> {
   const now = Date.now();
   if (![serverTime, generatedAt, coverageStart, coverageEnd].every(Number.isFinite)
     || serverTime > now + 30_000 || Math.abs(serverTime - now) > 10 * 60_000
-    || generatedAt > serverTime + 30_000 || serverTime - generatedAt > 2 * 60 * 60_000
+    || generatedAt > serverTime + 30_000 || serverTime - generatedAt > 15 * 60_000
     || coverageStart > now + 5 * 60_000 || coverageEnd < now + 72 * 60 * 60_000) {
     throw new Error('ShowMyTrades calendar clock, freshness, or forward coverage failed verification.');
   }
