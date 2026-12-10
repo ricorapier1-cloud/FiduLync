@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('universal EA v3 is authenticated, proposal-aware, read-only and versioned', () => {
+  const route = read('../app/api/v3/macro-context/route.ts');
+  assert.match(route, /export async function GET/);
+  assert.doesNotMatch(route, /export async function POST|OrderSend|OrderModify|OrderClose/);
+  assert.match(route, /schema_version: '3\.0\.0'/);
+  assert.match(route, /authenticateMacroApiClient/);
+  assert.match(route, /resolveMacroDecision/);
+  assert.match(route, /decision_scope: 'MACRO_GATE_ONLY'/);
+  assert.match(route, /requested_risk_pct/);
+  assert.match(route, /client_id: identity\.clientId/);
+});
+
+test('multi-EA identity is credential-derived, hashed for rate limits and fails closed on ambiguity', () => {
+  const auth = read('../lib/macroApiAuth.ts');
+  assert.match(auth, /timingSafeEqual/);
+  assert.match(auth, /MACRO_API_CLIENT_KEYS/);
+  assert.match(auth, /rateLimitKey/);
+  assert.match(auth, /matches\.length !== 1/);
+  assert.doesNotMatch(auth, /request\.headers\.get\(['"]x-macro-client-id/);
+});
+
+test('proposal decision engine has explicit APPROVE REDUCE REJECT and ABSTAIN semantics', () => {
+  const engine = read('../lib/macroDecision.ts');
+  for (const verdict of ['APPROVE', 'REDUCE', 'REJECT', 'ABSTAIN']) assert.ok(engine.includes(verdict));
+  assert.match(engine, /requestedRiskPct > input\.riskCeilingPct/);
+  assert.match(engine, /riskCeilingPct: input\.riskCeilingPct/);
+});

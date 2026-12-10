@@ -1,6 +1,7 @@
 import 'server-only';
 
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { authenticateMacroApiClient } from '@/lib/macroApiAuth';
 import { NextResponse } from 'next/server';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { generatePairDossier, G8_PAIRS } from '@/lib/macro/dossierEngine';
@@ -22,21 +23,17 @@ import { getGlobalKillSwitchState } from '@/lib/quant/globalKillSwitch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function safeEqual(left: string, right: string): boolean {
-  const a = Buffer.from(left, 'utf8');
-  const b = Buffer.from(right, 'utf8');
-  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
-}
-
-async function authenticate(request: Request): Promise<string | null> {
+function authenticate(request: Request): { clientId: string; rateLimitKey: string } | null {
   const authorization = request.headers.get('authorization')?.trim() ?? '';
   const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
   const candidate = (request.headers.get('x-macro-key')?.trim() || bearer).trim();
   if (!candidate) return null;
 
-  const secret = process.env.MACRO_API_TOKEN?.trim();
-  if (!secret || secret.length < 32 || !safeEqual(candidate, secret)) return null;
-  return `service:${createHash('sha256').update(secret).digest('hex').slice(0, 16)}`;
+  return authenticateMacroApiClient(
+    candidate,
+    process.env.MACRO_API_CLIENT_KEYS,
+    process.env.MACRO_API_TOKEN,
+  );
 }
 
 async function consumePersistentRateLimit(key: string, limit: number): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
@@ -92,7 +89,7 @@ export async function GET(request: Request) {
   try {
     const [ipLimit, identityLimit] = await Promise.all([
       consumePersistentRateLimit(`ip:${ip}`, 60),
-      consumePersistentRateLimit(identity, 30),
+      consumePersistentRateLimit(identity.rateLimitKey, 30),
     ]);
     if (!ipLimit.allowed || !identityLimit.allowed) {
       const retryAfter = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSeconds, identityLimit.allowed ? 0 : identityLimit.retryAfterSeconds);

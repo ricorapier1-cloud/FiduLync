@@ -55,6 +55,57 @@ The adapter does not replace an EA's risk controls. The EA must apply its own st
 - Never enter an investor password into MacroLync. Use the official MT5 terminal login and separate account publisher where required.
 - Do not commit API secrets to source control. Rotate any secret exposed in source control.
 
+
+## Universal multi-EA API v3
+
+The canonical proposal-aware endpoint is `GET /api/v3/macro-context`. It preserves the v1/v2 endpoints and returns the shared research context plus a proposal-specific macro governance verdict. It does not accept orders and does not inspect an EA's strategy.
+
+Example request:
+
+```http
+GET /api/v3/macro-context?symbol=EURUSD&direction=BUY&requested_risk_pct=0.25
+Authorization: Bearer <EA_CLIENT_TOKEN>
+```
+
+Required query fields:
+- `symbol`: a currently supported instrument.
+- `direction`: `BUY` or `SELL`, representing the EA's independently generated proposal.
+- `requested_risk_pct`: positive risk percentage, e.g. `0.25` means 0.25% of equity.
+
+The response includes:
+- `research_context`: fundamental research, not an entry signal.
+- `execution_clearance.decision`: `APPROVE`, `REDUCE`, `REJECT`, or `ABSTAIN`.
+- `execution_clearance.risk_ceiling_pct`: never increases the EA's requested risk.
+- `execution_clearance.reason_codes`: machine-readable explanation.
+- `data_integrity`: explicit point-in-time and calendar verification state.
+- `client_id`: the authenticated client identity, never its credential.
+
+### Per-EA credentials and rate-limit isolation
+
+For independent EA identity and rate limits, configure the Vercel server environment variable `MACRO_API_CLIENT_KEYS` as a JSON object mapping stable client IDs to unique random secrets of at least 32 characters:
+
+```json
+{
+  "mt5-eurusd-system-a": "<unique-random-secret-at-least-32-characters>",
+  "mt5-usdjpy-system-b": "<different-unique-random-secret-at-least-32-characters>"
+}
+```
+
+Keep this value in Vercel environment variables only; never commit real credentials, put them in browser code, or log them. Each request is authenticated by its bearer token or `x-macro-key` header. The server derives the client identity from the matched secret, hashes the credential for rate-limit identity, and never trusts a caller-supplied client ID. Duplicate credentials or malformed client-key configuration fail closed.
+
+The existing `MACRO_API_TOKEN` remains supported as the backward-compatible `legacy` client. It should be rotated to a unique per-EA credential when practical. Configure credentials for each client separately and revoke a client by removing its mapping and redeploying the environment.
+
+Each authenticated client receives its own 30-requests-per-minute identity limit; the shared IP protection limit remains in place. The v1 and v2 contracts remain available for existing integrations.
+
+### Decision semantics
+
+- `APPROVE`: the macro gate permits the proposed direction within the returned ceiling.
+- `REDUCE`: the direction is permitted, but requested risk exceeds the macro ceiling; the EA may reduce risk or skip.
+- `REJECT`: a verified hard restriction or direction conflict blocks the proposal.
+- `ABSTAIN`: evidence, calendar, point-in-time integrity, or execution governance is not sufficiently verified.
+
+An EA must fail closed on HTTP errors, malformed responses, unknown schema versions, `REJECT`, and `ABSTAIN`. Even after `APPROVE`, its own technical and broker-safety checks remain mandatory.
+
 ## Fail-closed behaviour
 A timeout, HTTP error, invalid schema, stale context, missing required calendar verification, invalid direction, unavailable risk cap, or unverified data must never result in approval. The EA should log the reason code and skip the proposed trade. The adapter never closes existing positions; emergency handling remains an explicit EA policy decision.
 
