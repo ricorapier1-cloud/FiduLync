@@ -12,15 +12,8 @@ import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/fresh
 import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
 import { classifyDirectionalEvidence, resolveDossierRegime } from '@/lib/macro/dossierEvidence';
 
-export const G8_PAIRS = [
-  'EURUSD', 'USDJPY', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDCAD', 'USDCHF',
-  'EURJPY', 'GBPJPY', 'AUDJPY', 'CADJPY', 'CHFJPY', 'NZDJPY',
-  'EURGBP', 'EURAUD', 'EURCAD', 'EURCHF', 'EURNZD',
-  'GBPAUD', 'GBPCAD', 'GBPCHF', 'GBPNZD',
-  'AUDCAD', 'AUDCHF', 'AUDNZD',
-  'CADCHF', 'NZDCAD', 'NZDCHF',
-  'XAUUSD',
-] as const;
+import { G8_PAIRS } from './supportedSymbols';
+export { G8_PAIRS } from './supportedSymbols';
 
 export function generatePairDossier(snapshot: MacroSnapshot, symbol: string): PairDossier {
   const normSymbol = symbol.trim().toUpperCase();
