@@ -50,3 +50,16 @@ test('platform per-trade risk ceiling is centrally defined and enforced by v1 an
   assert.match(route, /MACROLYNC_MAX_RISK_PER_TRADE_PCT/);
   assert.match(decision, /Math\.min\([\s\S]*MACROLYNC_MAX_RISK_PER_TRADE_PCT/);
 });
+
+test('universal v3 contract surfaces account-bound EA telemetry with explicit source quality', () => {
+  const route = read('../app/api/v3/macro-context/route.ts');
+  const intake = read('../app/api/v1/ea-market-telemetry/route.ts');
+  const store = read('../lib/quant/eaMarketTelemetryStore.ts');
+  assert.match(route, /getLatestEAMarketTelemetry/);
+  assert.match(route, /market_telemetry:/);
+  assert.match(route, /ACCOUNT_NOT_BOUND/);
+  assert.match(route, /MONITORING_ONLY_UNTIL_INDEPENDENT_SOURCE_VERIFICATION/);
+  assert.match(intake, /identity\.accountKey/);
+  assert.match(store, /eq\('client_id', clientId\)/);
+  assert.match(store, /eq\('account_key', accountKey\)/);
+});

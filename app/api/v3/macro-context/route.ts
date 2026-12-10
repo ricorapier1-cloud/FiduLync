@@ -4,6 +4,7 @@ import { authenticateMacroApiClient } from '@/lib/macroApiAuth';
 import { resolveMacroDecision } from '@/lib/macroDecision';
 import { G8_PAIRS } from '@/lib/macro/dossierEngine';
 import type { MacroContextV2Payload } from '@/types/desk';
+import { getLatestEAMarketTelemetry } from '@/lib/quant/eaMarketTelemetryStore';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,6 +50,20 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Macro API client identity could not be verified.' }, { status: 401, headers });
   }
 
+  let marketTelemetry: Awaited<ReturnType<typeof getLatestEAMarketTelemetry>> = null;
+  if (identity.accountKey) {
+    try {
+      marketTelemetry = await getLatestEAMarketTelemetry(identity.clientId, identity.accountKey, symbol);
+    } catch (error) {
+      console.error('Macro v3 market telemetry lookup failed:', error);
+      return NextResponse.json({ error: 'Market telemetry store unavailable; no execution decision can be verified.' }, { status: 503, headers });
+    }
+  }
+  const telemetryAgeMs = marketTelemetry ? Date.now() - Date.parse(marketTelemetry.timestampUtc) : null;
+  const marketTelemetryStatus = !identity.accountKey ? 'ACCOUNT_NOT_BOUND'
+    : !marketTelemetry ? 'UNAVAILABLE'
+      : telemetryAgeMs !== null && telemetryAgeMs >= -10_000 && telemetryAgeMs <= 30_000 ? 'FRESH' : 'STALE';
+
   const research = payload.research_context;
   const clearance = payload.execution_clearance;
   const evidenceVerified = research.point_in_time_integrity.status === 'VERIFIED';
@@ -88,6 +103,14 @@ export async function GET(request: Request) {
       status: evidenceVerified && calendarVerified ? 'VERIFIED' : 'UNVERIFIED',
       point_in_time_status: research.point_in_time_integrity.status,
       calendar_verified: calendarVerified,
+    },
+    market_telemetry: {
+      status: marketTelemetryStatus,
+      source_quality: marketTelemetry?.sourceQuality ?? null,
+      timestamp_utc: marketTelemetry?.timestampUtc ?? null,
+      age_seconds: telemetryAgeMs === null ? null : Math.max(0, Math.round(telemetryAgeMs / 1000)),
+      metrics: marketTelemetry?.metrics ?? null,
+      decision_use: 'MONITORING_ONLY_UNTIL_INDEPENDENT_SOURCE_VERIFICATION',
     },
   }, { status: 200, headers });
 }

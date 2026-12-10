@@ -105,6 +105,40 @@ The existing `MACRO_API_TOKEN` remains supported as the backward-compatible `leg
 
 Each authenticated client receives its own 30-requests-per-minute identity limit; the shared IP protection limit remains in place. The v1 and v2 contracts remain available for existing integrations.
 
+### EA-neutral market telemetry intake
+
+Each authenticated EA client can publish its own normalized observations to `POST /api/v1/ea-market-telemetry`. The request uses the same bearer credential as its v3 macro request and is accepted only when the server-side client mapping includes an explicit `account_key` binding. The server derives both `client_id` and `account_key`; caller-supplied identity fields are ignored.
+
+Example payload shape:
+
+```json
+{
+  "symbol": "EURUSD",
+  "timestampUtc": "2026-12-10T12:00:00.000Z",
+  "metrics": {
+    "atrRatio": 1.0,
+    "realizedRangeRatio": 1.0,
+    "volatilityZ": 0.0,
+    "spreadRatio": 1.0,
+    "spreadRobustZ": 0.0,
+    "tickGapSeconds": 1.0,
+    "expectedTickGapSeconds": 1.0,
+    "usdImpulseZ": 0.0,
+    "crossPairDislocationBps": 0.0,
+    "crossPairDislocationZ": 0.0,
+    "trendSlopeInflection": false,
+    "dailyLossPct": 0.0,
+    "hwmDrawdownPct": 0.0,
+    "marginUsagePct": 5.0,
+    "fiveMinuteDrawdownVelocityPct": 0.0
+  }
+}
+```
+
+All metrics are required, finite, bounded, and timestamped in UTC. Observations older than 30 seconds or more than 10 seconds in the future are rejected. Duplicate client/symbol/timestamp observations are rejected. Read the latest client-bound observation with `GET /api/v1/ea-market-telemetry?symbol=EURUSD`.
+
+The v3 response exposes `market_telemetry.status` as `FRESH`, `STALE`, `UNAVAILABLE`, or `ACCOUNT_NOT_BOUND`. Its source quality is explicitly `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`. These values are monitoring evidence only at this stage: they must not be represented as independent broker or exchange verification, and they do not independently authorize a trade. MacroLync must only promote this feed into a hard risk gate after an independent reference source and timestamp alignment have been established.
+
 ### Capital-preservation ceiling
 
 The current platform-wide maximum per-trade macro risk ceiling is 0.25% of equity. A lower market/account governance ceiling takes precedence, and elevated-risk conditions may reduce it further. The API never raises an EA's requested risk. Each EA must independently enforce its own lower limit and aggregate open-risk ceiling (initial policy: 0.50% aggregate open risk); MacroLync cannot verify aggregate risk unless the EA supplies complete, trusted account telemetry.
