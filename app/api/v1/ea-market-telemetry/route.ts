@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { consumeRequestRateLimit, readBoundedJson } from '@/lib/serverRequestSecurity';
 import { parseEAMarketTelemetry } from '@/lib/quant/eaMarketTelemetry';
 import { getLatestEAMarketTelemetry } from '@/lib/quant/eaMarketTelemetryStore';
+import { G8_PAIRS } from '@/lib/macro/dossierEngine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -106,18 +107,9 @@ export async function GET(request: Request) {
   if ('response' in auth) return auth.response;
 
   const symbol = (new URL(request.url).searchParams.get('symbol') ?? '').trim().toUpperCase();
-  const parsed = parseEAMarketTelemetry({
-    symbol,
-    timestampUtc: new Date().toISOString(),
-    metrics: {
-      atrRatio: 0, realizedRangeRatio: 0, volatilityZ: 0, spreadRatio: 0,
-      spreadRobustZ: 0, tickGapSeconds: 0, expectedTickGapSeconds: 1,
-      usdImpulseZ: 0, crossPairDislocationBps: 0, crossPairDislocationZ: 0,
-      trendSlopeInflection: false, dailyLossPct: 0, hwmDrawdownPct: 0,
-      marginUsagePct: 0, fiveMinuteDrawdownVelocityPct: 0,
-    },
-  });
-  if (!parsed.ok) return NextResponse.json({ error: 'Unsupported symbol.' }, { status: 400, headers });
+  if (!G8_PAIRS.includes(symbol as typeof G8_PAIRS[number])) {
+    return NextResponse.json({ error: 'Unsupported symbol.' }, { status: 400, headers });
+  }
 
   try {
     const latest = await getLatestEAMarketTelemetry(auth.identity.clientId, auth.identity.accountKey, symbol);
