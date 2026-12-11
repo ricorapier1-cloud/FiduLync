@@ -2,6 +2,10 @@
 
 FiduLync is a private, single-operator quantitative macro-fundamental research platform. It researches the economic, monetary-policy, positioning and cross-asset forces that influence FX and precious-metals markets.
 
+## Governing constitution
+
+The binding engineering and operating standard is [MacroLync Quantitative Trading Constitution V1.00](docs/MACROLYNC_QUANTITATIVE_TRADING_CONSTITUTION_V1.md). It governs all current and future compatible EAs, data integrity, fail-closed decisions, independent portfolio risk controls, validation, security and production releases.
+
 ## Product boundary
 
 **FiduLync owns macro-fundamental research and research context. Connected EAs own trading.**
