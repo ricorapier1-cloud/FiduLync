@@ -27,7 +27,7 @@ async function accountFor(login: number, server: string) {
 export async function POST(req: Request) {
  if (!auth(req)) return invalid('Unauthorized bridge request.',401);
  let body: unknown; try { body = await req.json(); } catch { return invalid('Malformed JSON.'); }
- if (!isObj(body) || body.schema_version !== '1.0' || !Number.isSafeInteger(body.ts) || !num(body.account,1,Number.MAX_SAFE_INTEGER)
+ if (!isObj(body) || body.schema_version !== '1.0' || !Number.isSafeInteger(body.ts) || !num(body.account,1,Number.MAX_SAFE_INTEGER) || !Number.isSafeInteger(body.account)
   || typeof body.server !== 'string' || !body.server.trim() || body.server.length > 128
   || typeof body.currency !== 'string' || !/^[A-Z]{3}$/.test(body.currency)
   || !num(body.balance,0) || !num(body.equity,0) || !num(body.margin,0) || !num(body.free_margin,0)
