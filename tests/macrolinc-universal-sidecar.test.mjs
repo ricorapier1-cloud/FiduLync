@@ -39,3 +39,10 @@ test('public MT5 distribution files contain no embedded credentials',()=>{
 test('production sidecar authentication fails closed when no bridge credential is configured',()=>{
  const route=read('app/api/macrolync/telemetry/route.ts');assert.match(route,/process\.env\.NODE_ENV !== 'production' && !requireConfigured/);assert.match(route,/MT5_ACCOUNT_INGEST_TOKEN/);
 });
+
+test('dashboard heartbeat is computed at read time without changing governance rules',()=>{
+ const route=read('app/api/macrolync/accounts/route.ts');assert.match(route,/<=180000\?'ONLINE':'STALE'/);assert.doesNotMatch(route,/from\('macrolinc_governance_rules'\).*update/);
+});
+test('status endpoint is separately addressable at the required V1 path',()=>{
+ assert.match(read('app/api/macrolync/status/route.ts'),/export \{ GET \} from '..\/telemetry\/route'/);
+});
