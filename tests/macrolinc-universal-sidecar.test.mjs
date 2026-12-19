@@ -21,7 +21,7 @@ test('database migration creates isolated accounts, EA instances, append-only sn
 });
 test('MT5 bridge is timer-polled and never places or modifies orders',()=>{
  const bridge=read('public/mt5/MacroLync_Bridge_V1_0.mq5');
- assert.match(bridge,/EventSetTimer\(MathMax\(60,InpPollSeconds\)\)/);assert.match(bridge,/void OnTimer\(\)/);
+ assert.match(bridge,/EventSetTimer\(\(int\)MathMax\(60,InpPollSeconds\)\)/);assert.match(bridge,/void OnTimer\(\)\{ML_Poll\(\);\}/);assert.doesNotMatch(bridge,/OnInit\(\)[^\n]*ML_Poll/);
  assert.doesNotMatch(bridge,/OrderSend|CTrade|PositionModify|PositionClose/);
  assert.match(bridge,/api\/macrolync\/telemetry/);
 });
