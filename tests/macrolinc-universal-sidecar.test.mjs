@@ -6,7 +6,7 @@ test('V1 sidecar exposes telemetry POST, status GET and guarded governance PUT',
  const route=read('app/api/macrolync/telemetry/route.ts');
  assert.match(route,/export async function POST/);assert.match(route,/export async function GET/);assert.match(route,/export async function PUT/);
  assert.match(route,/schema_version:'1\.0'/);assert.match(route,/risk_mult:normRisk/);
- assert.match(route,/confirm_dangerous!==true/);assert.match(route,/account_login,broker_server/);
+ assert.match(route,/confirm_dangerous!==true/);assert.match(route,/consumeRequestRateLimit/);assert.match(route,/macrolinc_ingest_terminal_telemetry/);
 });
 test('status endpoint returns safe neutral defaults for an undiscovered account',()=>{
  const route=read('app/api/macrolync/telemetry/route.ts');
@@ -34,4 +34,8 @@ test('public MT5 distribution files contain no embedded credentials',()=>{
  for(const p of ['public/mt5/MacroLync_Bridge_V1_0.mq5','public/mt5/MacroLync_Client.mqh']){
   const source=read(p);assert.doesNotMatch(source,/Bearer [A-Za-z0-9_-]{24,}/);assert.doesNotMatch(source,/MT5_ACCOUNT_INGEST_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
  }
+});
+
+test('production sidecar authentication fails closed when no bridge credential is configured',()=>{
+ const route=read('app/api/macrolync/telemetry/route.ts');assert.match(route,/process\.env\.NODE_ENV !== 'production' && !requireConfigured/);assert.match(route,/MT5_ACCOUNT_INGEST_TOKEN/);
 });
