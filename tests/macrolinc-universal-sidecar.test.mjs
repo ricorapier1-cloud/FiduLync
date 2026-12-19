@@ -28,7 +28,7 @@ test('MT5 bridge is timer-polled and never places or modifies orders',()=>{
 test('MT5 client applies most-specific rule precedence from local GlobalVariables',()=>{
  const client=read('public/mt5/MacroLync_Client.mqh');
  assert.match(client,/keys\[0\]="M"/);assert.match(client,/keys\[1\]="M"/);assert.match(client,/keys\[2\]="S"/);assert.match(client,/keys\[3\]="G"/);
- assert.doesNotMatch(client,/WebRequest/);
+ assert.doesNotMatch(client,/WebRequest/);assert.match(client,/ML_EvaluateProposal/);assert.match(client,/ML_SIDECAR_REJECT/);
 });
 test('public MT5 distribution files contain no embedded credentials',()=>{
  for(const p of ['public/mt5/MacroLync_Bridge_V1_0.mq5','public/mt5/MacroLync_Client.mqh']){
