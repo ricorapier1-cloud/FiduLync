@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/serverSupabase';
 export const runtime='nodejs'; export const dynamic='force-dynamic';
 export async function GET(request:Request){
  const expected=(process.env.MACROLYNC_BRIDGE_TOKEN??'').trim();
+ if(!expected)return NextResponse.json({error:'Configure MACROLYNC_BRIDGE_TOKEN before exposing private account telemetry.'},{status:503});
  if(expected){const h=request.headers.get('authorization')??'';const got=h.startsWith('Bearer ')?h.slice(7).trim():'';const a=Buffer.from(got),b=Buffer.from(expected);if(!a.length||a.length!==b.length||!timingSafeEqual(a,b))return NextResponse.json({error:'Unauthorized'},{status:401});}
  try{
   const db=getSupabaseAdmin();
