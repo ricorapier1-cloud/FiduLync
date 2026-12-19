@@ -169,7 +169,7 @@ The bridge posts a schema-versioned account snapshot to `POST /api/macrolync/tel
 
 The V1.0 tables are `macrolinc_accounts`, `macrolinc_ea_instances`, `macrolinc_telemetry_snapshots`, and `macrolinc_governance_rules`. The snapshot table is append-only and records the macro snapshot available at receipt time. Missing macro data is labelled unavailable, never replaced by synthetic values.
 
-**Security:** `MACROLYNC_BRIDGE_TOKEN` may be omitted only for local development/bootstrap. Production requests fail closed when it is unset; configure a unique random token of at least 32 characters as `MACROLYNC_BRIDGE_TOKEN` in Vercel before use. For compatibility, the existing `MT5_ACCOUNT_INGEST_TOKEN` is accepted when the new variable is absent. The dashboard data endpoint and governance writes require one of these configured tokens. Before attaching a bridge to a VPS, set a unique random token of at least 32 characters in Vercel and enter the same value in the bridge input. Never put it in either distributed source file. Dashboard reads and writes use that same token when configured.
+**Security:** `MACROLYNC_BRIDGE_TOKEN` (or the compatibility variable `MT5_ACCOUNT_INGEST_TOKEN`) is the terminal-to-server ingest/status credential. In production it must be configured before the bridge is used; the endpoint fails closed when neither exists. Enter this token only in the Bridge EA input on the MT5 terminal/VPS. It is never embedded in the downloadable `.mq5` or `.mqh` files and must never be pasted into the browser dashboard. The dashboard uses the separate `MT5_ACCOUNT_READ_TOKEN`, exchanged for the short-lived Secure/HttpOnly/SameSite=Strict browser session at `/api/v1/account-session`. Dashboard account reads and governance writes use that cookie. Bridge telemetry POST and bridge status GET continue to require the ingest bearer token. Never reuse the same random secret for both roles.
 
 **Discovery limits:** the terminal sidecar can auto-discover magic numbers visible in current open positions and the seven-day closed-deal history. MT5 does not expose a supported API for enumerating every attached EA instance, so an idle EA that has never traded cannot be identified unless that EA explicitly publishes a local registration GlobalVariable. The generic bridge reports loss streak from recent closed deals; per-EA cooldown and Sovereign Shield state are not knowable for arbitrary third-party EAs unless they publish those values. Treat an absent lock report as unknown/not reported, not proof that the EA's local shield is clear.
 
@@ -203,3 +203,15 @@ double permittedRiskPct=MathMin(requestedRiskPct,
 The function reads terminal GlobalVariables only; it performs no HTTP, file or broker operations. Neutral/stale cache is pass-through (bias 0, risk multiplier 1, pause false), so an absent governance update does not double-filter a locally guarded strategy. A pause rule must be checked only in the new-entry path, never before open-position SL, watchdog or trailing-stop maintenance.
 
 The older `MacroLyncEAAdapter.mqh` / `MacroLyncBridge.mqh` pair is the legacy direct-HTTP integration and is not the V1.0 sidecar path. The V1.0 client governs the explicit account/EA/symbol overrides in this specification; it does not reproduce every legacy macro-context field. Any existing EA source that still includes the legacy bridge must be migrated to the network-free client before that EA can be described as network-free. No standalone EA source was present in this repository to modify automatically.
+
+
+## No-Windows preparation and terminal requirement
+
+MacroLync's backend, database, dashboard, account discovery, governance UI and static MT5 file distribution can be configured and audited without a Windows computer. The Android MT5 mobile app cannot install or execute custom MQL5 Expert Advisors or include files. Therefore, without access to a Windows MT5 desktop terminal or compatible Windows VPS, no live MT5 sidecar heartbeat can be established and no MQL5 compilation or broker forward test can be claimed.
+
+Until a terminal is available:
+- Use the web dashboard for configuration and review only; it will correctly show no account or an awaiting-first-sync state when telemetry has not arrived.
+- Do not enter broker master/investor passwords into MacroLync.
+- Keep the bridge ingest token private and do not place it in browser storage, source control, screenshots, or chat.
+- Do not treat a successful web build as proof that the MQL5 files compile.
+- When a Windows MT5 terminal/VPS becomes available, compile the Bridge and Client in MetaEditor, run on a demo account first, confirm the first accepted telemetry and 60-second heartbeat, then test governance rules with a non-live EA before considering any live use.
