@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 type EA={magic:number;symbols:string[];open_positions:number;open_lots:number;floating_net:number;closed_deals_7d:number;realized_net_7d:number;loss_streak:number;cooldown_until:number;sovereign_locked:boolean;last_seen_at:string};
 type Snap={ts:number;equity:number;floating_net:number;macro_regime_snapshot:Record<string,unknown>};
 type Account={id:string;account_login:number;broker_server:string;currency:string;balance:number;equity:number;margin:number;free_margin:number;total_open_positions:number;total_floating_net:number;last_seen_at:string;heartbeat_state:'ONLINE'|'STALE';eas:EA[];snapshots:Snap[]};
@@ -9,8 +9,7 @@ function highImpactEvents(s:Snap){const list=s.macro_regime_snapshot.catalysts;i
 export default function MacroLyncBridgePage(){
  const [accounts,setAccounts]=useState<Account[]>([]);const [clock,setClock]=useState(0);const [selected,setSelected]=useState('');const [readToken,setReadToken]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const [bias,setBias]=useState('0');const [risk,setRisk]=useState(1);const [pause,setPause]=useState(false);const [scope,setScope]=useState<'account'|'ea'|'symbol'>('account');const [magic,setMagic]=useState('');const [symbol,setSymbol]=useState('');
- const headers=useMemo(()=>({}),[]);
- const refresh=useCallback(async()=>{setBusy(true);try{const r=await fetch('/api/macrolync/accounts',{cache:'no-store',credentials:'same-origin'});const d=await r.json() as Payload;if(!r.ok)throw new Error(d.error??'Could not load telemetry');setAccounts(d.accounts??[]);if(!selected&&d.accounts?.[0])setSelected(d.accounts[0].id);setError('');}catch(e){setError(e instanceof Error?e.message:'Telemetry unavailable');}finally{setBusy(false);}},[headers,selected]);
+ const refresh=useCallback(async()=>{setBusy(true);try{const r=await fetch('/api/macrolync/accounts',{cache:'no-store',credentials:'same-origin'});const d=await r.json() as Payload;if(!r.ok)throw new Error(d.error??'Could not load telemetry');setAccounts(d.accounts??[]);if(!selected&&d.accounts?.[0])setSelected(d.accounts[0].id);setError('');}catch(e){setError(e instanceof Error?e.message:'Telemetry unavailable');}finally{setBusy(false);}},[selected]);
  useEffect(()=>{let active=true;const start=window.setTimeout(()=>{void fetch('/api/v1/account-session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.json()).then((s:{authenticated?:boolean})=>{if(active&&s.authenticated)void refresh();}).catch(()=>{if(active)setError('Private dashboard session could not be checked.');});},0);const t=window.setInterval(()=>void refresh(),60000);return()=>{active=false;window.clearTimeout(start);window.clearInterval(t);};},[refresh]);
  useEffect(()=>{const start=window.setTimeout(()=>setClock(Date.now()),0);const t=window.setInterval(()=>setClock(Date.now()),15000);return()=>{window.clearTimeout(start);window.clearInterval(t);};},[]);
  const account=accounts.find(a=>a.id===selected)??accounts[0];
