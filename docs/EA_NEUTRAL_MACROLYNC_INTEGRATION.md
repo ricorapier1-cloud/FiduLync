@@ -157,3 +157,20 @@ A timeout, HTTP error, invalid schema, stale context, missing required calendar 
 
 ## Verification boundary
 JavaScript/TypeScript CI can test the interface contract and API, but cannot compile MQL5. Actual compilation requires MetaEditor on Windows MT5 or a Windows VPS. Before live use, compile the adapter with each EA, run Strategy Tester validation, and complete demo forward testing. A successful web deployment does not certify MQL5 compilation or strategy profitability.
+
+## MacroLync V1.0 universal 60-second sidecar
+
+The universal sidecar distribution is available from the dashboard at `/bridge`:
+
+- `/mt5/MacroLync_Bridge_V1_0.mq5` → MT5 `MQL5/Experts/`
+- `/mt5/MacroLync_Client.mqh` → MT5 `MQL5/Include/`
+
+The bridge posts a schema-versioned account snapshot to `POST /api/macrolync/telemetry` and reads `GET /api/macrolync/status?account=<login>&server=<server>` every 60 seconds. The status contract is `schema_version`, `updated_at`, `global`, and `overrides`. Rule precedence in the local client is magic+symbol, magic, symbol, then account global. Governance rules are entry-only; they do not carry orders, entry signals, stop-loss prices or take-profit prices.
+
+The V1.0 tables are `macrolinc_accounts`, `macrolinc_ea_instances`, `macrolinc_telemetry_snapshots`, and `macrolinc_governance_rules`. The snapshot table is append-only and records the macro snapshot available at receipt time. Missing macro data is labelled unavailable, never replaced by synthetic values.
+
+**Security:** `MACROLYNC_BRIDGE_TOKEN` is optional only for initial bootstrap. With the variable unset, the endpoints accept unauthenticated requests; this is not suitable for unattended or public production telemetry because account data can be spoofed. Before attaching a bridge to a VPS, set a unique random token of at least 32 characters in Vercel and enter the same value in the bridge input. Never put it in either distributed source file. Dashboard reads and writes use that same token when configured.
+
+**Discovery limits:** the terminal sidecar can auto-discover magic numbers visible in current open positions and the seven-day closed-deal history. MT5 does not expose a supported API for enumerating every attached EA instance, so an idle EA that has never traded cannot be identified unless that EA explicitly publishes a local registration GlobalVariable. The generic bridge reports loss streak from recent closed deals; per-EA cooldown and Sovereign Shield state are not knowable for arbitrary third-party EAs unless they publish those values. Treat an absent lock report as unknown/not reported, not proof that the EA's local shield is clear.
+
+**Cadence:** MQL5 `WebRequest()` is synchronous. The sidecar calls it only from `OnTimer()` at a minimum 60-second cadence with a bounded timeout. It does not use `OnTick()`, and trading EAs consume cached terminal GlobalVariables through the network-free client include. Local stops, trailing stops, watchdogs and other position protection remain autonomous. Compile and forward-test the files in MetaEditor on a demo terminal before live deployment.
