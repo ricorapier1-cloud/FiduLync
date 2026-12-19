@@ -373,7 +373,7 @@ export default function AccountsPage() {
             </Link>
           </div>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
-            The recommended integration is now the V1.0 universal sidecar. It discovers account and reported MagicNumber telemetry on a 60-second timer and keeps trading EAs network-free through the local client include. The older account publisher below is a legacy telemetry path and is not required for the V1.0 sidecar.
+            The recommended integration is now the V1.0 universal sidecar. It discovers account and reported MagicNumber telemetry on a 60-second timer and keeps trading EAs network-free through the local client include. The older account publisher is a separate legacy integration and is not required for the V1.0 sidecar.
           </p>
           <p className="mt-3 text-xs leading-5 text-amber-200/90">
             No MT5 terminal is connected from this browser. Account data remains unavailable until the sidecar is installed and running on a supported MT5 desktop terminal or VPS.
