@@ -46,34 +46,15 @@ export async function POST(req: Request) {
  }
  try {
   const db = getSupabaseAdmin();
-  const {data: account,error: accountError} = await db.from('macrolinc_accounts').upsert({
-   account_login: body.account, broker_server: body.server.trim(), currency: body.currency,
-   balance: body.balance, equity: body.equity, margin: body.margin, free_margin: body.free_margin,
-   total_open_positions: body.total_open_positions, total_floating_net: body.total_floating_net,
-   last_seen_at: new Date(ts*1000).toISOString(), updated_at: new Date().toISOString()
-  },{onConflict:'account_login,broker_server'}).select('id').single();
-  if (accountError || !account) throw accountError ?? new Error('Account upsert returned no row.');
-  for (const ea of eas) {
-   const {error} = await db.from('macrolinc_ea_instances').upsert({
-    account_id:account.id, magic:ea.magic, symbols:ea.symbols, open_positions:ea.open_positions, open_lots:ea.open_lots,
-    floating_net:ea.floating_net, closed_deals_7d:ea.closed_deals_7d, realized_net_7d:ea.realized_net_7d,
-    loss_streak:ea.loss_streak, cooldown_until:ea.cooldown_until, sovereign_locked:ea.sovereign_locked,
-    last_seen_at:new Date(ts*1000).toISOString(), updated_at:new Date().toISOString()
-   },{onConflict:'account_id,magic'});
-   if(error) throw error;
-  }
   let macro: Obj = { state:'UNAVAILABLE', captured_at_utc:new Date().toISOString() };
   try {
    const snapshot = await getMacroSnapshot();
    macro = { as_of_utc:snapshot.asOf, regime:snapshot.regime, currencies:snapshot.currencies, catalysts:snapshot.catalysts,
     vix:snapshot.vix, source_quality:'CURRENT_MACRO_SNAPSHOT' };
   } catch { /* unavailable is explicit, never fabricate a regime */ }
-  const {error:snapshotError}=await db.from('macrolinc_telemetry_snapshots').insert({
-   account_id:account.id, ts, balance:body.balance, equity:body.equity, floating_net:body.total_floating_net,
-   total_open_positions:body.total_open_positions, eas_payload:eas, macro_regime_snapshot:macro
-  });
-  if(snapshotError) throw snapshotError;
-  return NextResponse.json({status:'TELEMETRY_ACCEPTED',account_id:account.id,discovered_eas:eas.length,macro_snapshot_state:macro.state ?? 'CAPTURED'},{status:200,headers});
+  const {data:accountId,error:ingestError}=await db.rpc('macrolinc_ingest_terminal_telemetry',{p_payload:body,p_macro:macro});
+  if(ingestError || !accountId) throw ingestError ?? new Error('Atomic telemetry ingest returned no account id.');
+  return NextResponse.json({status:'TELEMETRY_ACCEPTED',account_id:accountId,discovered_eas:eas.length,macro_snapshot_state:macro.state ?? 'CAPTURED'},{status:200,headers});
  } catch(error) { console.error('MacroLync sidecar telemetry persistence failed:',error); return invalid('Telemetry could not be durably persisted.',503); }
 }
 export async function GET(req: Request) {
