@@ -52,8 +52,10 @@ export async function POST(req: Request) {
   let macro: Obj = { state:'UNAVAILABLE', captured_at_utc:new Date().toISOString() };
   try {
    const snapshot = await getMacroSnapshot();
-   macro = { as_of_utc:snapshot.asOf, regime:snapshot.regime, currencies:snapshot.currencies, catalysts:snapshot.catalysts,
-    vix:snapshot.vix, source_quality:'CURRENT_MACRO_SNAPSHOT' };
+   macro = { as_of_utc:snapshot.asOf, source:snapshot.source, regime:snapshot.regime, currencies:snapshot.currencies, cot:snapshot.cot,
+    catalysts:snapshot.catalysts, cross_asset:snapshot.crossAsset, country_profiles:snapshot.countryProfiles, provider_status:snapshot.providerStatus,
+    calendar:{source:snapshot.calendarSource,provider:snapshot.calendarProvider,retrieved_at_utc:snapshot.calendarRetrievedAtUtc,coverage_end_utc:snapshot.calendarCoverageEndUtc,coverage_currencies:snapshot.calendarCoverageCurrencies},
+    treasury:snapshot.usTreasury, vix:snapshot.vix, energy_markets:snapshot.energyMarkets, usd_broad_index:snapshot.usdBroadIndex, source_quality:snapshot.source };
   } catch { /* unavailable is explicit, never fabricate a regime */ }
   const {data:accountId,error:ingestError}=await db.rpc('macrolinc_ingest_terminal_telemetry',{p_payload:{...body,eas},p_macro:macro});
   if(ingestError || !accountId) throw ingestError ?? new Error('Atomic telemetry ingest returned no account id.');
