@@ -174,6 +174,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
         <a className="macro-refresh" href="#positioning">07 / POSITIONING</a>
         <a className="macro-refresh" href="#desk-terminal">08 / BRIDGE MONITORING</a>
         <a className="macro-refresh" href="#health">09 / DATA HEALTH</a>
+        <a className="macro-refresh" href="/bridge">10 / UNIVERSAL MT5 SIDECar</a>
       </nav>
 
       <PairOpportunityBoard onSelectPair={(symbol) => {
