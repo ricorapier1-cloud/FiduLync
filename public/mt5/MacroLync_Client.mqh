@@ -11,13 +11,13 @@ bool ML_ApplyStatus(string json){
  int gp=StringFind(json,"\"global\"");if(gp<0)return false;
  string global=StringSubstr(json,gp,StringFind(json,"}",gp)-gp+1);
  int bias=(int)StringToInteger(ML_ReadScalar(global,"bias"));double risk=StringToDouble(ML_ReadScalar(global,"risk_mult"));bool pause=ML_ReadScalar(global,"pause_entries")=="true";
- ML_SetRule("G",bias,risk,pause);
+ ML_SetRule("G",bias,risk,pause);GlobalVariableSet("ML_STATUS_TS",TimeLocal());
  int op=StringFind(json,"\"overrides\"");if(op<0)return true;int p=StringFind(json,"[",op)+1;
  while(p>0&&p<StringLen(json)){while(p<StringLen(json)&&(StringGetCharacter(json,p)==' '||StringGetCharacter(json,p)==','))p++;if(p>=StringLen(json)||StringGetCharacter(json,p)==']')break;if(StringGetCharacter(json,p)!='{')return false;int e=StringFind(json,"}",p);if(e<0)return false;string item=StringSubstr(json,p,e-p+1);string m=ML_ReadScalar(item,"magic"),s=ML_ReadScalar(item,"symbol");int b=(int)StringToInteger(ML_ReadScalar(item,"bias"));double r=StringToDouble(ML_ReadScalar(item,"risk_mult"));bool q=ML_ReadScalar(item,"pause_entries")=="true";string ms=ML_IsNull(m)?"":m;string ss=ML_IsNull(s)?"":ML_SafeKey(s);if(ms!=""&&ss!="")ML_SetRule("M"+ms+"_"+ss,b,r,q);else if(ms!="")ML_SetRule("M"+ms,b,r,q);else if(ss!="")ML_SetRule("S"+ss,b,r,q);p=e+1;}
  return true;
 }
 bool ML_GetGovernanceRule(long magic,string symbol,int &bias,double &risk_mult,bool &pause_entries){
- string s=ML_SafeKey(symbol);string keys[4];keys[0]="M"+(string)magic+"_"+s;keys[1]="M"+(string)magic;keys[2]="S"+s;keys[3]="G";string selected="G";
+ if(!GlobalVariableCheck("ML_STATUS_TS")||TimeLocal()-GlobalVariableGet("ML_STATUS_TS")>180){bias=0;risk_mult=1.0;pause_entries=false;return true;}string s=ML_SafeKey(symbol);string keys[4];keys[0]="M"+(string)magic+"_"+s;keys[1]="M"+(string)magic;keys[2]="S"+s;keys[3]="G";string selected="G";
  for(int i=0;i<4;i++){if(GlobalVariableCheck("ML_R_"+keys[i])){selected=keys[i];break;}}
  bias=GlobalVariableCheck("ML_B_"+selected)?(int)GlobalVariableGet("ML_B_"+selected):0;
  risk_mult=GlobalVariableCheck("ML_R_"+selected)?MathMax(0.0,MathMin(1.0,GlobalVariableGet("ML_R_"+selected))):1.0;
