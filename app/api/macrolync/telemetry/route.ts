@@ -37,7 +37,7 @@ export async function POST(req: Request) {
  if (ts < now-180 || ts > now+30) return invalid('Telemetry timestamp is stale or in the future.',422);
  const eas: Obj[] = [];
  for (const item of body.eas) {
-  if (!isObj(item) || !Number.isSafeInteger(item.magic) || !num(item.open_positions,0,100000) || !Number.isInteger(item.open_positions)
+  if (!isObj(item) || !Number.isSafeInteger(item.magic) || Number(item.magic)<0 || !num(item.open_positions,0,100000) || !Number.isInteger(item.open_positions)
    || !num(item.open_lots,0) || !num(item.floating_net) || !num(item.closed_deals_7d,0,100000) || !Number.isInteger(item.closed_deals_7d)
    || !num(item.realized_net_7d) || !num(item.loss_streak,0,100000) || !Number.isInteger(item.loss_streak)
    || !num(item.cooldown_until,0) || !Number.isSafeInteger(item.cooldown_until) || typeof item.sovereign_locked !== 'boolean'
@@ -95,7 +95,7 @@ export async function PUT(req: Request) {
  if (!auth(req, true)) return invalid('Unauthorized bridge request.',401);
  let body: unknown; try {body=await req.json();}catch{return invalid('Malformed JSON.');}
  if(!isObj(body)||!num(body.account,1,Number.MAX_SAFE_INTEGER)||!Number.isSafeInteger(body.account)||typeof body.server!=='string'
-  || !body.server.trim() || (body.magic!==null && body.magic!==undefined && !Number.isSafeInteger(body.magic))
+  || !body.server.trim() || (body.magic!==null && body.magic!==undefined && (!Number.isSafeInteger(body.magic)||Number(body.magic)<0))
   || (body.symbol!==null && body.symbol!==undefined && (typeof body.symbol!=='string'||!/^[A-Za-z0-9._-]{1,32}$/.test(body.symbol)))
   || ![-1,0,1].includes(body.bias as number) || !num(body.risk_mult,0,1) || typeof body.pause_entries!=='boolean'
   || ((body.pause_entries===true || body.risk_mult===0) && body.confirm_dangerous!==true)) return invalid('Invalid rule or missing explicit confirmation for pause/zero-risk.',422);
