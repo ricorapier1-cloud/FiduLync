@@ -42,7 +42,7 @@ function validReadToken(candidate: string): boolean {
 
 function sessionCookie(value: string, maxAge: number): string {
   return COOKIE_NAME + '=' + encodeURIComponent(value)
-    + '; Path=/api/v1; Max-Age=' + maxAge + '; HttpOnly; Secure; SameSite=Strict';
+    + '; Path=/; Max-Age=' + maxAge + '; HttpOnly; Secure; SameSite=Strict';
 }
 
 export async function GET(request: Request) {
