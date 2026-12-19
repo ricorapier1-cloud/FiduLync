@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { consumeRequestRateLimit } from '@/lib/serverRequestSecurity';
 import { isAuthorizedMt5AccountRead } from '@/lib/mt5AccountAccess';
@@ -7,7 +6,6 @@ export const runtime='nodejs'; export const dynamic='force-dynamic';
 export async function GET(request:Request){
  if(!isAuthorizedMt5AccountRead(request))return NextResponse.json({error:'A valid private account-read session is required.'},{status:401});
  try{const rate=await consumeRequestRateLimit(request,'macrolinc-sidecar-dashboard',60);if(!rate.allowed)return NextResponse.json({error:'Dashboard refresh rate limit exceeded.'},{status:429,headers:{'Retry-After':String(rate.retryAfterSeconds)}});}catch(error){console.error('MacroLync dashboard rate limiter unavailable:',error);return NextResponse.json({error:'Dashboard protection service unavailable.'},{status:503});}
- if(expected){const h=request.headers.get('authorization')??'';const got=h.startsWith('Bearer ')?h.slice(7).trim():'';const a=Buffer.from(got),b=Buffer.from(expected);if(!a.length||a.length!==b.length||!timingSafeEqual(a,b))return NextResponse.json({error:'Unauthorized'},{status:401});}
  try{
   const db=getSupabaseAdmin();
   const {data:accounts,error}=await db.from('macrolinc_accounts').select('*').order('last_seen_at',{ascending:false}).limit(100);
