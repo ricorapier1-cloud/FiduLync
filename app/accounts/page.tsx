@@ -365,25 +365,18 @@ export default function AccountsPage() {
         <section className="mt-6 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.035] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-mono uppercase tracking-[0.18em] text-cyan-300">MT5 account-health connection</p>
-              <h2 className="mt-1 text-lg font-semibold text-slate-100">Install the read-only account publisher</h2>
+              <p className="text-xs font-mono uppercase tracking-[0.18em] text-cyan-300">Universal MT5 Sidecar · V1.0</p>
+              <h2 className="mt-1 text-lg font-semibold text-slate-100">One bridge per MT5 terminal</h2>
             </div>
-            <a href="/MacroLyncAccountPublisher.mq5" className="rounded-lg border border-cyan-300/40 px-3 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-300/10" download>
-              Download MT5 publisher
-            </a>
+            <Link href="/bridge" className="rounded-lg border border-cyan-300/40 px-3 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-300/10">
+              Open Universal Sidecar Desk
+            </Link>
           </div>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
-            This publisher sends authenticated account snapshots, open-position exposure, closed-deal history and broker-server-day governance telemetry. It does not transmit quotes or candles and cannot place, modify or close trades.
+            The recommended integration is now the V1.0 universal sidecar. It discovers account and reported MagicNumber telemetry on a 60-second timer and keeps trading EAs network-free through the local client include. The older account publisher below is a legacy telemetry path and is not required for the V1.0 sidecar.
           </p>
-          <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-slate-300">
-            <li>Copy the downloaded file into MT5 <code>MQL5/Experts</code> and compile it in MetaEditor.</li>
-            <li>In MT5, open Tools → Options → Expert Advisors and allow WebRequest for <code>https://fidulync.vercel.app</code>.</li>
-            <li>Attach the publisher to one chart. Set <code>InpAccountIngestToken</code> to the exact Vercel <code>MT5_ACCOUNT_INGEST_TOKEN</code> value.</li>
-            <li>Keep MT5 online. Account-health snapshots publish every 15 seconds; deal history is refreshed every five minutes.</li>
-            <li>Return to the Desk. The selected account is remembered in this browser session; the read credential remains in an HttpOnly cookie.</li>
-          </ol>
-          <p className="mt-4 text-xs leading-5 text-amber-200/90">
-            The publisher has not been compiled or connected to your broker from this environment. Do not treat the account feed as connected until heartbeat and account timestamps appear fresh.
+          <p className="mt-3 text-xs leading-5 text-amber-200/90">
+            No MT5 terminal is connected from this browser. Account data remains unavailable until the sidecar is installed and running on a supported MT5 desktop terminal or VPS.
           </p>
         </section>
 
