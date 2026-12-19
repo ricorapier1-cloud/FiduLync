@@ -9,7 +9,7 @@ const headers = { 'Cache-Control': 'no-store, max-age=0', 'X-Content-Type-Option
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 function auth(req: Request, requireConfigured = false) {
- const expected = (process.env.MACROLYNC_BRIDGE_TOKEN ?? '').trim();
+ const expected = (process.env.MACROLYNC_BRIDGE_TOKEN || process.env.MT5_ACCOUNT_INGEST_TOKEN || '').trim();
  if (!expected) return process.env.NODE_ENV !== 'production' && !requireConfigured; // Local bootstrap only; production requires a configured token.
  const h = (req.headers.get('authorization') ?? '').trim();
  const got = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
