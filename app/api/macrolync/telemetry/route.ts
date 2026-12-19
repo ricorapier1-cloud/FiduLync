@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { consumeRequestRateLimit } from '@/lib/serverRequestSecurity';
 import { getMacroSnapshot } from '@/lib/macroEngine';
+import { isAuthorizedMt5AccountRead } from '@/lib/mt5AccountAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
  } catch(error) { console.error('MacroLync sidecar telemetry persistence failed:',error); return invalid('Telemetry could not be durably persisted.',503); }
 }
 export async function GET(req: Request) {
- if (!auth(req)) return invalid('Unauthorized bridge request.',401);
+ if (!auth(req) && !isAuthorizedMt5AccountRead(req)) return invalid('Unauthorized dashboard or bridge request.',401);
  const rate=await checkRate(req,'macrolinc-sidecar-status');if(rate)return rate;
  const url = new URL(req.url); const login = url.searchParams.get('account'); const server = url.searchParams.get('server')?.trim() ?? '';
  if (!login || !/^\d{1,18}$/.test(login) || !server || server.length>128) return invalid('Valid account and server query parameters are required.');
@@ -79,7 +80,7 @@ export async function GET(req: Request) {
  } catch(error) { console.error('MacroLync status read failed:',error); return invalid('Governance status unavailable.',503); }
 }
 export async function PUT(req: Request) {
- if (!auth(req, true)) return invalid('Unauthorized bridge request.',401);
+ if (!isAuthorizedMt5AccountRead(req)) return invalid('A valid private account-read session is required.',401);
  const rate=await checkRate(req,'macrolinc-sidecar-governance');if(rate)return rate;
  let body: unknown; try {body=await req.json();}catch{return invalid('Malformed JSON.');}
  if(!isObj(body)||!num(body.account,1,Number.MAX_SAFE_INTEGER)||!Number.isSafeInteger(body.account)||typeof body.server!=='string'
