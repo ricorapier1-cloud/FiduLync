@@ -10,7 +10,7 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 function auth(req: Request, requireConfigured = false) {
  const expected = (process.env.MACROLYNC_BRIDGE_TOKEN ?? '').trim();
- if (!expected) return !requireConfigured; // Telemetry bootstrap only; governance writes require a configured token.
+ if (!expected) return process.env.NODE_ENV !== 'production' && !requireConfigured; // Local bootstrap only; production requires a configured token.
  const h = (req.headers.get('authorization') ?? '').trim();
  const got = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
  const a = Buffer.from(got), b = Buffer.from(expected);
