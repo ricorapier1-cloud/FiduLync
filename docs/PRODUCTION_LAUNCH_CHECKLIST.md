@@ -90,3 +90,12 @@ The publisher is read-only and has no order execution functions. It sends accoun
 - The G8 composite coverage indicator reports verified policy and inflation counts independently. Pair directional scoring requires current provider-sourced policy-minus-inflation differentials and fresh 2Y/10Y sovereign yields; applicable COT inputs require a 52-report percentile. Missing required inputs produce `INSUFFICIENT_EVIDENCE`; no yield or COT value is imputed.
 - VIX risk multiplier: below 20 = 1.0x; 20–27.99 = 0.5x; 28 or higher = 0.0x lockout. COT percentile at or above 90 or at or below 10 is flagged as extreme crowding and down-weighted.
 - /api/v1/mt5-status requires the private MT5_ACCOUNT_READ_TOKEN bearer credential. The account-link page validates this token before connecting and reports the latest heartbeat and broker telemetry. The read token is never placed in the MT5 publisher.
+
+## Universal sidecar V1.0 deployment checks
+
+- Apply `20261219040000_macrolinc_universal_sidecar_v1.sql` to the connected Supabase project.
+- Configure a unique `MACROLYNC_BRIDGE_TOKEN` (32+ random characters) in Vercel Production before connecting an unattended terminal. The unset-token bootstrap mode is unauthenticated and is not production-safe.
+- Download the two credential-free files from `/bridge`, copy them into `MQL5/Experts/` and `MQL5/Include/`, and permit `https://fidulync.vercel.app` in MT5 WebRequest settings.
+- Attach one bridge EA per terminal. Confirm telemetry POST and status GET succeed at the 60-second timer cadence.
+- Verify account auto-upsert, multiple MagicNumber discovery, neutral defaults, override precedence, stale heartbeat display, and append-only macro-attributed snapshots.
+- MetaEditor compilation and terminal/VPS forward testing are mandatory. The generic sidecar cannot introspect idle third-party EA instances or arbitrary EA-local cooldown/shield state; those fields require explicit EA publication.
