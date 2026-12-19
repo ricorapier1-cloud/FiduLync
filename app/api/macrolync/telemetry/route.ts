@@ -21,6 +21,7 @@ function auth(req: Request, requireConfigured = false) {
 const num = (v: unknown, min = -Number.MAX_VALUE, max = Number.MAX_VALUE) =>
  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 function invalid(message: string, status = 400) { return NextResponse.json({ error: message }, { status, headers }); }
+function sameOrigin(req:Request){const origin=req.headers.get('origin');if(!origin)return false;try{return new URL(origin).origin===new URL(req.url).origin;}catch{return false;}}
 async function checkRate(req:Request,scope:string){try{const result=await consumeRequestRateLimit(req,scope,120);return result.allowed?null:invalid('MacroLync bridge rate limit exceeded.',429);}catch(error){console.error('MacroLync bridge rate limiter unavailable:',error);return invalid('Bridge protection service unavailable.',503);}}
 function normBias(v: unknown) { return v === -1 || v === 1 ? v : 0; }
 function normRisk(v: unknown) { return typeof v === 'number' && Number.isFinite(v) ? Math.max(0,Math.min(1,v)) : 1; }
@@ -80,6 +81,7 @@ export async function GET(req: Request) {
  } catch(error) { console.error('MacroLync status read failed:',error); return invalid('Governance status unavailable.',503); }
 }
 export async function PUT(req: Request) {
+ if (!sameOrigin(req)) return invalid('Same-origin governance updates are required.',403);
  if (!isAuthorizedMt5AccountRead(req)) return invalid('A valid private account-read session is required.',401);
  const rate=await checkRate(req,'macrolinc-sidecar-governance');if(rate)return rate;
  let body: unknown; try {body=await req.json();}catch{return invalid('Malformed JSON.');}
