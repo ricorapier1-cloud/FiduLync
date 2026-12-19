@@ -8,9 +8,9 @@ export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store, max-age=0', 'X-Content-Type-Options': 'nosniff' };
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-function auth(req: Request) {
+function auth(req: Request, requireConfigured = false) {
  const expected = (process.env.MACROLYNC_BRIDGE_TOKEN ?? '').trim();
- if (!expected) return true; // Bootstrap mode only; configure a 32+ character token before unattended use.
+ if (!expected) return !requireConfigured; // Telemetry bootstrap only; governance writes require a configured token.
  const h = (req.headers.get('authorization') ?? '').trim();
  const got = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
  const a = Buffer.from(got), b = Buffer.from(expected);
@@ -92,7 +92,7 @@ export async function GET(req: Request) {
  } catch(error) { console.error('MacroLync status read failed:',error); return invalid('Governance status unavailable.',503); }
 }
 export async function PUT(req: Request) {
- if (!auth(req)) return invalid('Unauthorized bridge request.',401);
+ if (!auth(req, true)) return invalid('Unauthorized bridge request.',401);
  let body: unknown; try {body=await req.json();}catch{return invalid('Malformed JSON.');}
  if(!isObj(body)||!num(body.account,1,Number.MAX_SAFE_INTEGER)||!Number.isSafeInteger(body.account)||typeof body.server!=='string'
   || !body.server.trim() || (body.magic!==null && body.magic!==undefined && !Number.isSafeInteger(body.magic))
