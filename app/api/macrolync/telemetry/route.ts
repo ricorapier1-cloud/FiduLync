@@ -33,16 +33,16 @@ export async function POST(req: Request) {
  if (!isObj(body) || body.schema_version !== '1.0' || !Number.isSafeInteger(body.ts) || !num(body.account,1,Number.MAX_SAFE_INTEGER) || !Number.isSafeInteger(body.account)
   || typeof body.server !== 'string' || !body.server.trim() || body.server.length > 128
   || typeof body.currency !== 'string' || !/^[A-Z]{3}$/.test(body.currency)
-  || !num(body.balance,0) || !num(body.equity,0) || !num(body.margin,0) || !num(body.free_margin,0)
+  || !num(body.balance,0,1e15) || !num(body.equity,0,1e15) || !num(body.margin,0,1e15) || !num(body.free_margin,0,1e15)
   || !num(body.total_open_positions,0,100000) || !Number.isInteger(body.total_open_positions)
-  || !num(body.total_floating_net) || !Array.isArray(body.eas) || body.eas.length > 256) return invalid('Telemetry payload does not match schema 1.0.');
+  || !num(body.total_floating_net,-1e15,1e15) || !Array.isArray(body.eas) || body.eas.length > 256) return invalid('Telemetry payload does not match schema 1.0.');
  const ts = Number(body.ts); const now = Math.floor(Date.now()/1000);
  if (ts < now-180 || ts > now+30) return invalid('Telemetry timestamp is stale or in the future.',422);
  const eas: Obj[] = [];
  for (const item of body.eas) {
   if (!isObj(item) || !Number.isSafeInteger(item.magic) || Number(item.magic)<0 || !num(item.open_positions,0,100000) || !Number.isInteger(item.open_positions)
-   || !num(item.open_lots,0) || !num(item.floating_net) || !num(item.closed_deals_7d,0,100000) || !Number.isInteger(item.closed_deals_7d)
-   || !num(item.realized_net_7d) || !num(item.loss_streak,0,100000) || !Number.isInteger(item.loss_streak)
+   || !num(item.open_lots,0,1e8) || !num(item.floating_net,-1e15,1e15) || !num(item.closed_deals_7d,0,100000) || !Number.isInteger(item.closed_deals_7d)
+   || !num(item.realized_net_7d,-1e15,1e15) || !num(item.loss_streak,0,100000) || !Number.isInteger(item.loss_streak)
    || !num(item.cooldown_until,0) || !Number.isSafeInteger(item.cooldown_until) || typeof item.sovereign_locked !== 'boolean'
    || !Array.isArray(item.symbols) || item.symbols.length > 64 || !item.symbols.every(s=>typeof s==='string' && /^[A-Za-z0-9._-]{1,32}$/.test(s))) return invalid('One or more EA telemetry entries are malformed.',422);
   eas.push({...item, symbols: [...new Set((item.symbols as string[]).map(s=>s.toUpperCase()))]});
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
    macro = { as_of_utc:snapshot.asOf, regime:snapshot.regime, currencies:snapshot.currencies, catalysts:snapshot.catalysts,
     vix:snapshot.vix, source_quality:'CURRENT_MACRO_SNAPSHOT' };
   } catch { /* unavailable is explicit, never fabricate a regime */ }
-  const {data:accountId,error:ingestError}=await db.rpc('macrolinc_ingest_terminal_telemetry',{p_payload:body,p_macro:macro});
+  const {data:accountId,error:ingestError}=await db.rpc('macrolinc_ingest_terminal_telemetry',{p_payload:{...body,eas},p_macro:macro});
   if(ingestError || !accountId) throw ingestError ?? new Error('Atomic telemetry ingest returned no account id.');
   return NextResponse.json({status:'TELEMETRY_ACCEPTED',account_id:accountId,discovered_eas:eas.length,macro_snapshot_state:macro.state ?? 'CAPTURED'},{status:200,headers});
  } catch(error) { console.error('MacroLync sidecar telemetry persistence failed:',error); return invalid('Telemetry could not be durably persisted.',503); }
