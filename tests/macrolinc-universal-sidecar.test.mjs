@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=(p)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+test('V1 sidecar exposes telemetry POST, status GET and guarded governance PUT',()=>{
+ const route=read('app/api/macrolync/telemetry/route.ts');
+ assert.match(route,/export async function POST/);assert.match(route,/export async function GET/);assert.match(route,/export async function PUT/);
+ assert.match(route,/schema_version:'1\.0'/);assert.match(route,/risk_mult:normRisk/);
+ assert.match(route,/confirm_dangerous!==true/);assert.match(route,/account_login,broker_server/);
+});
+test('status endpoint returns safe neutral defaults for an undiscovered account',()=>{
+ const route=read('app/api/macrolync/telemetry/route.ts');
+ assert.match(route,/global:\{bias:0,risk_mult:1,pause_entries:false\}/);
+ assert.match(route,/overrides:\[\]/);
+});
+test('database migration creates isolated accounts, EA instances, append-only snapshots and scoped rules',()=>{
+ const sql=read('supabase/migrations/20261219040000_macrolinc_universal_sidecar_v1.sql');
+ for(const name of ['macrolinc_accounts','macrolinc_ea_instances','macrolinc_telemetry_snapshots','macrolinc_governance_rules'])assert.match(sql,new RegExp('create table if not exists public\\.'+name));
+ assert.match(sql,/unique\(account_login, broker_server\)/);assert.match(sql,/unique\(account_id, magic\)/);
+ assert.match(sql,/enable row level security/);assert.match(sql,/revoke all/);
+});
+test('MT5 bridge is timer-polled and never places or modifies orders',()=>{
+ const bridge=read('public/mt5/MacroLync_Bridge_V1_0.mq5');
+ assert.match(bridge,/EventSetTimer\(MathMax\(60,InpPollSeconds\)\)/);assert.match(bridge,/void OnTimer\(\)/);
+ assert.doesNotMatch(bridge,/OrderSend|CTrade|PositionModify|PositionClose/);
+ assert.match(bridge,/api\/macrolync\/telemetry/);
+});
+test('MT5 client applies most-specific rule precedence from local GlobalVariables',()=>{
+ const client=read('public/mt5/MacroLync_Client.mqh');
+ assert.match(client,/keys\[0\]="M"/);assert.match(client,/keys\[1\]="M"/);assert.match(client,/keys\[2\]="S"/);assert.match(client,/keys\[3\]="G"/);
+ assert.doesNotMatch(client,/WebRequest/);
+});
+test('public MT5 distribution files contain no embedded credentials',()=>{
+ for(const p of ['public/mt5/MacroLync_Bridge_V1_0.mq5','public/mt5/MacroLync_Client.mqh']){
+  const source=read(p);assert.doesNotMatch(source,/Bearer [A-Za-z0-9_-]{24,}/);assert.doesNotMatch(source,/MT5_ACCOUNT_INGEST_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
+ }
+});
