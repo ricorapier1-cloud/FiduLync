@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
+import { consumeRequestRateLimit } from '@/lib/serverRequestSecurity';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 
 export const runtime = 'nodejs';
@@ -19,6 +20,7 @@ function auth(req: Request, requireConfigured = false) {
 const num = (v: unknown, min = -Number.MAX_VALUE, max = Number.MAX_VALUE) =>
  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 function invalid(message: string, status = 400) { return NextResponse.json({ error: message }, { status, headers }); }
+async function checkRate(req:Request,scope:string){try{const result=await consumeRequestRateLimit(req,scope,120);return result.allowed?null:invalid('MacroLync bridge rate limit exceeded.',429);}catch(error){console.error('MacroLync bridge rate limiter unavailable:',error);return invalid('Bridge protection service unavailable.',503);}}
 function normBias(v: unknown) { return v === -1 || v === 1 ? v : 0; }
 function normRisk(v: unknown) { return typeof v === 'number' && Number.isFinite(v) ? Math.max(0,Math.min(1,v)) : 1; }
 async function accountFor(login: number, server: string) {
@@ -26,6 +28,7 @@ async function accountFor(login: number, server: string) {
 }
 export async function POST(req: Request) {
  if (!auth(req)) return invalid('Unauthorized bridge request.',401);
+ const rate=await checkRate(req,'macrolinc-sidecar-telemetry');if(rate)return rate;
  let body: unknown; try { body = await req.json(); } catch { return invalid('Malformed JSON.'); }
  if (!isObj(body) || body.schema_version !== '1.0' || !Number.isSafeInteger(body.ts) || !num(body.account,1,Number.MAX_SAFE_INTEGER) || !Number.isSafeInteger(body.account)
   || typeof body.server !== 'string' || !body.server.trim() || body.server.length > 128
@@ -59,6 +62,7 @@ export async function POST(req: Request) {
 }
 export async function GET(req: Request) {
  if (!auth(req)) return invalid('Unauthorized bridge request.',401);
+ const rate=await checkRate(req,'macrolinc-sidecar-status');if(rate)return rate;
  const url = new URL(req.url); const login = url.searchParams.get('account'); const server = url.searchParams.get('server')?.trim() ?? '';
  if (!login || !/^\d{1,18}$/.test(login) || !server || server.length>128) return invalid('Valid account and server query parameters are required.');
  try {
@@ -74,6 +78,7 @@ export async function GET(req: Request) {
 }
 export async function PUT(req: Request) {
  if (!auth(req, true)) return invalid('Unauthorized bridge request.',401);
+ const rate=await checkRate(req,'macrolinc-sidecar-governance');if(rate)return rate;
  let body: unknown; try {body=await req.json();}catch{return invalid('Malformed JSON.');}
  if(!isObj(body)||!num(body.account,1,Number.MAX_SAFE_INTEGER)||!Number.isSafeInteger(body.account)||typeof body.server!=='string'
   || !body.server.trim() || (body.magic!==null && body.magic!==undefined && (!Number.isSafeInteger(body.magic)||Number(body.magic)<0))
