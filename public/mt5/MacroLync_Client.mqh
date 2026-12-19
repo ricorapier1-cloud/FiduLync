@@ -24,4 +24,19 @@ bool ML_GetGovernanceRule(long magic,string symbol,int &bias,double &risk_mult,b
  pause_entries=GlobalVariableCheck("ML_P_"+selected)&&GlobalVariableGet("ML_P_"+selected)>0.5;
  return true;
 }
+
+enum ENUM_MACROLYNC_SIDECAR_VERDICT{ML_SIDECAR_APPROVE=0,ML_SIDECAR_REDUCE=1,ML_SIDECAR_REJECT=2,ML_SIDECAR_ABSTAIN=3};
+struct MacroLyncSidecarDecision{ENUM_MACROLYNC_SIDECAR_VERDICT verdict;double risk_ceiling_pct;int bias;double risk_mult;bool pause_entries;string reason_code;};
+bool ML_EvaluateProposal(long magic,string symbol,string direction,double requested_risk_pct,MacroLyncSidecarDecision &decision){
+ decision.verdict=ML_SIDECAR_ABSTAIN;decision.risk_ceiling_pct=0.0;decision.bias=0;decision.risk_mult=1.0;decision.pause_entries=false;decision.reason_code="INVALID_OR_UNINITIALIZED";
+ StringToUpper(direction);if((direction!="BUY"&&direction!="SELL")||!MathIsValidNumber(requested_risk_pct)||requested_risk_pct<=0.0)return false;
+ ML_GetGovernanceRule(magic,symbol,decision.bias,decision.risk_mult,decision.pause_entries);
+ if(decision.pause_entries){decision.verdict=ML_SIDECAR_REJECT;decision.reason_code="PAUSE_NEW_ENTRIES";return true;}
+ if((decision.bias==1&&direction=="SELL")||(decision.bias==-1&&direction=="BUY")){decision.verdict=ML_SIDECAR_REJECT;decision.reason_code="DIRECTION_OVERRIDE_CONFLICT";return true;}
+ if(decision.risk_mult<=0.0){decision.verdict=ML_SIDECAR_REJECT;decision.reason_code="ZERO_RISK_MULTIPLIER";return true;}
+ decision.risk_ceiling_pct=requested_risk_pct*MathMin(1.0,decision.risk_mult);
+ if(decision.risk_ceiling_pct<requested_risk_pct){decision.verdict=ML_SIDECAR_REDUCE;decision.reason_code="RISK_MULTIPLIER_REDUCTION";}
+ else{decision.verdict=ML_SIDECAR_APPROVE;decision.reason_code="NO_RESTRICTIVE_OVERRIDE";}
+ return true;
+}
 #endif
