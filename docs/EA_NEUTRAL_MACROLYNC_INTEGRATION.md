@@ -174,3 +174,32 @@ The V1.0 tables are `macrolinc_accounts`, `macrolinc_ea_instances`, `macrolinc_t
 **Discovery limits:** the terminal sidecar can auto-discover magic numbers visible in current open positions and the seven-day closed-deal history. MT5 does not expose a supported API for enumerating every attached EA instance, so an idle EA that has never traded cannot be identified unless that EA explicitly publishes a local registration GlobalVariable. The generic bridge reports loss streak from recent closed deals; per-EA cooldown and Sovereign Shield state are not knowable for arbitrary third-party EAs unless they publish those values. Treat an absent lock report as unknown/not reported, not proof that the EA's local shield is clear.
 
 **Cadence:** MQL5 `WebRequest()` is synchronous. The sidecar calls it only from `OnTimer()` at a minimum 60-second cadence with a bounded timeout. It does not use `OnTick()`, and trading EAs consume cached terminal GlobalVariables through the network-free client include. Local stops, trailing stops, watchdogs and other position protection remain autonomous. Compile and forward-test the files in MetaEditor on a demo terminal before live deployment.
+
+### Network-free V1.0 trading-EA adapter
+
+For the universal sidecar architecture, a trading EA should include only the network-free client:
+
+```mql5
+#include <MacroLync_Client.mqh>
+```
+
+After the EA has completed its own stop/watchdog/trailing maintenance and formed a technical proposal, read the cached rule locally:
+
+```mql5
+MacroLyncSidecarDecision macroRule;
+if(!ML_EvaluateProposal((long)MagicNumber, _Symbol, signalDirection,
+                        requestedRiskPct, macroRule))
+   return; // malformed proposal: abstain
+
+if(macroRule.verdict==ML_SIDECAR_REJECT ||
+   macroRule.verdict==ML_SIDECAR_ABSTAIN)
+   return; // blocks only a new entry
+
+double permittedRiskPct=MathMin(requestedRiskPct,
+                                macroRule.risk_ceiling_pct);
+// Continue through the EA's own stricter risk, signal and execution checks.
+```
+
+The function reads terminal GlobalVariables only; it performs no HTTP, file or broker operations. Neutral/stale cache is pass-through (bias 0, risk multiplier 1, pause false), so an absent governance update does not double-filter a locally guarded strategy. A pause rule must be checked only in the new-entry path, never before open-position SL, watchdog or trailing-stop maintenance.
+
+The older `MacroLyncEAAdapter.mqh` / `MacroLyncBridge.mqh` pair is the legacy direct-HTTP integration and is not the V1.0 sidecar path. The V1.0 client governs the explicit account/EA/symbol overrides in this specification; it does not reproduce every legacy macro-context field. Any existing EA source that still includes the legacy bridge must be migrated to the network-free client before that EA can be described as network-free. No standalone EA source was present in this repository to modify automatically.
