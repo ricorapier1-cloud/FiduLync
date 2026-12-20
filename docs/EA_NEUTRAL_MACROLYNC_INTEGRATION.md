@@ -215,3 +215,12 @@ Until a terminal is available:
 - Keep the bridge ingest token private and do not place it in browser storage, source control, screenshots, or chat.
 - Do not treat a successful web build as proof that the MQL5 files compile.
 - When a Windows MT5 terminal/VPS becomes available, compile the Bridge and Client in MetaEditor, run on a demo account first, confirm the first accepted telemetry and 60-second heartbeat, then test governance rules with a non-live EA before considering any live use.
+
+
+## V1.0 operating policy — observational only
+
+The Universal Sidecar V1.0 is an account and EA telemetry channel, not a trade or loss limiter. Its dashboard does not offer controls that impose maximum daily trades, maximum losses, lot-size ceilings, directional restrictions, risk multipliers, or entry pauses. The V1.0 status endpoint returns neutral values for compatibility and does not expose stored historical governance rules as active instructions. Governance writes through the V1.0 endpoint are disabled; historical rule rows are retained for audit and are not deleted.
+
+The V1.0 downloadable MacroLync_Client.mqh is network-free and returns neutral observational values. ML_EvaluateProposal() reports APPROVE with the EA's unchanged requested risk; it does not cap risk or reject a proposal based on MacroLync governance. This is not a trade recommendation or profitability guarantee. The trading EA and broker remain responsible for order execution, sizing and any local safeguards the user has chosen. MacroLync does not close, modify, or manage open positions.
+
+This policy applies to the V1.0 universal sidecar contract. Older proposal-aware /api/v1, /api/v2, and /api/v3 integrations are legacy contracts and must not be assumed to have the same observational-only semantics until separately migrated and verified. Do not connect a legacy enforcement adapter to an EA that is intended to operate without MacroLync restrictions.
