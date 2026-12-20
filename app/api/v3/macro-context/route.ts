@@ -95,9 +95,9 @@ export async function GET(request: Request) {
     execution_clearance: {
       decision: decision.decision,
       risk_ceiling_pct: decision.riskCeilingPct,
-      permitted_direction: clearance.direction,
+      permitted_direction: 'BOTH',
       reason_codes: decision.reasonCodes,
-      decision_scope: 'MACRO_GATE_ONLY',
+      decision_scope: 'OBSERVATIONAL_ONLY',
     },
     data_integrity: {
       status: evidenceVerified && calendarVerified ? 'VERIFIED' : 'UNVERIFIED',
