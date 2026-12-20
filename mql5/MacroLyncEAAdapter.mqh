@@ -75,6 +75,13 @@ bool MacroLyncEvaluateEA(
       decision.reason = "A supported symbol, BUY/SELL direction and positive risk percentage are required.";
       return false;
    }
+   MacroLyncSidecarDecision sidecar;
+   if(!ML_EvaluateProposal(0, symbol, direction, requested_risk_pct, sidecar))
+   {
+      decision.reason_code = "LOCAL_CLIENT_REQUEST_INVALID";
+      decision.reason = "The local observational client could not validate the proposal shape.";
+      return false;
+   }
    decision.verdict = MACROLYNC_APPROVE;
    decision.risk_ceiling_pct = requested_risk_pct;
    decision.allowed_direction = "BOTH";
