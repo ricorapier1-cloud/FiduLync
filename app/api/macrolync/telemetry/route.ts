@@ -21,7 +21,6 @@ function auth(req: Request, requireConfigured = false) {
 const num = (v: unknown, min = -Number.MAX_VALUE, max = Number.MAX_VALUE) =>
  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 function invalid(message: string, status = 400) { return NextResponse.json({ error: message }, { status, headers }); }
-function sameOrigin(req:Request){const origin=req.headers.get('origin');if(!origin)return false;try{return new URL(origin).origin===new URL(req.url).origin;}catch{return false;}}
 async function checkRate(req:Request,scope:string){try{const result=await consumeRequestRateLimit(req,scope,120);return result.allowed?null:invalid('MacroLync bridge rate limit exceeded.',429);}catch(error){console.error('MacroLync bridge rate limiter unavailable:',error);return invalid('Bridge protection service unavailable.',503);}}
 async function accountFor(login: number, server: string) {
  return getSupabaseAdmin().from('macrolinc_accounts').select('*').eq('account_login',login).eq('broker_server',server).maybeSingle();
@@ -74,6 +73,6 @@ export async function GET(req: Request) {
   return NextResponse.json({schema_version:'1.0',updated_at:0,global:{bias:0,risk_mult:1,pause_entries:false},overrides:[],mode:'OBSERVATIONAL_ONLY'},{headers});
  } catch(error) { console.error('MacroLync status read failed:',error); return invalid('Governance status unavailable.',503); }
 }
-export async function PUT(_req: Request) {
+export async function PUT() {
  return NextResponse.json({error:'MacroLync V1.0 is observational only. Governance writes are disabled; telemetry and research remain available.',mode:'OBSERVATIONAL_ONLY'},{status:410,headers});
 }
