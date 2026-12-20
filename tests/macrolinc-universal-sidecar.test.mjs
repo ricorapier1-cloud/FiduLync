@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=(p)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('V1 sidecar exposes telemetry POST, status GET and guarded governance PUT',()=>{
+test('V1 sidecar exposes telemetry POST, observational status GET and disabled governance writes',()=>{
  const route=read('app/api/macrolync/telemetry/route.ts');
  assert.match(route,/export async function POST/);assert.match(route,/export async function GET/);assert.match(route,/export async function PUT/);
  assert.match(route,/schema_version:'1\.0'/);assert.match(route,/risk_mult:normRisk/);
@@ -25,10 +25,11 @@ test('MT5 bridge is timer-polled and never places or modifies orders',()=>{
  assert.doesNotMatch(bridge,/OrderSend|CTrade|PositionModify|PositionClose/);
  assert.match(bridge,/api\/macrolync\/telemetry/);
 });
-test('MT5 client applies most-specific rule precedence from local GlobalVariables',()=>{
+test('MT5 client is network-free and never applies app-side trade restrictions',()=>{
  const client=read('public/mt5/MacroLync_Client.mqh');
- assert.match(client,/keys\[0\]="M"/);assert.match(client,/keys\[1\]="M"/);assert.match(client,/keys\[2\]="S"/);assert.match(client,/keys\[3\]="G"/);
- assert.doesNotMatch(client,/WebRequest/);assert.match(client,/ML_EvaluateProposal/);assert.match(client,/ML_SIDECAR_REJECT/);
+ assert.doesNotMatch(client,/WebRequest/);assert.match(client,/ML_EvaluateProposal/);
+ assert.match(client,/bias=0/);assert.match(client,/risk_mult=1\.0/);assert.match(client,/pause_entries=false/);
+ assert.match(client,/OBSERVATIONAL_ONLY_NO_APP_RESTRICTION/);assert.doesNotMatch(client,/decision\.verdict=ML_SIDECAR_REJECT/);
 });
 test('public MT5 distribution files contain no embedded credentials',()=>{
  for(const p of ['public/mt5/MacroLync_Bridge_V1_0.mq5','public/mt5/MacroLync_Client.mqh']){
