@@ -72,41 +72,10 @@ export async function GET(req: Request) {
  try {
   const {data:account,error} = await accountFor(Number(login),server); if(error) throw error;
   if(!account) return NextResponse.json({schema_version:'1.0',updated_at:0,global:{bias:0,risk_mult:1,pause_entries:false},overrides:[]},{headers});
-  const {data:rules,error:ruleError}=await getSupabaseAdmin().from('macrolinc_governance_rules').select('magic,symbol,bias,risk_mult,pause_entries,updated_at').eq('account_id',account.id);
-  if(ruleError) throw ruleError;
-  const globalRule=(rules??[]).find(r=>r.magic===null && r.symbol===null);
-  const overrides=(rules??[]).filter(r=>r!==globalRule).map(r=>({magic:r.magic,symbol:r.symbol,bias:normBias(r.bias),risk_mult:normRisk(Number(r.risk_mult)),pause_entries:Boolean(r.pause_entries)}));
-  const updatedAt=Math.max(0,...(rules??[]).map(r=>Math.floor(Date.parse(r.updated_at)/1000)||0));
-  return NextResponse.json({schema_version:'1.0',updated_at:updatedAt,global:{bias:normBias(globalRule?.bias),risk_mult:normRisk(globalRule?Number(globalRule.risk_mult):1),pause_entries:Boolean(globalRule?.pause_entries)},overrides},{headers});
+  // V1.0 is observational only. Historical rule rows are retained but never returned as execution instructions.
+  return NextResponse.json({schema_version:'1.0',updated_at:0,global:{bias:0,risk_mult:1,pause_entries:false},overrides:[],mode:'OBSERVATIONAL_ONLY'},{headers});
  } catch(error) { console.error('MacroLync status read failed:',error); return invalid('Governance status unavailable.',503); }
 }
-export async function PUT(req: Request) {
- if (!sameOrigin(req)) return invalid('Same-origin governance updates are required.',403);
- if (!isAuthorizedMt5AccountRead(req)) return invalid('A valid private account-read session is required.',401);
- const rate=await checkRate(req,'macrolinc-sidecar-governance');if(rate)return rate;
- let body: unknown; try {body=await req.json();}catch{return invalid('Malformed JSON.');}
- if(!isObj(body)||!num(body.account,1,Number.MAX_SAFE_INTEGER)||!Number.isSafeInteger(body.account)||typeof body.server!=='string'
-  || !body.server.trim() || (body.magic!==null && body.magic!==undefined && (!Number.isSafeInteger(body.magic)||Number(body.magic)<0))
-  || (body.symbol!==null && body.symbol!==undefined && (typeof body.symbol!=='string'||!/^[A-Za-z0-9._-]{1,32}$/.test(body.symbol)))
-  || ![-1,0,1].includes(body.bias as number) || !num(body.risk_mult,0,1) || typeof body.pause_entries!=='boolean'
-  || ((body.pause_entries===true || body.risk_mult===0) && body.confirm_dangerous!==true)) return invalid('Invalid rule or missing explicit confirmation for pause/zero-risk.',422);
- try {
-  const {data:account,error}=await accountFor(body.account as number,(body.server as string).trim()); if(error)throw error;
-  if(!account)return invalid('Account must send its first telemetry snapshot before rules can be added.',404);
-  const magic=body.magic??null, symbol=body.symbol?String(body.symbol).toUpperCase():null;
-  const {error:writeError}=await getSupabaseAdmin().from('macrolinc_governance_rules').upsert({
-   account_id:account.id,magic,symbol,bias:body.bias,risk_mult:body.risk_mult,pause_entries:body.pause_entries,updated_at:new Date().toISOString()
-  },{onConflict:'account_id,magic,symbol'});
-  // Expression-based unique index is not a PostgREST conflict target; use delete+insert transaction-free only after exact scope lookup.
-  if(writeError) {
-   const db=getSupabaseAdmin();
-   let q=db.from('macrolinc_governance_rules').select('id').eq('account_id',account.id);
-   q=magic===null?q.is('magic',null):q.eq('magic',magic);
-   q=symbol===null?q.is('symbol',null):q.eq('symbol',symbol);
-   const {data:existing,error:readError}=await q.maybeSingle(); if(readError)throw readError;
-   if(existing){const {error:e}=await db.from('macrolinc_governance_rules').update({bias:body.bias,risk_mult:body.risk_mult,pause_entries:body.pause_entries,updated_at:new Date().toISOString()}).eq('id',existing.id);if(e)throw e;}
-   else {const {error:e}=await db.from('macrolinc_governance_rules').insert({account_id:account.id,magic,symbol,bias:body.bias,risk_mult:body.risk_mult,pause_entries:body.pause_entries});if(e)throw e;}
-  }
-  return NextResponse.json({status:'RULE_SAVED'});
- }catch(error){console.error('MacroLync governance rule write failed:',error);return invalid('Governance rule could not be saved.',503);}
+export async function PUT(_req: Request) {
+ return NextResponse.json({error:'MacroLync V1.0 is observational only. Governance writes are disabled; telemetry and research remain available.',mode:'OBSERVATIONAL_ONLY'},{status:410,headers});
 }
