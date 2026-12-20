@@ -353,6 +353,7 @@ export default function AccountsPage() {
               <p className="text-[10px] font-mono text-slate-500">TODAY’S REPORTED LOSSES</p>
               <p className="mt-1 text-sm font-semibold text-slate-100">{mt5Status?.dailyLossCount ?? '—'} reported losses</p>
               <p className="mt-1 text-[10px] text-slate-500">{mt5Status?.dailyTradeCount === null || mt5Status?.dailyTradeCount === undefined ? 'Trade count unavailable' : mt5Status.dailyTradeCount + ' closed trades · broker-server day'}</p>
+              <p className="mt-1 text-[10px] text-slate-500">Observed telemetry only; MacroLync does not impose a daily loss limit.</p>
             </div>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
