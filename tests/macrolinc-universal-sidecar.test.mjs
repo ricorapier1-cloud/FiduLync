@@ -5,8 +5,8 @@ const read=(p)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('V1 sidecar exposes telemetry POST, observational status GET and disabled governance writes',()=>{
  const route=read('app/api/macrolync/telemetry/route.ts');
  assert.match(route,/export async function POST/);assert.match(route,/export async function GET/);assert.match(route,/export async function PUT/);
- assert.match(route,/schema_version:'1\.0'/);assert.match(route,/risk_mult:normRisk/);
- assert.match(route,/confirm_dangerous!==true/);assert.match(route,/consumeRequestRateLimit/);assert.match(route,/macrolinc_ingest_terminal_telemetry/);
+ assert.match(route,/schema_version:'1\.0'/);assert.match(route,/mode:'OBSERVATIONAL_ONLY'/);
+ assert.match(route,/governance writes are disabled/);assert.match(route,/consumeRequestRateLimit/);assert.match(route,/macrolinc_ingest_terminal_telemetry/);
 });
 test('status endpoint returns safe neutral defaults for an undiscovered account',()=>{
  const route=read('app/api/macrolync/telemetry/route.ts');
@@ -51,7 +51,7 @@ test('status endpoint is separately addressable at the required V1 path',()=>{
 test('dashboard presents observational mode and no trade restriction controls',()=>{
  const page=read('app/bridge/page.tsx');
  assert.match(page,/Observational-only operating mode/);
- assert.doesNotMatch(page,/Governance controls|risk multiplier|Pause new entries|Save governance rule/);
+ assert.doesNotMatch(page,/Governance controls|Pause new entries|Save governance rule|type=\"range\"/);
 });
 test('V1 status ignores stored rule rows and always returns neutral compatibility defaults',()=>{
  const route=read('app/api/macrolync/telemetry/route.ts');
