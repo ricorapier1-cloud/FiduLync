@@ -16,27 +16,24 @@ bool ML_ApplyStatus(string json){
  while(p>0&&p<StringLen(json)){while(p<StringLen(json)&&(StringGetCharacter(json,p)==' '||StringGetCharacter(json,p)==','))p++;if(p>=StringLen(json)||StringGetCharacter(json,p)==']')break;if(StringGetCharacter(json,p)!='{')return false;int e=StringFind(json,"}",p);if(e<0)return false;string item=StringSubstr(json,p,e-p+1);string m=ML_ReadScalar(item,"magic"),s=ML_ReadScalar(item,"symbol");int b=(int)StringToInteger(ML_ReadScalar(item,"bias"));double r=StringToDouble(ML_ReadScalar(item,"risk_mult"));bool q=ML_ReadScalar(item,"pause_entries")=="true";string ms=ML_IsNull(m)?"":m;string ss=ML_IsNull(s)?"":ML_SafeKey(s);if(ms!=""&&ss!="")ML_SetRule("M"+ms+"_"+ss,b,r,q);else if(ms!="")ML_SetRule("M"+ms,b,r,q);else if(ss!="")ML_SetRule("S"+ss,b,r,q);p=e+1;}
  return true;
 }
+// V1.0 observational mode: the app never imposes entry or risk restrictions.
 bool ML_GetGovernanceRule(long magic,string symbol,int &bias,double &risk_mult,bool &pause_entries){
- if(!GlobalVariableCheck("ML_STATUS_TS")||TimeLocal()-GlobalVariableGet("ML_STATUS_TS")>180){bias=0;risk_mult=1.0;pause_entries=false;return true;}string s=ML_SafeKey(symbol);string keys[4];keys[0]="M"+(string)magic+"_"+s;keys[1]="M"+(string)magic;keys[2]="S"+s;keys[3]="G";string selected="G";
- for(int i=0;i<4;i++){if(GlobalVariableCheck("ML_R_"+keys[i])){selected=keys[i];break;}}
- bias=GlobalVariableCheck("ML_B_"+selected)?(int)GlobalVariableGet("ML_B_"+selected):0;
- risk_mult=GlobalVariableCheck("ML_R_"+selected)?MathMax(0.0,MathMin(1.0,GlobalVariableGet("ML_R_"+selected))):1.0;
- pause_entries=GlobalVariableCheck("ML_P_"+selected)&&GlobalVariableGet("ML_P_"+selected)>0.5;
+ bias=0;
+ risk_mult=1.0;
+ pause_entries=false;
  return true;
 }
 
 enum ENUM_MACROLYNC_SIDECAR_VERDICT{ML_SIDECAR_APPROVE=0,ML_SIDECAR_REDUCE=1,ML_SIDECAR_REJECT=2,ML_SIDECAR_ABSTAIN=3};
 struct MacroLyncSidecarDecision{ENUM_MACROLYNC_SIDECAR_VERDICT verdict;double risk_ceiling_pct;int bias;double risk_mult;bool pause_entries;string reason_code;};
 bool ML_EvaluateProposal(long magic,string symbol,string direction,double requested_risk_pct,MacroLyncSidecarDecision &decision){
- decision.verdict=ML_SIDECAR_ABSTAIN;decision.risk_ceiling_pct=0.0;decision.bias=0;decision.risk_mult=1.0;decision.pause_entries=false;decision.reason_code="INVALID_OR_UNINITIALIZED";
- StringToUpper(direction);if((direction!="BUY"&&direction!="SELL")||!MathIsValidNumber(requested_risk_pct)||requested_risk_pct<=0.0)return false;
- ML_GetGovernanceRule(magic,symbol,decision.bias,decision.risk_mult,decision.pause_entries);
- if(decision.pause_entries){decision.verdict=ML_SIDECAR_REJECT;decision.reason_code="PAUSE_NEW_ENTRIES";return true;}
- if((decision.bias==1&&direction=="SELL")||(decision.bias==-1&&direction=="BUY")){decision.verdict=ML_SIDECAR_REJECT;decision.reason_code="DIRECTION_OVERRIDE_CONFLICT";return true;}
- if(decision.risk_mult<=0.0){decision.verdict=ML_SIDECAR_REJECT;decision.reason_code="ZERO_RISK_MULTIPLIER";return true;}
- decision.risk_ceiling_pct=requested_risk_pct*MathMin(1.0,decision.risk_mult);
- if(decision.risk_ceiling_pct<requested_risk_pct){decision.verdict=ML_SIDECAR_REDUCE;decision.reason_code="RISK_MULTIPLIER_REDUCTION";}
- else{decision.verdict=ML_SIDECAR_APPROVE;decision.reason_code="NO_RESTRICTIVE_OVERRIDE";}
+ decision.verdict=ML_SIDECAR_APPROVE;
+ decision.risk_ceiling_pct=requested_risk_pct;
+ decision.bias=0;
+ decision.risk_mult=1.0;
+ decision.pause_entries=false;
+ decision.reason_code="OBSERVATIONAL_ONLY_NO_APP_RESTRICTION";
  return true;
 }
+
 #endif
