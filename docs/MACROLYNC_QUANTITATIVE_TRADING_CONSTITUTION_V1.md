@@ -205,3 +205,14 @@ If a material answer is no, the change must not be represented as production-rea
 **Constitutional maxim:** Build for survival. Prove the edge. Protect the capital. Compound with discipline.
 
 **Review policy:** Amend this constitution only through an explicit, documented decision. Implementation details may evolve; the safety invariants remain binding.
+
+
+## Operating-policy clarification — MacroLync is observational, not a trade limiter
+
+The trader's explicit operating preference is that MacroLync must not impose hard caps on trade count, daily losses, position count, lot size, requested risk, drawdown, or trading direction. MacroLync must not automatically pause new entries, reduce requested EA risk, close positions, modify orders, or interfere with stop-losses, trailing stops, watchdogs, or other local position-management logic.
+
+MacroLync's authority is limited to research, telemetry, measurement, historical attribution, data-quality reporting, and clearly labelled warnings. New accounts and EAs are observational by default. Governance values returned by the V1.0 sidecar are neutral compatibility values only and must not be interpreted as trading permission, risk ceilings, or execution instructions.
+
+Execution and any protective limits are the responsibility of the trader's EA and broker, under settings explicitly chosen by the trader. The platform may display actual loss, exposure, drawdown, margin, and trade-count observations, but must not convert those observations into an app-enforced cap. A warning must remain a warning.
+
+Legacy MacroLync API adapters that implement fail-closed execution gates are deprecated for this operating model and must be replaced by the network-free V1.0 client before an EA is treated as migrated. This clarification supersedes any earlier platform-level numerical risk ceiling described in this constitution as an operating baseline.
