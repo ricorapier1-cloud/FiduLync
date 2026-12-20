@@ -3,36 +3,23 @@
 ## Purpose
 MacroLync is the macro/fundamental intelligence and governance service. It does not own an EA's technical strategy and never places, modifies, or closes orders. The same include contract is intended for current and future MQL5 Expert Advisors. The existing Integrated Quant_Core can adopt it, but the contract is not named or coupled to that EA.
 
-## Stable decision contract
-`MacroLyncEvaluateEA(broker_symbol, proposed_direction, requested_risk_pct, decision)` returns whether a decision could be produced. Inspect `decision.verdict`:
+## Stable observational contract
 
-| Verdict | Meaning | EA response |
-|---|---|---|
-| `APPROVE` | Macro governance permits the proposed direction within the returned ceiling | Continue only if the EA's own technical and execution checks pass |
-| `REDUCE` | Macro governance permits the direction but requested risk exceeds the ceiling | Reduce risk to at most `risk_ceiling_pct`, or skip |
-| `REJECT` | Verified governance, direction, event, or risk gate prohibits the proposal | Do not open the proposed trade |
-| `ABSTAIN` | Context, authentication, freshness, parsing, or required evidence is not verified | Do not open the trade |
-
-A false function return means no trustworthy decision was produced; the initialized verdict remains `ABSTAIN`. A true return may still contain `ABSTAIN` where the server responded but required evidence was unavailable.
-
-Risk is expressed in percentage points: `0.25` means 0.25% of equity. The adapter applies the lower of the server and Sovereign Shield caps, then applies the explicit macro risk multiplier. It never increases requested EA risk.
+MacroLync is a research and telemetry service, not an execution authority. The universal EA adapter returns `APPROVE` only as a compatibility acknowledgement that MacroLync has no restriction to apply. It preserves the EA's requested risk unchanged and does not reject direction, reduce lot size, pause entries, impose daily trade/loss caps, or close positions. The word APPROVE is not a trade recommendation and does not validate the EA's strategy.
 
 ## Files to install on Windows MT5
-Copy these repository files into one folder:
+
+For the network-free trading-EA adapter, copy:
 
 - `mql5/MacroLyncEAAdapter.mqh`
-- `mql5/MacroLyncBridge.mqh`
-- `mql5/QuantCoreEconomicCalendar.mqh`
+- `mql5/MacroLync_Client.mqh`
 
 Destination: `<MT5 data folder>/MQL5/Include/MacroLync/`
 
-Keep all three files together because the adapter includes the bridge and the bridge includes the calendar helper. In MetaEditor, every EA includes:
+The universal telemetry sidecar is installed separately:
 
-```mql5
-#include <MacroLync/MacroLyncEAAdapter.mqh>
-```
-
-Call `MacroLyncEvaluateEA(_Symbol, signalDirection, intendedRiskPct, macroDecision)` after the EA independently forms a BUY/SELL technical proposal. Handle all four verdicts explicitly. Never interpret a failed call or unknown verdict as approval.
+- `public/mt5/MacroLync_Bridge_V1_0.mq5` → `MQL5/Experts/`
+- `public/mt5/MacroLync_Client.mqh` → `MQL5/Include/MacroLync/`
 
 ## MT5 terminal setup
 1. In MT5 Desktop, open **File → Open Data Folder**.
@@ -42,11 +29,12 @@ Call `MacroLyncEvaluateEA(_Symbol, signalDirection, intendedRiskPct, macroDecisi
 5. Compile in MetaEditor. The include supplies only the macro decision contract; every EA still requires its own code review, compilation, strategy tests and demo forward testing.
 
 ## Separation of responsibilities
-**MacroLync:** macro evidence, regime/bias context, calendar/event lockouts, global kill switch, strategy-validation gate, Sovereign Shield and maximum risk ceiling.
 
-**EA:** technical analysis, signal generation, entry/exit logic, stop-loss placement, lot sizing, order submission, trade modification, trade closure, broker-specific symbol handling and execution safeguards.
+**MacroLync:** macro research, verified data provenance, economic calendar context, account/EA telemetry, performance attribution and warnings.
 
-The adapter does not replace an EA's risk controls. The EA must apply its own stricter ceiling whenever lower.
+**EA:** technical analysis, signal generation, entry/exit logic, stop-loss placement, lot sizing, order submission, trade modification, trade closure, broker-specific symbol handling and all execution decisions.
+
+The universal sidecar is telemetry-only. The network-free client returns neutral values and does not apply app-side restrictions. Any capital-protection rules the user wants must be implemented and controlled locally by the EA or broker, independently of MacroLync. MacroLync never closes, modifies or manages open positions.
 
 ## Account and deployment boundaries
 - Demo telemetry and forward-test evidence remain research-only.
@@ -224,3 +212,8 @@ The Universal Sidecar V1.0 is an account and EA telemetry channel, not a trade o
 The V1.0 downloadable MacroLync_Client.mqh is network-free and returns neutral observational values. ML_EvaluateProposal() reports APPROVE with the EA's unchanged requested risk; it does not cap risk or reject a proposal based on MacroLync governance. This is not a trade recommendation or profitability guarantee. The trading EA and broker remain responsible for order execution, sizing and any local safeguards the user has chosen. MacroLync does not close, modify, or manage open positions.
 
 This policy applies to the V1.0 universal sidecar contract. Older proposal-aware /api/v1, /api/v2, and /api/v3 integrations are legacy contracts and must not be assumed to have the same observational-only semantics until separately migrated and verified. Do not connect a legacy enforcement adapter to an EA that is intended to operate without MacroLync restrictions.
+
+
+## Legacy execution API deprecation
+
+The proposal-aware v1/v2 API family and the older direct-HTTP `MacroLyncBridge.mqh` were designed around fail-closed execution gates. They are not the recommended integration for a trader who does not want MacroLync to restrict trading. Use the V1.0 Universal Sidecar with the network-free `MacroLync_Client.mqh` and the updated local EA adapter instead. Do not wire legacy `allowedToTrade`, `risk_multiplier`, event-lockout or kill-switch fields into an EA's execution path. Legacy endpoints remain available for compatibility and research history, but their older fields must not be treated as the V1.0 observational contract.
