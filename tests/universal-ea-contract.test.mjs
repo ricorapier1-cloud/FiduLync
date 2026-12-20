@@ -44,34 +44,29 @@ test('malformed, duplicate, short and ambiguous EA credentials fail closed', () 
   assert.equal(authenticateMacroApiClient(tokenA, JSON.stringify({ legacy: tokenB }), undefined), null);
 });
 
-test('proposal decision approves only a verified aligned proposal within its ceiling', () => {
+test('proposal compatibility response is observational and preserves requested risk',()=>{
   const result = resolveMacroDecision(base);
   assert.equal(result.decision, 'APPROVE');
-  assert.equal(result.riskCeilingPct, 0.25);
+  assert.equal(result.riskCeilingPct, base.requestedRiskPct);
+  assert.deepEqual(result.reasonCodes, ['OBSERVATIONAL_ONLY_NO_APP_RESTRICTION']);
 });
 
-test('proposal decision reduces risk without ever increasing the ceiling', () => {
-  const result = resolveMacroDecision({ ...base, requestedRiskPct: 0.75 });
-  assert.equal(result.decision, 'REDUCE');
-  assert.equal(result.riskCeilingPct, 0.25);
-});
-
-test('proposal decision rejects verified kill switches, event lockouts and direction conflicts', () => {
-  assert.equal(resolveMacroDecision({ ...base, killSwitchActive: true }).decision, 'REJECT');
-  assert.equal(resolveMacroDecision({ ...base, eventLockoutActive: true }).decision, 'REJECT');
-  assert.equal(resolveMacroDecision({ ...base, permittedDirection: 'SELL' }).decision, 'REJECT');
-});
-
-test('proposal decision abstains when evidence, calendar or account governance is unverified', () => {
-  assert.equal(resolveMacroDecision({ ...base, researchAvailable: false }).decision, 'ABSTAIN');
-  assert.equal(resolveMacroDecision({ ...base, pointInTimeVerified: false }).decision, 'ABSTAIN');
-  assert.equal(resolveMacroDecision({ ...base, calendarVerified: false }).decision, 'ABSTAIN');
-  assert.equal(resolveMacroDecision({ ...base, executionAuthorized: false }).decision, 'ABSTAIN');
-});
-
-test('proposal decision rejects sovereign shield lockout and zero risk ceiling', () => {
-  assert.equal(resolveMacroDecision({ ...base, sovereignLockout: true }).decision, 'REJECT');
-  assert.equal(resolveMacroDecision({ ...base, riskCeilingPct: 0 }).decision, 'REJECT');
+test('proposal compatibility response never reduces or rejects based on macro or governance state',()=>{
+  const blocked = resolveMacroDecision({
+    ...base,
+    requestedRiskPct: 3.5,
+    pointInTimeVerified: false,
+    calendarVerified: false,
+    killSwitchActive: true,
+    eventLockoutActive: true,
+    sovereignLockout: true,
+    executionAuthorized: false,
+    permittedDirection: 'SELL',
+    riskCeilingPct: 0,
+  });
+  assert.equal(blocked.decision, 'APPROVE');
+  assert.equal(blocked.riskCeilingPct, 3.5);
+  assert.deepEqual(blocked.reasonCodes, ['OBSERVATIONAL_ONLY_NO_APP_RESTRICTION']);
 });
 
 test('EA client credentials can be bound to one opaque MT5 account key', () => {
