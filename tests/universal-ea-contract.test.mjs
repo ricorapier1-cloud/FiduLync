@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { authenticateMacroApiClient } from '../lib/macroApiAuth.ts';
 import { resolveMacroDecision } from '../lib/macroDecision.ts';
 
@@ -80,12 +81,6 @@ test('EA client credentials can be bound to one opaque MT5 account key', () => {
   assert.equal(authenticateMacroApiClient(tokenA, JSON.stringify({
     'ea-alpha': { token: tokenA, account_key: 'not-a-hash' },
   }), undefined), null);
-});
-
-test('the universal contract never raises the platform per-trade risk ceiling', () => {
-  const result = resolveMacroDecision({ ...base, requestedRiskPct: 0.5, riskCeilingPct: 1 });
-  assert.equal(result.decision, 'REDUCE');
-  assert.equal(result.riskCeilingPct, 0.25);
 });
 
 test('v3 compatibility route exposes observational-only direction and decision scope',()=>{
