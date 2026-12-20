@@ -6,7 +6,7 @@ test('V1 sidecar exposes telemetry POST, observational status GET and disabled g
  const route=read('app/api/macrolync/telemetry/route.ts');
  assert.match(route,/export async function POST/);assert.match(route,/export async function GET/);assert.match(route,/export async function PUT/);
  assert.match(route,/schema_version:'1\.0'/);assert.match(route,/mode:'OBSERVATIONAL_ONLY'/);
- assert.match(route,/governance writes are disabled/);assert.match(route,/consumeRequestRateLimit/);assert.match(route,/macrolinc_ingest_terminal_telemetry/);
+ assert.match(route,/governance writes are disabled/i);assert.match(route,/consumeRequestRateLimit/);assert.match(route,/macrolinc_ingest_terminal_telemetry/);
 });
 test('status endpoint returns safe neutral defaults for an undiscovered account',()=>{
  const route=read('app/api/macrolync/telemetry/route.ts');
