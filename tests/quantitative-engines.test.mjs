@@ -843,22 +843,17 @@ test('missing macro differentials and positioning are null, never zero-valued su
 });
 
 
-test('EA-neutral MacroLync adapter exposes only a fail-closed governance decision contract', () => {
-  assert.match(eaAdapter, /MACROLYNC_APPROVE/);
-  assert.match(eaAdapter, /MACROLYNC_REDUCE/);
-  assert.match(eaAdapter, /MACROLYNC_REJECT/);
-  assert.match(eaAdapter, /MACROLYNC_ABSTAIN/);
+test('EA-neutral MacroLync adapter is local-only and does not gate or cap proposals', () => {
+  assert.match(eaAdapter, /#include "MacroLync_Client\.mqh"/);
   assert.match(eaAdapter, /MacroLyncEvaluateEA/);
-  assert.match(eaAdapter, /!MacroLyncGetMacroContext\(symbol, context\)/);
-  assert.match(eaAdapter, /requested_risk_pct > ceiling/);
-  assert.match(eaAdapter, /context\.global_kill_switch_active/);
-  assert.match(eaAdapter, /context\.native_calendar_verified/);
+  assert.match(eaAdapter, /ML_EvaluateProposal/);
+  assert.match(eaAdapter, /OBSERVATIONAL_ONLY_NO_APP_RESTRICTION/);
+  assert.doesNotMatch(eaAdapter, /MacroLyncGetMacroContext|WebRequest|requested_risk_pct > ceiling|global_kill_switch_active|native_calendar_verified/);
   assert.doesNotMatch(eaAdapter, /OrderSend|CTrade|PositionClose|PositionModify/);
   assert.match(eaIntegrationGuide, /Integrated Quant_Core/);
   assert.match(eaIntegrationGuide, /MQL5\/Include\/MacroLync/);
   assert.match(eaIntegrationGuide, /MetaEditor/);
 });
-
 
 const healthyShiftTelemetry = () => ({
   evaluatedAtUtc: '2026-12-10T12:00:00.000Z',
