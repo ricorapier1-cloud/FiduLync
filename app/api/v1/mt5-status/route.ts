@@ -21,8 +21,7 @@ export async function GET(request: Request) {
       liveSpread: null, spreadPoints: null, spreadSymbol: null,
       activeSpreadPoints: null, activeSpreadSymbol: null, floatingPnl: null, exposureByCurrency: null,
       dailyTradeCount: null, dailyLossCount: null,
-      openCurrencyLegs: null,
-      dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false, reason: 'The supplied read token is invalid.',
+      openCurrencyLegs: null, heartbeatFresh: false, governanceVerified: false, reason: 'The supplied read token is invalid.',
     }, { status: 401, headers });
   }
 
@@ -53,7 +52,6 @@ export async function GET(request: Request) {
         openCurrencyLegs: null,
         dailyTradeCount: null,
         dailyLossCount: null,
-        dailyLossLimit: 2,
         dailyStatsTimeBasis: null,
         heartbeatFresh: false,
         governanceVerified: false,
@@ -99,7 +97,6 @@ export async function GET(request: Request) {
       openCurrencyLegs: heartbeat.openCurrencyLegs,
       dailyTradeCount: heartbeat.dailyClosedTrades,
       dailyLossCount: heartbeat.dailyLosses,
-      dailyLossLimit: 2,
       dailyStatsTimeBasis: heartbeat.dailyStatsTimeBasis,
       governanceVerified: heartbeat.governanceVerified,
       rollingSevenDayDrawdownPct: heartbeat.rollingSevenDayDrawdownPct,
@@ -114,8 +111,7 @@ export async function GET(request: Request) {
       liveSpread: null, spreadPoints: null, spreadSymbol: null,
       activeSpreadPoints: null, activeSpreadSymbol: null, floatingPnl: null, exposureByCurrency: null,
       dailyTradeCount: null, dailyLossCount: null,
-      openCurrencyLegs: null,
-      dailyLossLimit: 2, heartbeatFresh: false, governanceVerified: false,
+      openCurrencyLegs: null, heartbeatFresh: false, governanceVerified: false,
       reason: 'MT5 status service is temporarily unavailable.',
     }, { status: 503, headers });
   }
