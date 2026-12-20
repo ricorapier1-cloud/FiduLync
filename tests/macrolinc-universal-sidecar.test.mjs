@@ -47,3 +47,14 @@ test('dashboard heartbeat is computed at read time without changing governance r
 test('status endpoint is separately addressable at the required V1 path',()=>{
  assert.match(read('app/api/macrolync/status/route.ts'),/export \{ GET \} from '..\/telemetry\/route'/);
 });
+
+test('dashboard presents observational mode and no trade restriction controls',()=>{
+ const page=read('app/bridge/page.tsx');
+ assert.match(page,/Observational-only operating mode/);
+ assert.doesNotMatch(page,/Governance controls|risk multiplier|Pause new entries|Save governance rule/);
+});
+test('V1 status ignores stored rule rows and always returns neutral compatibility defaults',()=>{
+ const route=read('app/api/macrolync/telemetry/route.ts');
+ assert.match(route,/global:\{bias:0,risk_mult:1,pause_entries:false\},overrides:\[\],mode:'OBSERVATIONAL_ONLY'/);
+ assert.match(route,/status:410/);
+});
