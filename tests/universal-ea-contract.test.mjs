@@ -87,3 +87,9 @@ test('the universal contract never raises the platform per-trade risk ceiling', 
   assert.equal(result.decision, 'REDUCE');
   assert.equal(result.riskCeilingPct, 0.25);
 });
+
+test('v3 compatibility route exposes observational-only direction and decision scope',()=>{
+  const route = readFileSync(new URL('../app/api/v3/macro-context/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /permitted_direction: 'BOTH'/);
+  assert.match(route, /decision_scope: 'OBSERVATIONAL_ONLY'/);
+});
