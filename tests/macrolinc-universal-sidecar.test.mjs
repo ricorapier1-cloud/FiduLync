@@ -58,3 +58,12 @@ test('V1 status ignores stored rule rows and always returns neutral compatibilit
  assert.match(route,/global:\{bias:0,risk_mult:1,pause_entries:false\},overrides:\[\],mode:'OBSERVATIONAL_ONLY'/);
  assert.match(route,/status:410/);
 });
+
+test('account dashboard reports observed loss counts without a hard-coded loss ceiling',()=>{
+ const page=read('app/accounts/page.tsx');
+ const route=read('app/api/v1/mt5-status/route.ts');
+ assert.match(page,/TODAY’S REPORTED LOSSES/);
+ assert.match(page,/MacroLync does not impose a daily loss limit/);
+ assert.doesNotMatch(page,/dailyLossLimit/);
+ assert.doesNotMatch(route,/dailyLossLimit/);
+});
