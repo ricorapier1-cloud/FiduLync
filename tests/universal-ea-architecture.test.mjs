@@ -11,7 +11,7 @@ test('universal EA v3 is authenticated, proposal-aware, read-only and versioned'
   assert.match(route, /schema_version: '3\.0\.0'/);
   assert.match(route, /authenticateMacroApiClient/);
   assert.match(route, /resolveMacroDecision/);
-  assert.match(route, /decision_scope: 'MACRO_GATE_ONLY'/);
+  assert.match(route, /decision_scope: 'OBSERVATIONAL_ONLY'/);
   assert.match(route, /requested_risk_pct/);
   assert.match(route, /client_id: identity\.clientId/);
 });
@@ -25,11 +25,12 @@ test('multi-EA identity is credential-derived, hashed for rate limits and fails 
   assert.doesNotMatch(auth, /request\.headers\.get\(['"]x-macro-client-id/);
 });
 
-test('proposal decision engine has explicit APPROVE REDUCE REJECT and ABSTAIN semantics', () => {
+test('proposal decision engine preserves requested risk and never imposes macro restrictions', () => {
   const engine = read('../lib/macroDecision.ts');
-  for (const verdict of ['APPROVE', 'REDUCE', 'REJECT', 'ABSTAIN']) assert.ok(engine.includes(verdict));
-  assert.match(engine, /requestedRiskPct > effectiveRiskCeilingPct/);
-  assert.match(engine, /riskCeilingPct: effectiveRiskCeilingPct/);
+  assert.match(engine, /decision: 'APPROVE'/);
+  assert.match(engine, /riskCeilingPct: requested/);
+  assert.match(engine, /OBSERVATIONAL_ONLY_NO_APP_RESTRICTION/);
+  assert.doesNotMatch(engine, /MACROLYNC_MAX_RISK_PER_TRADE_PCT|requestedRiskPct > effectiveRiskCeilingPct/);
 });
 
 test('macro context binds account governance to the authenticated EA client when configured', () => {
@@ -42,13 +43,11 @@ test('macro context binds account governance to the authenticated EA client when
   assert.match(heartbeat, /accountKey: stored\.accountKey/);
 });
 
-test('platform per-trade risk ceiling is centrally defined and enforced by v1 and v3', () => {
-  const policy = read('../lib/quant/riskPolicy.ts');
-  const route = read('../app/api/v1/macro-context/route.ts');
-  const decision = read('../lib/macroDecision.ts');
-  assert.match(policy, /MACROLYNC_MAX_RISK_PER_TRADE_PCT = 0\.25/);
-  assert.match(route, /MACROLYNC_MAX_RISK_PER_TRADE_PCT/);
-  assert.match(decision, /Math\.min\([\s\S]*MACROLYNC_MAX_RISK_PER_TRADE_PCT/);
+test('universal EA adapter uses the local client and has no network or app-side risk cap', () => {
+  const adapter = read('../mql5/MacroLyncEAAdapter.mqh');
+  assert.match(adapter, /#include "MacroLync_Client.mqh"/);
+  assert.doesNotMatch(adapter, /MacroLyncBridge\.mqh|MacroLyncGetMacroContext|WebRequest|MACROLYNC_MAX_RISK/);
+  assert.match(adapter, /OBSERVATIONAL_ONLY_NO_APP_RESTRICTION/);
 });
 
 test('universal v3 contract surfaces account-bound EA telemetry with explicit source quality', () => {
