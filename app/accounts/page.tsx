@@ -75,7 +75,6 @@ type Mt5Status = {
   accountBalance: number | null;
   dailyTradeCount: number | null;
   dailyLossCount: number | null;
-  dailyLossLimit: number;
   heartbeatFresh: boolean;
   governanceVerified: boolean;
   reason?: string | null;
@@ -351,8 +350,8 @@ export default function AccountsPage() {
               <p className="mt-1 text-[10px] text-slate-500">{mt5Status?.connectedBrokerServer ?? 'Not connected'}</p>
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
-              <p className="text-[10px] font-mono text-slate-500">DAILY LOSS GOVERNANCE</p>
-              <p className="mt-1 text-sm font-semibold text-slate-100">{mt5Status?.dailyLossCount ?? '—'} / {mt5Status?.dailyLossLimit ?? 2} losses</p>
+              <p className="text-[10px] font-mono text-slate-500">TODAY’S REPORTED LOSSES</p>
+              <p className="mt-1 text-sm font-semibold text-slate-100">{mt5Status?.dailyLossCount ?? '—'} reported losses</p>
               <p className="mt-1 text-[10px] text-slate-500">{mt5Status?.dailyTradeCount === null || mt5Status?.dailyTradeCount === undefined ? 'Trade count unavailable' : mt5Status.dailyTradeCount + ' closed trades · broker-server day'}</p>
             </div>
           </div>
