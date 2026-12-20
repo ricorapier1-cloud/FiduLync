@@ -23,8 +23,6 @@ const num = (v: unknown, min = -Number.MAX_VALUE, max = Number.MAX_VALUE) =>
 function invalid(message: string, status = 400) { return NextResponse.json({ error: message }, { status, headers }); }
 function sameOrigin(req:Request){const origin=req.headers.get('origin');if(!origin)return false;try{return new URL(origin).origin===new URL(req.url).origin;}catch{return false;}}
 async function checkRate(req:Request,scope:string){try{const result=await consumeRequestRateLimit(req,scope,120);return result.allowed?null:invalid('MacroLync bridge rate limit exceeded.',429);}catch(error){console.error('MacroLync bridge rate limiter unavailable:',error);return invalid('Bridge protection service unavailable.',503);}}
-function normBias(v: unknown) { return v === -1 || v === 1 ? v : 0; }
-function normRisk(v: unknown) { return typeof v === 'number' && Number.isFinite(v) ? Math.max(0,Math.min(1,v)) : 1; }
 async function accountFor(login: number, server: string) {
  return getSupabaseAdmin().from('macrolinc_accounts').select('*').eq('account_login',login).eq('broker_server',server).maybeSingle();
 }
