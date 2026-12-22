@@ -79,6 +79,29 @@ begin
 
   v_observed_at := (p_payload->>'client_timestamp_utc')::timestamptz;
 
+  -- Serialize retries for one client/EA instance/request ID before mutating last_seen.
+  perform pg_advisory_xact_lock(hashtextextended(concat_ws(':',
+    p_client_id,
+    p_payload->'ea'->>'platform',
+    p_payload->'ea'->>'ea_id',
+    p_payload->'ea'->>'instance_id',
+    p_payload->>'request_id'
+  ), 0));
+
+  select id into v_instance_id
+  from public.macrolinc_universal_ea_instances
+  where client_id = p_client_id
+    and platform = p_payload->'ea'->>'platform'
+    and ea_id = p_payload->'ea'->>'ea_id'
+    and instance_id = p_payload->'ea'->>'instance_id';
+
+  if v_instance_id is not null and exists (
+    select 1 from public.macrolinc_universal_ea_telemetry
+    where instance_id = v_instance_id and request_id = p_payload->>'request_id'
+  ) then
+    return jsonb_build_object('instance_id', v_instance_id, 'snapshot_inserted', false);
+  end if;
+
   insert into public.macrolinc_universal_ea_instances (
     client_id, platform, ea_id, ea_version, instance_id, vendor, strategy_label,
     broker_name, broker_server, account_reference_hash, account_currency,
@@ -151,7 +174,7 @@ language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $
+as $function$
   select coalesce(jsonb_agg(row_data), '[]'::jsonb)
   from (
     select jsonb_build_object(
@@ -194,7 +217,7 @@ as $
     order by i.last_seen_at desc
     limit greatest(1, least(coalesce(p_limit, 50), 100))
   ) latest;
-$;
+$function$;
 
 revoke all on function public.macrolinc_get_universal_ea_telemetry(text, integer, text, text) from public, anon, authenticated;
 grant execute on function public.macrolinc_get_universal_ea_telemetry(text, integer, text, text) to service_role;
