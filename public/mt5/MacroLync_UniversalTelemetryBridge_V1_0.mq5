@@ -8,7 +8,8 @@ input string InpMacroLyncBaseUrl = "https://fidulync.vercel.app";
 input string InpMacroLyncClientToken = "";
 input string InpEAId = "user.mt5.ea";
 input string InpEAVersion = "1.0.0";
-input string InpInstanceId = "";\nstring gMacroLyncInstanceId = "";
+input string InpInstanceId = "";
+string gMacroLyncInstanceId = "";
 input int InpTelemetrySeconds = 60;
 input int InpHttpTimeoutMs = 5000;
 
@@ -34,7 +35,12 @@ int OnInit()
 {
    if(StringLen(InpMacroLyncClientToken) < 32)
       Print("Set a unique MacroLync API client token in the EA inputs; do not hard-code it into source.");
-   gMacroLyncInstanceId = InpInstanceId;\n   StringTrimLeft(gMacroLyncInstanceId);\n   StringTrimRight(gMacroLyncInstanceId);\n   if(gMacroLyncInstanceId == \"\")\n      gMacroLyncInstanceId = \"mt5-chart-\" + IntegerToString((long)ChartID());\n   int cadence = (int)MathMax(60, InpTelemetrySeconds);
+   gMacroLyncInstanceId = InpInstanceId;
+   StringTrimLeft(gMacroLyncInstanceId);
+   StringTrimRight(gMacroLyncInstanceId);
+   if(gMacroLyncInstanceId == \"\")
+      gMacroLyncInstanceId = \"mt5-chart-\" + IntegerToString((long)ChartID());
+   int cadence = (int)MathMax(60, InpTelemetrySeconds);
    if(InpTelemetrySeconds < 60)
       Print("MacroLync telemetry cadence is clamped to 60 seconds.");
    EventSetTimer(cadence);
