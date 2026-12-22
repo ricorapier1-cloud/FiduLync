@@ -16,7 +16,10 @@ type LedgerRow = {
   snapshot_key: string;
   snapshot_at_utc: string;
   event_id: string | null;
+  event_released_at_utc: string | null;
   pair_price: number | null;
+  total_score: number | null;
+  source_manifest: Record<string, unknown>;
   coverage_pct: number | null;
   evidence_grade: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
   model_version: string;
@@ -62,7 +65,7 @@ function finiteScore(value: number | null | undefined, min: number, max: number)
     : null;
 }
 
-function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; pairPrice: number | null }): LedgerRow {
+function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null }): LedgerRow {
   const dossier = generatePairDossier(snapshot, symbol);
   const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
   const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
@@ -117,7 +120,10 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     snapshot_key: identity.key,
     snapshot_at_utc: generatedAtUtc,
     event_id: identity.eventId ?? null,
+    event_released_at_utc: identity.eventReleasedAtUtc ?? null,
     pair_price: identity.pairPrice,
+    total_score: prediction.biasScore,
+    source_manifest: provenance,
     coverage_pct: coveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
@@ -181,7 +187,10 @@ function buildGoldRow(
     snapshot_key: identity.key,
     snapshot_at_utc: generatedAtUtc,
     event_id: identity.eventId ?? null,
+    event_released_at_utc: identity.eventReleasedAtUtc ?? null,
     pair_price: identity.pairPrice,
+    total_score: score,
+    source_manifest: provenance,
     coverage_pct: gold.evidenceCoveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
@@ -210,19 +219,23 @@ function buildGoldRow(
 export async function persistDailyMacroScores(
   snapshot: MacroSnapshot,
   now = new Date(),
-  identity: { kind?: 'DAILY' | 'EVENT'; key?: string; eventId?: string; pairPrices?: Record<string, number> } = {},
+  identity: { kind?: 'DAILY' | 'EVENT'; key?: string; eventId?: string; eventReleasedAtUtc?: string; pairPrices?: Record<string, number> } = {},
 ): Promise<DailyScoreLedgerResult> {
   const scoreDate = now.toISOString().slice(0, 10);
   const generatedAtUtc = now.toISOString();
   const snapshotKind = identity.kind ?? 'DAILY';
   const snapshotKey = identity.key ?? (snapshotKind === 'DAILY' ? 'DAILY' : identity.eventId ?? generatedAtUtc);
-  if (snapshotKind === 'EVENT' && !identity.eventId) {
-    throw new Error('EVENT_SNAPSHOT_REQUIRES_VERIFIED_EVENT_ID');
+  if (snapshotKind === 'EVENT') {
+    const releaseTime = identity.eventReleasedAtUtc ? Date.parse(identity.eventReleasedAtUtc) : Number.NaN;
+    if (!identity.eventId || !Number.isFinite(releaseTime) || releaseTime > now.getTime() + 10_000) {
+      throw new Error('EVENT_SNAPSHOT_REQUIRES_VERIFIED_EVENT_ID_AND_RELEASE_TIMESTAMP');
+    }
   }
   const rowIdentity = (symbol: string) => ({
     kind: snapshotKind,
     key: snapshotKey,
     eventId: identity.eventId,
+    eventReleasedAtUtc: identity.eventReleasedAtUtc,
     pairPrice: typeof identity.pairPrices?.[symbol] === 'number'
       && Number.isFinite(identity.pairPrices[symbol])
       && identity.pairPrices[symbol] > 0 ? identity.pairPrices[symbol] : null,
