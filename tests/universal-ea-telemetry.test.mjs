@@ -35,6 +35,8 @@ test('universal telemetry rejects malformed identity, account and metrics', () =
   assert.equal(parseUniversalEaTelemetry({ ...base, account: { ...base.account, currency: 'US' } }).ok, false);
   assert.equal(parseUniversalEaTelemetry({ ...base, metrics: { 'bad key': 1 } }).ok, false);
   assert.equal(parseUniversalEaTelemetry({ ...base, metrics: { huge: Number.POSITIVE_INFINITY } }).ok, false);
+  assert.equal(parseUniversalEaTelemetry({ ...base, metrics: { api_token: 'secret-value' } }).ok, false);
+  assert.equal(parseUniversalEaTelemetry({ ...base, account: { ...base.account, reference: ' account-123456 ' } }).ok, false);
   assert.equal(parseUniversalEaTelemetry({ ...base, symbols: ['EUR/USD'] }).ok, false);
   assert.equal(parseUniversalEaTelemetry({ ...base, symbols: ['EURUSD', 'EURUSD'] }).ok, false);
 });
@@ -52,7 +54,8 @@ test('universal telemetry endpoint authenticates, rate limits, bounds, hashes ac
   assert.match(route, /authenticateMacroApiClient/);
   assert.match(route, /consumeRequestRateLimit/);
   assert.match(route, /readBoundedJson\(request, 16_384\)/);
-  assert.match(route, /createHash\('sha256'\)/);
+  assert.match(route, /createHmac\('sha256'/);
+  assert.match(route, /MACROLYNC_ACCOUNT_REFERENCE_HASH_KEY/);
   assert.match(route, /macrolinc_ingest_universal_ea_telemetry/);
   assert.match(route, /EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED/);
   assert.match(route, /export async function GET/);
