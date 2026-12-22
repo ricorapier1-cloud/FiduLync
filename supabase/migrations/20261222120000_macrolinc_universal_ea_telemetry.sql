@@ -64,7 +64,7 @@ as $$
 declare
   v_instance_id uuid;
   v_observed_at timestamptz;
-  v_snapshot_inserted boolean;
+  v_snapshot_rows integer;
 begin
   if p_client_id is null or p_client_id !~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
     or p_account_reference_hash is null or p_account_reference_hash !~ '^[a-f0-9]{64}$'
@@ -131,8 +131,8 @@ begin
   )
   on conflict (instance_id, request_id) do nothing;
 
-  get diagnostics v_snapshot_inserted = row_count;
-  return jsonb_build_object('instance_id', v_instance_id, 'snapshot_inserted', v_snapshot_inserted);
+  get diagnostics v_snapshot_rows = row_count;
+  return jsonb_build_object('instance_id', v_instance_id, 'snapshot_inserted', v_snapshot_rows = 1);
 end;
 $$;
 
