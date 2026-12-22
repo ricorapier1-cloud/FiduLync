@@ -14,7 +14,7 @@ export type MacroContextPayload = {
   generated_at_utc: string;
   timezone: 'Africa/Lagos';
   macro_bias_score: number | null;
-  score_velocity: { change_1d: number | null; change_5d: number | null; change_20d: number | null; classification: 'STABLE' | 'BUILDING' | 'FADING' | 'CHANGING' | 'UNAVAILABLE'; sample_count: number; history_status: 'RECORDED' | 'NO_HISTORY' | 'STORAGE_UNAVAILABLE' };
+  score_velocity: { change_1d: number | null; change_5d: number | null; change_20d: number | null; classification: 'STABLE' | 'BUILDING' | 'ACCELERATING' | 'FADING' | 'UNAVAILABLE'; sample_count: number; history_status: 'RECORDED' | 'NO_HISTORY' | 'STORAGE_UNAVAILABLE' };
   directional_regime: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
   event_lockout: boolean;
   lockout_reason: string | null;
