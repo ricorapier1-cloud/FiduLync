@@ -740,7 +740,7 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
         </div>
       </section>
 
-      <DailyScoreLedgerPanel symbol={pair} />
+      <DailyScoreLedgerPanel key={pair} symbol={pair} />
 
       <EABridgeDiagnostics />
 
