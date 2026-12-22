@@ -174,8 +174,8 @@ test('Tier-1 event snapshots use the authenticated 15-minute schedule and remain
   assert.match(ledger, /eventEvidence/);
   assert.match(route, /isForwardCalendarVerified/);
   assert.match(route, /CRON_SECRET/);
-  assert.match(schedule, /\\*\\/15 \\* \\* \\* \\*/);
-  assert.match(schedule, /0 6 \\* \\* \\*/);
+  assert.ok(schedule.includes('"schedule": "*/15 * * * *"'));
+  assert.ok(schedule.includes('"schedule": "0 6 * * *"'));
 });
 
 test('daily score history panel displays only real DAILY snapshots', () => {
