@@ -74,7 +74,7 @@ test('score ledger exposes safe CSV and JSON exports with date and symbol filter
 
 test('Phase 1 separates TEST records, sequences snapshots, and protects all prediction evidence', () => {
   const ledger = read('../lib/macro/dailyScoreLedger.ts');
-  const migration = read('../supabase/migrations/20261222210000_macrolinc_phase1_truth_ledger.sql');
+  const migration = read('../supabase/migrations/20261222212303_macrolinc_phase1_truth_ledger.sql');
   const cron = read('../app/api/cron/sync-macro/route.ts');
   assert.match(migration, /record_type in \('REAL', 'TEST'\)/);
   assert.match(migration, /macrolinc_assign_score_snapshot_sequence/);
@@ -109,7 +109,7 @@ test('score velocity and exports exclude TEST records by default', () => {
 
 test('macro observation provenance is explicit when official release or vintage timestamps are absent', () => {
   const persistence = read('../lib/macro/observationPersistence.ts');
-  const migration = read('../supabase/migrations/20261222210000_macrolinc_phase1_truth_ledger.sql');
+  const migration = read('../supabase/migrations/20261222212303_macrolinc_phase1_truth_ledger.sql');
   assert.match(persistence, /provenance_status: 'RETRIEVED_ONLY'/);
   assert.match(migration, /provenance_status in \('VERIFIED', 'RETRIEVED_ONLY', 'VINTAGE_UNKNOWN'\)/);
   assert.match(migration, /Official provider release timestamp/);
