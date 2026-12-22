@@ -54,7 +54,11 @@ test('universal telemetry endpoint authenticates, rate limits, bounds, hashes ac
   assert.match(route, /readBoundedJson\(request, 16_384\)/);
   assert.match(route, /createHash\('sha256'\)/);
   assert.match(route, /macrolinc_ingest_universal_ea_telemetry/);
-  assert.match(route, /EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED/);\n  assert.match(route, /export async function GET/);\n  assert.match(route, /macrolinc_get_universal_ea_telemetry/);\n  assert.match(route, /identity\.clientId/);\n  assert.match(route, /freshness: ageSeconds !== null && ageSeconds <= 60 \? 'FRESH' : 'STALE'/);
+  assert.match(route, /EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED/);
+  assert.match(route, /export async function GET/);
+  assert.match(route, /macrolinc_get_universal_ea_telemetry/);
+  assert.match(route, /identity\.clientId/);
+  assert.match(route, /freshness: ageSeconds !== null && ageSeconds <= 60 \? 'FRESH' : 'STALE'/);
   assert.doesNotMatch(route, /OrderSend|OrderModify|OrderClose|risk_ceiling|pause_entries/);
 });
 
@@ -64,15 +68,18 @@ test('universal telemetry migration uses isolated identities, append-only snapsh
   assert.match(sql, /unique \(instance_id, request_id\)/);
   assert.match(sql, /enable row level security/);
   assert.match(sql, /revoke all on table public\.macrolinc_universal_ea_telemetry from public, anon, authenticated/);
-  assert.match(sql, /grant execute on function public\.macrolinc_ingest_universal_ea_telemetry/);\n  assert.match(sql, /macrolinc_get_universal_ea_telemetry/);\n  assert.match(sql, /snapshot\.instance_id = i\.id/);
+  assert.match(sql, /grant execute on function public\.macrolinc_ingest_universal_ea_telemetry/);
+  assert.match(sql, /macrolinc_get_universal_ea_telemetry/);
+  assert.match(sql, /snapshot\.instance_id = i\.id/);
   assert.match(sql, /greatest\(public\.macrolinc_universal_ea_instances\.last_seen_at, excluded\.last_seen_at\)/);
+  assert.match(sql, /pg_advisory_xact_lock/);
   assert.match(sql, /magic numbers are optional metadata only/);
 });
 
 test('universal telemetry contract is documented as observational and credential-free', () => {
   const docs = read('docs/MACROLYNC_UNIVERSAL_EA_CONTRACT_V1.md');
   assert.match(docs, /POST \/api\/v4\/ea-telemetry/);
-  assert.match(docs, /account reference is hashed/);
-  assert.match(docs, /Passwords and broker credentials must never be sent/);
+  assert.match(docs, /Account references are hashed before storage/);
+  assert.match(docs, /Passwords, investor passwords, API keys and broker credentials are not accepted or needed/);
   assert.match(docs, /EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED/);
 });
