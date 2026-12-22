@@ -65,7 +65,7 @@ test('score ledger exposes safe CSV and JSON exports with date and symbol filter
   const route = read('../app/api/macro/score-ledger/route.ts');
   const panel = read('../app/components/DailyScoreLedgerPanel.tsx');
   assert.match(route, /format === 'csv'/);
-  assert.match(route, /schema_version: '2.0'/);
+  assert.match(route, /schema_version: '3.0'/);
   assert.match(route, /csvCell/);
   assert.match(route, /from_utc/);
   assert.match(panel, /Export CSV/);
