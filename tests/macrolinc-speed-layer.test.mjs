@@ -17,7 +17,7 @@ test('research bridge performs HTTP only from its timer-polled path', () => {
   const bridge = read('public/mt5/MacroLync_ResearchBridge_V1_0.mq5');
   assert.match(bridge, /void OnTimer\(\)\s*\{\s*MLR_Poll\(\);\s*\}/);
   assert.match(bridge, /EventSetTimer\(pollSeconds\)/);
-  assert.match(bridge, /WebRequest\(/);
+  assert.match(bridge, /WebRequest\("GET", url, headers, timeout, requestData, result, responseHeaders\)/);
   assert.doesNotMatch(bridge, /void OnTick\s*\(/);
   assert.doesNotMatch(bridge, /OrderSend|CTrade|PositionModify|PositionClose/);
   assert.match(bridge, /api\/v4\/research-context/);

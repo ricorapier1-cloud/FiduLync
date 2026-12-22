@@ -46,7 +46,8 @@ bool MLR_HttpGet(string url, string &response)
 
    int timeout = (int)MathMax(1000, MathMin(5000, InpHttpTimeoutMs));
    ResetLastError();
-   int status = WebRequest("GET", url, headers, timeout, requestData, 0, result, responseHeaders);
+   // Advanced WebRequest overload: custom headers, bounded timeout, empty GET body.
+   int status = WebRequest("GET", url, headers, timeout, requestData, result, responseHeaders);
    if(status != 200)
    {
       PrintFormat("MacroLync research request failed: HTTP %d, terminal error %d.", status, GetLastError());
