@@ -38,6 +38,10 @@ type LedgerRow = {
   evidence_hash: string;
   outcome_status: 'PENDING_OUTCOME' | 'INELIGIBLE';
   record_type: 'REAL' | 'TEST';
+  component_breakdown: Record<string, unknown>;
+  price_source: string | null;
+  price_reference_date: string | null;
+  price_retrieved_at_utc: string | null;
 };
 
 export type DailyScoreLedgerResult = {
@@ -169,6 +173,10 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     pair_price: identity.pairPrice,
     total_score: prediction.biasScore,
     source_manifest: provenance,
+    component_breakdown: factors,
+    price_source: typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
+    price_reference_date: typeof identity.priceEvidence?.referenceDate === 'string' ? identity.priceEvidence.referenceDate : null,
+    price_retrieved_at_utc: typeof identity.priceEvidence?.retrievedAtUtc === 'string' ? identity.priceEvidence.retrievedAtUtc : null,
     coverage_pct: coveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
@@ -238,6 +246,10 @@ function buildGoldRow(
     pair_price: identity.pairPrice,
     total_score: score,
     source_manifest: provenance,
+    component_breakdown: factors,
+    price_source: typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
+    price_reference_date: typeof identity.priceEvidence?.referenceDate === 'string' ? identity.priceEvidence.referenceDate : null,
+    price_retrieved_at_utc: typeof identity.priceEvidence?.retrievedAtUtc === 'string' ? identity.priceEvidence.retrievedAtUtc : null,
     coverage_pct: gold.evidenceCoveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
@@ -280,17 +292,24 @@ export async function persistDailyMacroScores(
       throw new Error('EVENT_SNAPSHOT_REQUIRES_VERIFIED_EVENT_ID_AND_RELEASE_TIMESTAMP');
     }
   }
-  const rowIdentity = (symbol: string) => ({
-    kind: snapshotKind,
-    key: snapshotKey,
-    eventId: identity.eventId,
-    eventReleasedAtUtc: identity.eventReleasedAtUtc,
-    recordType,
-    priceEvidence: identity.pairPriceEvidence?.[symbol] ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
-    pairPrice: typeof identity.pairPrices?.[symbol] === 'number'
-      && Number.isFinite(identity.pairPrices[symbol])
-      && identity.pairPrices[symbol] > 0 ? identity.pairPrices[symbol] : null,
-  });
+  const rowIdentity = (symbol: string) => {
+    const priceEvidence = identity.pairPriceEvidence?.[symbol] ?? { status: 'UNAVAILABLE', source: null, referenceDate: null };
+    const hasCompletePriceEvidence = typeof priceEvidence.source === 'string'
+      && typeof priceEvidence.referenceDate === 'string'
+      && typeof priceEvidence.retrievedAtUtc === 'string';
+    return {
+      kind: snapshotKind,
+      key: snapshotKey,
+      eventId: identity.eventId,
+      eventReleasedAtUtc: identity.eventReleasedAtUtc,
+      recordType,
+      priceEvidence,
+      pairPrice: hasCompletePriceEvidence
+        && typeof identity.pairPrices?.[symbol] === 'number'
+        && Number.isFinite(identity.pairPrices[symbol])
+        && identity.pairPrices[symbol] > 0 ? identity.pairPrices[symbol] : null,
+    };
+  };
   if (snapshot.source !== 'provider' && snapshot.source !== 'partial') {
     return {
       status: 'skipped', scoreDate, attemptedRows: 0, insertedRows: 0,
@@ -398,6 +417,10 @@ export async function createTestCorrectionLink(now = new Date()): Promise<TestCo
     correction_reason: correctionReason,
     total_score: original.total_score,
     source_manifest: original.source_manifest,
+    component_breakdown: original.component_breakdown,
+    price_source: original.price_source,
+    price_reference_date: original.price_reference_date,
+    price_retrieved_at_utc: original.price_retrieved_at_utc,
     record_type: 'TEST' as const,
   };
 
