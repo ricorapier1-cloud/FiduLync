@@ -43,14 +43,28 @@ string MacroLyncResearchSymbol(const string broker_symbol)
 {
    string value = broker_symbol;
    StringToUpper(value);
-   if(StringLen(value) < 6) return "";
-   string candidate = StringSubstr(value, 0, 6);
+   if(StringLen(value) != 6) return "";
    for(int i = 0; i < 6; i++)
    {
-      ushort ch = StringGetCharacter(candidate, i);
+      ushort ch = StringGetCharacter(value, i);
       if(ch < 'A' || ch > 'Z') return "";
    }
-   return candidate;
+   return value;
+}
+
+string MacroLyncResolveResearchSymbol(const string broker_symbol, const string explicit_research_symbol)
+{
+   string canonical = MacroLyncResearchSymbol(broker_symbol);
+   if(canonical != "") return canonical;
+   string mapped = explicit_research_symbol;
+   StringToUpper(mapped);
+   if(StringLen(mapped) != 6) return "";
+   for(int i = 0; i < 6; i++)
+   {
+      ushort ch = StringGetCharacter(mapped, i);
+      if(ch < 'A' || ch > 'Z') return "";
+   }
+   return mapped;
 }
 
 // Call after the EA has formed its own BUY/SELL technical proposal.
@@ -61,11 +75,12 @@ bool MacroLyncEvaluateEA(
    const string broker_symbol,
    const string proposed_direction,
    const double requested_risk_pct,
-   MacroLyncEADecision &decision
+   MacroLyncEADecision &decision,
+   const string explicit_research_symbol = ""
 )
 {
    MacroLyncResetEADecision(decision);
-   string symbol = MacroLyncResearchSymbol(broker_symbol);
+   string symbol = MacroLyncResolveResearchSymbol(broker_symbol, explicit_research_symbol);
    string direction = proposed_direction;
    StringToUpper(direction);
    if(symbol == "" || (direction != "BUY" && direction != "SELL")
