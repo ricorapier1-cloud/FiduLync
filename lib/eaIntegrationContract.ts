@@ -63,7 +63,8 @@ export function isValidEaIdentity(value: unknown): value is MacroLyncEaIdentity 
   const required = ['ea_id', 'ea_version', 'instance_id', 'platform'];
   if (required.some((key) => typeof item[key] !== 'string'
     || !(item[key] as string).trim()
-    || (item[key] as string).length > 128)) return false;
+    || (item[key] as string).length > 128
+    || (item[key] as string).trim() !== (item[key] as string))) return false;
   if (item.strategy_label !== undefined && (typeof item.strategy_label !== 'string' || item.strategy_label.length > 128)) return false;
   if (item.vendor !== undefined && (typeof item.vendor !== 'string' || item.vendor.length > 128)) return false;
   if (item.magic_number !== undefined && (typeof item.magic_number !== 'number' || !Number.isSafeInteger(item.magic_number) || item.magic_number < 0)) return false;
