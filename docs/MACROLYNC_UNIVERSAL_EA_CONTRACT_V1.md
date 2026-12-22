@@ -74,6 +74,38 @@ Responses are versioned and include request correlation, generation time, the ex
 
 The implemented `1.0.0` intake requires request ID, UTC client timestamp, EA identity, broker object (name/server optional), account reference and currency, balance/equity/margin/free margin, portfolio open-position count and floating P/L, symbols, and a bounded metrics object. Unsupported metrics should be omitted rather than represented by fabricated zeroes. Account references are HMAC-hashed before storage; raw account references are not stored. A dedicated `MACROLYNC_ACCOUNT_REFERENCE_HASH_KEY` is preferred; the existing server-side Macro API secret is used only as a backward-compatible fallback. Passwords, investor passwords, API keys and broker credentials are not accepted or needed.
 
+The request body has this exact shape (values are illustrative):
+
+```json
+{
+  "contract_version": "1.0.0",
+  "request_id": "instance-01:000042",
+  "client_timestamp_utc": "2026-12-22T11:45:00Z",
+  "ea": {
+    "ea_id": "vendor.strategy",
+    "ea_version": "2.4.1",
+    "instance_id": "instance-01",
+    "platform": "cTrader",
+    "vendor": "Vendor",
+    "strategy_label": "Trend model"
+  },
+  "broker": { "name": "Example Broker", "server": "Live-01" },
+  "account": {
+    "reference": "broker-account-reference",
+    "currency": "USD",
+    "balance": 10000,
+    "equity": 9985,
+    "margin": 750,
+    "free_margin": 9235
+  },
+  "portfolio": { "open_positions": 2, "floating_pnl": -15 },
+  "symbols": ["EURUSD.a", "XAUUSDm"],
+  "metrics": { "spread_points": 1.2, "volatility_z": 0.8, "hedging_enabled": true }
+}
+```
+
+The server returns HTTP 202 with `TELEMETRY_ACCEPTED` after a new snapshot is committed, or `DUPLICATE_IGNORED` for an exact request-ID replay. The returned source-quality label is never a broker-verification claim.
+
 `GET /api/v4/ea-telemetry` returns only the authenticated client's latest observation per registered EA instance, optionally filtered by platform or EA ID, with a bounded result count. It returns FRESH only when the instance heartbeat is no more than 60 seconds old; otherwise it reports STALE. All records remain labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`.
 
 ## Endpoint separation
