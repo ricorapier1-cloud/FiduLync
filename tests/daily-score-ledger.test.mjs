@@ -33,14 +33,15 @@ test('daily score snapshots are idempotent and never overwrite the original dail
 test('daily score ledger excludes reference-only data and labels outcome status honestly', () => {
   const ledger = read('../lib/macro/dailyScoreLedger.ts');
   const migration = read('../supabase/migrations/20261222143000_macrolinc_daily_score_ledger.sql');
+  const outcomesMigration = read('../supabase/migrations/20261222170000_macrolinc_point_in_time_ledger_v2.sql');
   assert.match(ledger, /REFERENCE_OR_FALLBACK_DATA_IS_NOT_ELIGIBLE/);
   assert.match(ledger, /PENDING_OUTCOME/);
   assert.match(ledger, /INSUFFICIENT_EVIDENCE/);
   assert.match(migration, /outcome_source/);
   assert.match(migration, /outcome_return_pct/);
   assert.match(migration, /outcome_status/);
-  assert.match(migration, /max_favorable_excursion_pct/);
-  assert.match(migration, /max_adverse_excursion_pct/);
+  assert.match(outcomesMigration, /max_favorable_excursion_pct/);
+  assert.match(outcomesMigration, /max_adverse_excursion_pct/);
 });
 
 test('daily macro synchronization persists the daily score ledger and reports its status', () => {
@@ -64,7 +65,7 @@ test('score ledger exposes safe CSV and JSON exports with date and symbol filter
   const route = read('../app/api/macro/score-ledger/route.ts');
   const panel = read('../app/components/DailyScoreLedgerPanel.tsx');
   assert.match(route, /format === 'csv'/);
-  assert.match(route, /format === 'json'/);
+  assert.match(route, /schema_version: '2.0'/);
   assert.match(route, /csvCell/);
   assert.match(route, /from_utc/);
   assert.match(panel, /Export CSV/);
