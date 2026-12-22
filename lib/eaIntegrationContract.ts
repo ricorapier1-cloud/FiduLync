@@ -25,6 +25,7 @@ export interface MacroLyncResearchRequest {
   request_id: string;
   client_timestamp_utc: string;
   symbol: string;
+  research_symbol?: string;
   platform: string;
   ea: MacroLyncEaIdentity;
   requested_features?: string[];
