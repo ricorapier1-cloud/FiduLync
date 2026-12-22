@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     if (error) throw error;
     const rows = data ?? [];
     if (format === 'csv') {
-      const columns = ['id','score_date','snapshot_kind','record_type','snapshot_sequence','snapshot_key','snapshot_at_utc','symbol','pair_price','bias_score','macro_bias_score','conviction_score','coverage_pct','evidence_grade','directional_bias','macro_regime','confidence','source_mode','source_as_of_utc','model_version','evidence_hash','factors','provenance','outcome_status'];
+      const columns = ['id','score_date','snapshot_kind','record_type','snapshot_sequence','snapshot_key','snapshot_at_utc','symbol','pair_price','bias_score','macro_bias_score','conviction_score','coverage_pct','evidence_grade','directional_bias','macro_regime','confidence','source_mode','source_as_of_utc','model_version','evidence_hash','component_breakdown','price_source','price_reference_date','price_retrieved_at_utc','factors','provenance','outcome_status'];
       const csv = [columns.join(','), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(','))].join('\n');
       return new Response(csv, { status: 200, headers: { ...headers, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="macrolinc-score-ledger.csv"` } });
     }
