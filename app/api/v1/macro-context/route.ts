@@ -58,7 +58,7 @@ async function consumePersistentRateLimit(key: string, limit: number): Promise<{
 
 type ScoreHistoryRow = { bias_score: number | null; snapshot_at_utc: string; evidence_status: string };
 
-async function getScoreVelocity(symbol: string, currentScore: number | null) {
+async function getScoreVelocity(symbol: string, currentScore: number | null): Promise<MacroContextPayload['score_velocity']> {
   try {
     const { data, error } = await getSupabaseAdmin().from('macrolinc_daily_score_ledger')
       .select('bias_score,snapshot_at_utc,evidence_status')
