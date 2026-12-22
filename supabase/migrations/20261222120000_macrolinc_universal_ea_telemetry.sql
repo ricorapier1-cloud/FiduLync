@@ -214,7 +214,20 @@ as $function$
     ) as row_data
     from public.macrolinc_universal_ea_instances i
     left join lateral (
-      select *
+      select
+        id,
+        observed_at,
+        received_at,
+        account_currency,
+        balance,
+        equity,
+        margin,
+        free_margin,
+        open_positions,
+        floating_pnl,
+        symbols,
+        metrics,
+        source_quality
       from public.macrolinc_universal_ea_telemetry snapshot
       where snapshot.instance_id = i.id
       order by snapshot.observed_at desc, snapshot.received_at desc
