@@ -349,7 +349,7 @@ function buildGoldRow(
     total_score: score,
     source_manifest: provenance,
     component_breakdown: factors,
-    price_source: typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
+    price_source: identity.pairPrice !== null && typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
     price_reference_date: typeof identity.priceEvidence?.referenceDate === 'string' ? identity.priceEvidence.referenceDate : null,
     price_retrieved_at_utc: typeof identity.priceEvidence?.retrievedAtUtc === 'string' ? identity.priceEvidence.retrievedAtUtc : null,
     coverage_pct: gold.evidenceCoveragePct,
