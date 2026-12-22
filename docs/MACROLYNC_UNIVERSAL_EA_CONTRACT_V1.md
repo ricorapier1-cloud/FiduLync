@@ -46,9 +46,9 @@ Do not use magic number as the sole EA identity: multiple products can share a m
 
 The example is illustrative. Credentials must be sent in authorization headers, never in the JSON body, URL, logs or source control.
 
-## Research response
+## Universal research endpoint\n\n`POST /api/v4/research-context` accepts the versioned JSON request envelope with a Bearer token or `x-macro-key` header. The response preserves the exact broker `symbol`. If the broker symbol is suffixed or non-standard, the client must supply an explicit `research_symbol` mapping (currently limited to the configured supported research universe); otherwise the response is `UNAVAILABLE` with no guessed mapping. The route applies bounded JSON parsing, timestamp validation, per-client rate limiting and the existing authenticated macro research pipeline. It never returns execution clearance or order instructions.\n\n## Research response
 
-Responses should be versioned and include request correlation, generation time, exact requested symbol, availability state and per-feature provenance. Each feature must distinguish observation time, publication time and retrieval time when those concepts apply. Freshness values are LIVE, DELAYED, LATEST_PUBLISHED, CACHED, STALE, DERIVED or UNAVAILABLE. A fresh API response must never make an old underlying observation appear live.
+Responses are versioned and include request correlation, generation time, the exact broker symbol, the explicit research symbol (if mapped), availability state, integrity status and limitations. The research context retains the upstream source provenance and freshness metadata; the wrapper does not relabel stale or published observations as live. Each feature must distinguish observation time, publication time and retrieval time when those concepts apply. Freshness values are LIVE, DELAYED, LATEST_PUBLISHED, CACHED, STALE, DERIVED or UNAVAILABLE. A fresh API response must never make an old underlying observation appear live.
 
 ## Telemetry envelope
 
@@ -69,7 +69,7 @@ Every field is optional unless the endpoint's declared schema version marks it r
 
 ## Implementation status
 
-The repository currently contains a read-only MT5 research sidecar/cache and an existing MT5 telemetry sidecar. This document and the shared TypeScript contract validator establish a transport-neutral identity/research foundation. They do not yet constitute complete universal multi-platform telemetry ingestion, adapter certification or production qualification. The existing telemetry route still has MT5-shaped fields and account assumptions; it must not be advertised as universal until a versioned generic ingestion path and persistence model are implemented and tested.
+The repository now contains an authenticated POST research envelope at `/api/v4/research-context`, a read-only MT5 research sidecar/cache, an existing MT5 telemetry sidecar, and a shared TypeScript identity/symbol validator. The universal POST route supports non-MT5 clients at the HTTPS/JSON contract layer, but current macro research mapping is limited to the configured supported symbol universe. They do not yet constitute complete universal multi-platform telemetry ingestion, adapter certification or production qualification. The existing telemetry route still has MT5-shaped fields and account assumptions; it must not be advertised as universal until a versioned generic ingestion path and persistence model are implemented and tested.
 
 ## Compatibility qualification checklist
 
