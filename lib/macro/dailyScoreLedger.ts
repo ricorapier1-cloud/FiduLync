@@ -139,6 +139,11 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
       lastSuccessfulSyncUtc: provider.lastSuccessfulSyncUtc ?? null,
     })),
     priceEvidence: priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
+    crossAsset: snapshot.crossAsset ?? null,
+    usdBroadIndex: snapshot.usdBroadIndex ?? null,
+    energyMarkets: snapshot.energyMarkets ?? null,
+    regime: snapshot.regime ?? null,
+    countryProfiles: snapshot.countryProfiles ?? null,
   };
 }
 
