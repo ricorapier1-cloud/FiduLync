@@ -82,7 +82,8 @@ test('Phase 1 separates TEST records, sequences snapshots, and protects all pred
   assert.ok(migration.includes('new.total_score'));
   assert.ok(ledger.includes("recordType: 'REAL' | 'TEST'"));
   assert.ok(ledger.includes('createTestCorrectionLink'));
-  assert.ok(cron.includes('export async function POST'));
+  assert.ok(cron.includes('export async function POST(req: Request)'));
+  assert.ok(cron.includes("req.headers.get('authorization')"));
   assert.ok(cron.includes("recordType: 'TEST'"));
   assert.ok(cron.includes('correction_verification'));
 });
