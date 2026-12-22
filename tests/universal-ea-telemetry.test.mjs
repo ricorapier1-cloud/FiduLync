@@ -37,6 +37,7 @@ test('universal telemetry rejects malformed identity, account and metrics', () =
   assert.equal(parseUniversalEaTelemetry({ ...base, metrics: { huge: Number.POSITIVE_INFINITY } }).ok, false);
   assert.equal(parseUniversalEaTelemetry({ ...base, metrics: { api_token: 'secret-value' } }).ok, false);
   assert.equal(parseUniversalEaTelemetry({ ...base, account: { ...base.account, reference: ' account-123456 ' } }).ok, false);
+  assert.equal(parseUniversalEaTelemetry({ ...base, symbols: ['EURUSD#'] }).ok, true);
   assert.equal(parseUniversalEaTelemetry({ ...base, symbols: ['EUR/USD'] }).ok, false);
   assert.equal(parseUniversalEaTelemetry({ ...base, symbols: ['EURUSD', 'EURUSD'] }).ok, false);
 });
