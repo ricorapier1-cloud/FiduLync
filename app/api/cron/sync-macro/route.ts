@@ -3,6 +3,7 @@ import { getMacroSnapshot } from '@/lib/macroEngine';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { auditMacroFreshness } from '@/lib/macro/freshnessAudit';
 import { persistMacroObservations } from '@/lib/macro/observationPersistence';
+import { persistDailyMacroScores } from '@/lib/macro/dailyScoreLedger';
 import { getSafeErrorMetadata } from '@/lib/macro/syncDiagnostics';
 import { MACRO_CONTEXT_V1_SCHEMA_VERSION } from '@/types/desk';
 
@@ -20,12 +21,15 @@ export async function GET(req: Request) {
   let failed_stage = 'provider_snapshot';
   let snapshot: Awaited<ReturnType<typeof getMacroSnapshot>> | null = null;
   let persistence: Awaited<ReturnType<typeof persistMacroObservations>> | null = null;
+  let dailyScoreLedger: Awaited<ReturnType<typeof persistDailyMacroScores>> | null = null;
   let providerStatus: Array<Record<string, unknown>> = [];
   try {
     snapshot = await getMacroSnapshot(true);
     const storageConfigured = Boolean(process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
     failed_stage = 'observation_persistence';
     persistence = await persistMacroObservations(snapshot);
+    failed_stage = 'daily_score_ledger';
+    dailyScoreLedger = await persistDailyMacroScores(snapshot);
     failed_stage = 'freshness_audit';
     const freshnessAudit = auditMacroFreshness(snapshot);
     const persistenceByProvider = new Map(persistence.providers.map((provider) => [provider.provider, provider]));
@@ -59,12 +63,13 @@ export async function GET(req: Request) {
       : snapshot.source === 'partial' || !hasLiveCalendar
         ? 'partial'
         : 'success';
-    if (freshnessAudit.mismatches.length > 0 || !storageConfigured || persistence.providers.some((provider) => provider.status === 'degraded') || persistence.schemaFallbackUsed) status = 'partial';
+    if (freshnessAudit.mismatches.length > 0 || !storageConfigured || persistence.providers.some((provider) => provider.status === 'degraded') || persistence.schemaFallbackUsed || dailyScoreLedger.status === 'degraded') status = 'partial';
     const selfAudit = {
       macroContextSchemaVersion: MACRO_CONTEXT_V1_SCHEMA_VERSION,
       observationRowsAttempted: persistence.attemptedRows,
       observationRowsPersisted: persistence.persistedRows,
       observationPersistenceSchemaFallbackUsed: persistence.schemaFallbackUsed,
+      dailyScoreLedger,
       supabaseStorageConfigured: storageConfigured,
       freshness: freshnessAudit,
     };
@@ -134,6 +139,8 @@ export async function GET(req: Request) {
       failedProviders.length ? `${failedProviders.length} provider observation batch(es) could not be persisted.` : null,
       persistence.schemaFallbackUsed ? 'Cadence metadata columns are unavailable; observations were persisted using the legacy schema.' : null,
       !storageConfigured ? 'Supabase storage is not configured; no normalized observations were persisted.' : null,
+      dailyScoreLedger.status === 'degraded' ? 'Daily score ledger persistence is degraded.' : null,
+      dailyScoreLedger.status === 'skipped' ? 'Daily score ledger was skipped because no live provider snapshot was available.' : null,
     ].filter((reason): reason is string => reason !== null);
     return NextResponse.json({
       status,
@@ -149,7 +156,7 @@ export async function GET(req: Request) {
       currenciesCount: snapshot.currencies.length,
       provenance,
       provider_status: providerStatus,
-      selfAudit,
+      selfAudit: { ...selfAudit, dailyScoreLedger },
       timestamp,
     }, { status: 200 });
   } catch (error) {

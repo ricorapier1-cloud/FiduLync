@@ -1,0 +1,228 @@
+import 'server-only';
+
+import { createHash } from 'node:crypto';
+import { getSupabaseAdmin } from '@/lib/serverSupabase';
+import { generatePairDossier, G8_PAIRS } from '@/lib/macro/dossierEngine';
+import { calculateMacroConviction } from '@/lib/macro/macroConviction';
+import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
+import type { MacroSnapshot } from '@/types/macro';
+
+export const MACROLYNC_DAILY_SCORE_MODEL_VERSION = 'MACROLYNC_DAILY_SCORE_V1';
+
+type LedgerRow = {
+  score_date: string;
+  symbol: string;
+  model_version: string;
+  generated_at_utc: string;
+  source_as_of_utc: string;
+  source_mode: 'provider' | 'partial';
+  directional_bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'INSUFFICIENT_EVIDENCE';
+  bias_score: number | null;
+  macro_bias_score: number | null;
+  conviction_score: number | null;
+  macro_regime: string;
+  confidence: 'HIGH' | 'MODERATE' | 'LOW' | 'INSUFFICIENT_EVIDENCE';
+  evidence_status: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
+  factors: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  evidence_hash: string;
+  outcome_status: 'PENDING_OUTCOME' | 'INELIGIBLE';
+};
+
+export type DailyScoreLedgerResult = {
+  status: 'persisted' | 'skipped' | 'degraded';
+  scoreDate: string;
+  attemptedRows: number;
+  insertedRows: number;
+  modelVersion: string;
+  reason?: string;
+};
+
+function digest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function directionalBias(value: string): LedgerRow['directional_bias'] {
+  if (value === 'BULLISH' || value === 'STRONG_BULLISH') return 'BULLISH';
+  if (value === 'BEARISH' || value === 'STRONG_BEARISH') return 'BEARISH';
+  if (value === 'NEUTRAL') return 'NEUTRAL';
+  return 'INSUFFICIENT_EVIDENCE';
+}
+
+function finiteScore(value: number | null | undefined, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, value))
+    : null;
+}
+
+function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string): LedgerRow {
+  const dossier = generatePairDossier(snapshot, symbol);
+  const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
+  const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
+  const evidenceStatus: LedgerRow['evidence_status'] = !verified
+    ? 'INSUFFICIENT_EVIDENCE'
+    : snapshot.source === 'provider' ? 'VERIFIED' : 'PARTIAL';
+  const factors = {
+    policyDiffBps: dossier.policyDiffBps,
+    realPolicyRateDiffBps: dossier.realPolicyRateDiffBps,
+    twoYearYieldDiffBps: dossier.twoYearYieldDiffBps,
+    cotPercentileDiff: dossier.cotPercentileDiff,
+    convictionFactors: conviction.factors,
+    convictionBlockers: conviction.blockers,
+    supportingEvidence: dossier.supportingEvidence,
+    contradictingEvidence: dossier.contradictingEvidence,
+    invalidationTriggers: dossier.invalidationTriggers,
+  };
+  const provenance = {
+    snapshotAsOfUtc: snapshot.asOf,
+    sourceMode: snapshot.source,
+    providerStatus: (snapshot.providerStatus ?? []).map((item) => ({
+      name: item.name,
+      status: item.status,
+      latestObservationDate: item.latestObservationDate ?? null,
+    })),
+  };
+  const prediction = {
+    scoreDate, symbol, modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+    sourceAsOfUtc: snapshot.asOf, directionalBias: verified ? directionalBias(dossier.fundamentalBias) : 'INSUFFICIENT_EVIDENCE',
+    biasScore: verified ? finiteScore(dossier.biasScore, -100, 100) : null,
+    macroBiasScore: finiteScore(conviction.macroBiasScore, -100, 100),
+    convictionScore: finiteScore(conviction.macroConvictionScore, 0, 100),
+    macroRegime: dossier.macroRegime,
+    confidence: dossier.confidence,
+    evidenceStatus, factors, provenance,
+  };
+  return {
+    score_date: scoreDate,
+    symbol,
+    model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+    generated_at_utc: generatedAtUtc,
+    source_as_of_utc: snapshot.asOf,
+    source_mode: snapshot.source === 'provider' ? 'provider' : 'partial',
+    directional_bias: prediction.directionalBias,
+    bias_score: prediction.biasScore,
+    macro_bias_score: prediction.macroBiasScore,
+    conviction_score: prediction.convictionScore,
+    macro_regime: dossier.macroRegime,
+    confidence: dossier.confidence,
+    evidence_status: evidenceStatus,
+    factors,
+    provenance,
+    evidence_hash: digest(prediction),
+    outcome_status: verified ? 'PENDING_OUTCOME' : 'INELIGIBLE',
+  };
+}
+
+function buildGoldRow(
+  snapshot: MacroSnapshot,
+  gold: Awaited<ReturnType<typeof buildGoldMacroContext>>,
+  scoreDate: string,
+  generatedAtUtc: string,
+): LedgerRow {
+  const available = gold.overallState === 'AVAILABLE' && gold.goldBiasScore !== null;
+  const confidence: LedgerRow['confidence'] = !available
+    ? 'INSUFFICIENT_EVIDENCE'
+    : gold.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW';
+  const evidenceStatus: LedgerRow['evidence_status'] = !available
+    ? 'INSUFFICIENT_EVIDENCE'
+    : snapshot.source === 'provider' ? 'VERIFIED' : 'PARTIAL';
+  const factors = {
+    evidenceCoveragePct: gold.evidenceCoveragePct,
+    drivers: gold.drivers,
+    cot: gold.cot,
+    methodology: gold.methodology,
+    supportingEvidence: gold.supportingEvidence,
+    contradictingEvidence: gold.contradictingEvidence,
+    invalidationTriggers: gold.invalidationTriggers,
+  };
+  const provenance = {
+    snapshotAsOfUtc: snapshot.asOf,
+    sourceMode: snapshot.source,
+    goldGeneratedAtUtc: gold.generatedAtUtc,
+    cftcReportDate: gold.cftcReportDate,
+  };
+  const score = available ? finiteScore(gold.goldBiasScore, -100, 100) : null;
+  const prediction = {
+    scoreDate, symbol: 'XAUUSD', modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+    sourceAsOfUtc: snapshot.asOf, directionalBias: available ? directionalBias(gold.directionalVerdict) : 'INSUFFICIENT_EVIDENCE',
+    biasScore: score, macroBiasScore: null, convictionScore: null,
+    macroRegime: gold.liquidityRegime, confidence, evidenceStatus, factors, provenance,
+  };
+  return {
+    score_date: scoreDate,
+    symbol: 'XAUUSD',
+    model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+    generated_at_utc: generatedAtUtc,
+    source_as_of_utc: snapshot.asOf,
+    source_mode: snapshot.source === 'provider' ? 'provider' : 'partial',
+    directional_bias: prediction.directionalBias,
+    bias_score: score,
+    macro_bias_score: null,
+    conviction_score: null,
+    macro_regime: gold.liquidityRegime,
+    confidence,
+    evidence_status: evidenceStatus,
+    factors,
+    provenance,
+    evidence_hash: digest(prediction),
+    outcome_status: available ? 'PENDING_OUTCOME' : 'INELIGIBLE',
+  };
+}
+
+/**
+ * Called by the protected daily macro synchronization job. A unique
+ * (UTC date, symbol, model version) key preserves the first daily snapshot;
+ * retries are idempotent and never overwrite the original prediction.
+ */
+export async function persistDailyMacroScores(
+  snapshot: MacroSnapshot,
+  now = new Date(),
+): Promise<DailyScoreLedgerResult> {
+  const scoreDate = now.toISOString().slice(0, 10);
+  const generatedAtUtc = now.toISOString();
+  if (snapshot.source !== 'provider' && snapshot.source !== 'partial') {
+    return {
+      status: 'skipped', scoreDate, attemptedRows: 0, insertedRows: 0,
+      modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+      reason: 'REFERENCE_OR_FALLBACK_DATA_IS_NOT_ELIGIBLE_FOR_DAILY_SCORE_HISTORY',
+    };
+  }
+  if (!(process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())) {
+    return {
+      status: 'degraded', scoreDate, attemptedRows: G8_PAIRS.length, insertedRows: 0,
+      modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+      reason: 'SUPABASE_SERVER_STORAGE_NOT_CONFIGURED',
+    };
+  }
+
+  const gold = await buildGoldMacroContext(snapshot);
+  const rows = G8_PAIRS.map((symbol) => symbol === 'XAUUSD'
+    ? buildGoldRow(snapshot, gold, scoreDate, generatedAtUtc)
+    : buildFxRow(snapshot, symbol, scoreDate, generatedAtUtc));
+
+  const { data, error } = await getSupabaseAdmin()
+    .from('macrolinc_daily_score_ledger')
+    .upsert(rows, {
+      onConflict: 'score_date,symbol,model_version',
+      ignoreDuplicates: true,
+    })
+    .select('id');
+  if (error) {
+    console.error('MacroLync daily score ledger persistence failed:', {
+      code: error.code ?? 'DAILY_SCORE_LEDGER_WRITE_FAILED',
+      message: error.message,
+    });
+    return {
+      status: 'degraded', scoreDate, attemptedRows: rows.length, insertedRows: 0,
+      modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+      reason: error.code ?? 'DAILY_SCORE_LEDGER_WRITE_FAILED',
+    };
+  }
+  return {
+    status: 'persisted',
+    scoreDate,
+    attemptedRows: rows.length,
+    insertedRows: Array.isArray(data) ? data.length : 0,
+    modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+  };
+}
