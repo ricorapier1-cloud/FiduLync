@@ -54,7 +54,7 @@ The example is illustrative. Credentials must be sent in authorization headers, 
 
 `POST /api/v4/ea-telemetry` accepts the transport-neutral `1.0.0` telemetry envelope for MT5, MT4, cTrader, FIX gateways and custom clients. Each authenticated MacroLync API client can register multiple EA instances, keyed by client, platform, EA ID and instance ID; magic number is optional metadata and is never the identity key. The payload includes broker/account observations, portfolio totals, broker-specific symbols and a bounded metrics dictionary.
 
-The endpoint applies server-side client authentication, per-client rate limiting, bounded JSON parsing, strict schema validation and a narrow timestamp window. Account references are hashed with the authenticated client ID before persistence. Passwords and broker credentials must never be sent. The database writes use a service-role-only atomic RPC and append-only snapshots with request-ID idempotency. Telemetry is labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`; it is monitoring evidence, not broker-verified truth and never authorizes execution.
+The endpoint applies server-side client authentication, per-client rate limiting, bounded JSON parsing, strict schema validation and a narrow timestamp window. Account references are hashed with the authenticated client ID before persistence. Passwords, investor passwords, API keys and broker credentials are not accepted or needed. The database writes use a service-role-only atomic RPC and append-only snapshots with request-ID idempotency; exact retries are serialized and cannot advance the instance heartbeat. Telemetry is labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`; it is monitoring evidence, not broker-verified truth and never authorizes execution.
 
 ## Research response
 
@@ -64,7 +64,7 @@ Responses are versioned and include request correlation, generation time, the ex
 
 The implemented `1.0.0` intake requires request ID, UTC client timestamp, EA identity, broker object (name/server optional), account reference and currency, balance/equity/margin/free margin, portfolio open-position count and floating P/L, symbols, and a bounded metrics object. Unsupported metrics should be omitted rather than represented by fabricated zeroes. Account references are hashed before storage; raw account references are not stored. Passwords, investor passwords, API keys and broker credentials are not accepted or needed.
 
-`GET /api/v4/ea-telemetry` returns only the authenticated client's latest observation per registered EA instance, optionally filtered by platform or EA ID. It returns FRESH only when the instance heartbeat is no more than 60 seconds old; otherwise it reports STALE. All records remain labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`.
+`GET /api/v4/ea-telemetry` returns only the authenticated client's latest observation per registered EA instance, optionally filtered by platform or EA ID, with a bounded result count. It returns FRESH only when the instance heartbeat is no more than 60 seconds old; otherwise it reports STALE. All records remain labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`.
 
 ## Endpoint separation
 
