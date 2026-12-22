@@ -295,7 +295,9 @@ export async function GET(request: Request) {
     const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
-    const scoreVelocity = await getScoreVelocity(symbol, selectedBias?.biasScore ?? null);\n\n    const payload: MacroContextPayload = {
+    const scoreVelocity = await getScoreVelocity(symbol, selectedBias?.biasScore ?? null);
+
+    const payload: MacroContextPayload = {
       schema_version: MACRO_CONTEXT_V1_SCHEMA_VERSION,
       generated_at_utc: new Date().toISOString(),
       timezone: 'Africa/Lagos',
