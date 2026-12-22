@@ -90,9 +90,11 @@ test('Phase 1 separates TEST records, sequences snapshots, and protects all pred
 
 test('ECB reference prices are point-in-time prior-date reference values, never executable quotes', () => {
   const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  const priceGuard = read('../lib/macro/ecbReferencePrice.ts');
   assert.ok(ledger.includes('deriveEcbReferencePairPrices'));
-  assert.ok(ledger.includes('referenceDate < snapshotDate'));
-  assert.ok(ledger.includes('retrievedTime <= snapshotTime'));
+  assert.ok(ledger.includes('isAdmissibleEcbReferencePrice(referenceDate, retrievedAtUtc, snapshotAtUtc)'));
+  assert.ok(priceGuard.includes('referenceDate < snapshotDate'));
+  assert.ok(priceGuard.includes('retrievedTime <= snapshotTime'));
   assert.ok(ledger.includes('DAILY_REFERENCE_NOT_EXECUTABLE'));
   assert.ok(ledger.includes('FRANKFURTER_ECB_REFERENCE'));
 });
