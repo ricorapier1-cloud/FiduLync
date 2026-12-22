@@ -218,7 +218,8 @@ export async function POST(req: Request) {
       status: status === 200 ? 'verified' : result.status,
       record_type: 'TEST',
       excluded_from_real_analysis: true,
-      price_source: 'FRANKFURTER_ECB_REFERENCE',
+      price_source: Object.keys(referencePrices.pairPriceEvidence).length ? 'FRANKFURTER_ECB_REFERENCE' : null,
+      price_status: Object.keys(referencePrices.pairPriceEvidence).length ? 'AVAILABLE' : 'UNAVAILABLE',
       price_reference_dates: [...new Set(Object.values(referencePrices.pairPriceEvidence)
         .map((item) => item.referenceDate).filter((value): value is string => typeof value === 'string'))],
       result,
