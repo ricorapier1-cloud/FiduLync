@@ -3,7 +3,7 @@ import { getMacroSnapshot } from '@/lib/macroEngine';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { auditMacroFreshness } from '@/lib/macro/freshnessAudit';
 import { persistMacroObservations } from '@/lib/macro/observationPersistence';
-import { deriveEcbReferencePairPrices, persistDailyMacroScores } from '@/lib/macro/dailyScoreLedger';
+import { createTestCorrectionLink, deriveEcbReferencePairPrices, persistDailyMacroScores } from '@/lib/macro/dailyScoreLedger';
 import { getSafeErrorMetadata } from '@/lib/macro/syncDiagnostics';
 import { MACRO_CONTEXT_V1_SCHEMA_VERSION } from '@/types/desk';
 
@@ -199,15 +199,19 @@ export async function POST(req: Request) {
       ...referencePrices,
       recordType: 'TEST',
     });
-    const status = result.status === 'persisted' ? 200 : 503;
+    const correctionVerification = result.status === 'persisted'
+      ? await createTestCorrectionLink(timestamp)
+      : { status: 'unavailable' as const, originalId: null, correctionId: null, originalUnchanged: false, reason: 'TEST_SNAPSHOT_NOT_PERSISTED' };
+    const status = result.status === 'persisted' && correctionVerification.status === 'verified' ? 200 : 503;
     return NextResponse.json({
-      status: result.status,
+      status: status === 200 ? 'verified' : result.status,
       record_type: 'TEST',
       excluded_from_real_analysis: true,
       price_source: 'FRANKFURTER_ECB_REFERENCE',
       price_reference_dates: [...new Set(Object.values(referencePrices.pairPriceEvidence)
         .map((item) => item.referenceDate).filter((value): value is string => typeof value === 'string'))],
       result,
+      correction_verification: correctionVerification,
       timestamp_utc: timestamp.toISOString(),
     }, { status });
   } catch (error) {
