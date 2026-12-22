@@ -21,7 +21,7 @@ test('daily MacroLync score ledger records versioned evidence for every supporte
 test('daily score snapshots are idempotent and never overwrite the original daily prediction', () => {
   const ledger = read('../lib/macro/dailyScoreLedger.ts');
   const migration = read('../supabase/migrations/20261222170000_macrolinc_point_in_time_ledger_v2.sql');
-  assert.match(ledger, /onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key'/);
+  assert.match(ledger, /onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key,record_type'/);
   assert.match(ledger, /ignoreDuplicates: true/);
   assert.match(migration, /unique \(score_date, symbol, model_version, snapshot_kind, snapshot_key\)/);
   assert.match(migration, /macrolinc_guard_daily_score_prediction_immutability/);
@@ -70,4 +70,48 @@ test('score ledger exposes safe CSV and JSON exports with date and symbol filter
   assert.match(route, /from_utc/);
   assert.match(panel, /Export CSV/);
   assert.match(panel, /Export JSON/);
+});
+
+test('Phase 1 separates TEST records, sequences snapshots, and protects all prediction evidence', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  const migration = read('../supabase/migrations/20261222210000_macrolinc_phase1_truth_ledger.sql');
+  const cron = read('../app/api/cron/sync-macro/route.ts');
+  assert.match(migration, /record_type in \\('REAL', 'TEST'\\)/);
+  assert.match(migration, /macrolinc_assign_score_snapshot_sequence/);
+  assert.match(migration, /new\\.source_manifest/);
+  assert.match(migration, /new\\.total_score/);
+  assert.match(ledger, /recordType: 'REAL' \\| 'TEST'/);
+  assert.match(ledger, /createTestCorrectionLink/);
+  assert.match(cron, /export async function POST/);
+  assert.match(cron, /recordType: 'TEST'/);
+  assert.match(cron, /correction_verification/);
+});
+
+test('ECB reference prices are point-in-time prior-date reference values, never executable quotes', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  assert.match(ledger, /deriveEcbReferencePairPrices/);
+  assert.match(ledger, /referenceDate < snapshotDate/);
+  assert.match(ledger, /retrievedTime <= snapshotTime/);
+  assert.match(ledger, /DAILY_REFERENCE_NOT_EXECUTABLE/);
+  assert.match(ledger, /FRANKFURTER_ECB_REFERENCE/);
+});
+
+test('score velocity and exports exclude TEST records by default', () => {
+  const context = read('../app/api/v1/macro-context/route.ts');
+  const exportRoute = read('../app/api/macro/score-ledger/route.ts');
+  assert.match(context, /eq\\('record_type', 'REAL'\\)/);
+  assert.match(context, /eq\\('model_version', 'MACROLYNC_DAILY_SCORE_V1'\\)/);
+  assert.match(context, /ACCELERATING/);
+  assert.match(exportRoute, /recordType = params\\.get\\('record_type'\\)\\?\\.toUpperCase\\(\\) \\?\\? 'REAL'/);
+  assert.match(exportRoute, /record_type: recordType/);
+  assert.match(exportRoute, /schema_version: '3.0'/);
+});
+
+test('macro observation provenance is explicit when official release or vintage timestamps are absent', () => {
+  const persistence = read('../lib/macro/observationPersistence.ts');
+  const migration = read('../supabase/migrations/20261222210000_macrolinc_phase1_truth_ledger.sql');
+  assert.match(persistence, /provenance_status: 'RETRIEVED_ONLY'/);
+  assert.match(migration, /provenance_status in \\('VERIFIED', 'RETRIEVED_ONLY', 'VINTAGE_UNKNOWN'\\)/);
+  assert.match(migration, /Official provider release timestamp/);
+  assert.match(migration, /Provider vintage timestamp/);
 });
