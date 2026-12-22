@@ -182,3 +182,14 @@ test('daily score history panel displays only real DAILY snapshots', () => {
   const panel = read('../app/components/DailyScoreLedgerPanel.tsx');
   assert.match(panel, /kind=DAILY&record_type=REAL/);
 });
+
+
+test('CSV export includes the complete point-in-time evidence and correction audit fields', () => {
+  const route = read('../app/api/macro/score-ledger/route.ts');
+  for (const field of [
+    'total_score', 'component_breakdown', 'source_manifest', 'pair_price',
+    'price_source', 'price_reference_date', 'price_retrieved_at_utc',
+    'event_id', 'event_released_at_utc', 'supersedes_id', 'correction_reason',
+    'record_type', 'snapshot_sequence', 'created_at',
+  ]) assert.ok(route.includes(`'${field}'`), `CSV export is missing ${field}`);
+});
