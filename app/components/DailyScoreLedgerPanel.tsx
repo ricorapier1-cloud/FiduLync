@@ -32,7 +32,7 @@ export default function DailyScoreLedgerPanel({ symbol }: { symbol: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(`/api/macro/score-ledger?symbol=${encodeURIComponent(symbol)}&days=90&limit=90`, {
+    void fetch(`/api/macro/score-ledger?symbol=${encodeURIComponent(symbol)}&days=90&limit=90&kind=DAILY&record_type=REAL`, {
       cache: 'no-store',
       signal: controller.signal,
     }).then(async (response) => {

@@ -164,3 +164,21 @@ test('legacy production daily writer remains compatible while TEST snapshots use
   assert.ok(migration.includes("(record_type = 'REAL' and snapshot_key = 'DAILY')"));
   assert.ok(migration.includes("(record_type = 'TEST' and snapshot_key = 'TEST-DAILY')"));
 });
+
+
+test('Tier-1 event snapshots use the authenticated 15-minute schedule and remain separate from daily rows', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  const route = read('../app/api/cron/sync-macro-events/route.ts');
+  const schedule = read('../vercel.json');
+  assert.match(ledger, /persistTierOneEventSnapshots/);
+  assert.match(ledger, /eventEvidence/);
+  assert.match(route, /isForwardCalendarVerified/);
+  assert.match(route, /CRON_SECRET/);
+  assert.match(schedule, /\\*\\/15 \\* \\* \\* \\*/);
+  assert.match(schedule, /0 6 \\* \\* \\*/);
+});
+
+test('daily score history panel displays only real DAILY snapshots', () => {
+  const panel = read('../app/components/DailyScoreLedgerPanel.tsx');
+  assert.match(panel, /kind=DAILY&record_type=REAL/);
+});

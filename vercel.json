@@ -1,8 +1,14 @@
 {
-  "crons": [
-    {
+  "schedules": {
+    "macro-daily-score": {
+      "schedule": "0 6 * * *",
       "path": "/api/cron/sync-macro",
-      "schedule": "0 6 * * *"
+      "requestMethod": "GET"
+    },
+    "macro-tier1-event-snapshots": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/sync-macro-events",
+      "requestMethod": "GET"
     }
-  ]
+  }
 }

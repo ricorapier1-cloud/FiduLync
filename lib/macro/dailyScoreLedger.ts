@@ -6,6 +6,7 @@ import { generatePairDossier, G8_PAIRS } from '@/lib/macro/dossierEngine';
 import { calculateMacroConviction } from '@/lib/macro/macroConviction';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import type { MacroSnapshot } from '@/types/macro';
+import { identifyTierOneReleasedEvent } from '@/lib/macro/tierOneEventClassifier';
 
 export const MACROLYNC_DAILY_SCORE_MODEL_VERSION = 'MACROLYNC_DAILY_SCORE_V1';
 
@@ -70,7 +71,7 @@ function finiteScore(value: number | null | undefined, min: number, max: number)
     : null;
 }
 
-function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<string, unknown>): Record<string, unknown> {
+function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<string, unknown>, eventEvidence?: Record<string, unknown>): Record<string, unknown> {
   const observations: Array<Record<string, unknown>> = [];
   const observationPeriod = (value: string | undefined): string | null => {
     if (!value) return null;
@@ -164,6 +165,7 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
       lastSuccessfulSyncUtc: provider.lastSuccessfulSyncUtc ?? null,
     })),
     priceEvidence: priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
+    eventEvidence: eventEvidence ?? null,
     crossAsset: snapshot.crossAsset ?? null,
     usdBroadIndex: snapshot.usdBroadIndex ?? null,
     energyMarkets: snapshot.energyMarkets ?? null,
@@ -215,7 +217,7 @@ export function deriveEcbReferencePairPrices(
   return { pairPrices, pairPriceEvidence };
 }
 
-function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown> }): LedgerRow {
+function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown>; eventEvidence?: Record<string, unknown> }): LedgerRow {
   const dossier = generatePairDossier(snapshot, symbol);
   const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
   const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
@@ -246,7 +248,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
-    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence),
+    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence),
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     providerStatus: (snapshot.providerStatus ?? []).map((item) => ({
@@ -306,7 +308,7 @@ function buildGoldRow(
   gold: Awaited<ReturnType<typeof buildGoldMacroContext>>,
   scoreDate: string,
   generatedAtUtc: string,
-  identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown> },
+  identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown>; eventEvidence?: Record<string, unknown> },
 ): LedgerRow {
   const available = gold.overallState === 'AVAILABLE' && gold.goldBiasScore !== null;
   const confidence: LedgerRow['confidence'] = !available
@@ -326,7 +328,7 @@ function buildGoldRow(
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
-    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence),
+    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence),
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     goldGeneratedAtUtc: gold.generatedAtUtc,
@@ -383,7 +385,7 @@ function buildGoldRow(
 export async function persistDailyMacroScores(
   snapshot: MacroSnapshot,
   now = new Date(),
-  identity: { kind?: 'DAILY' | 'EVENT'; key?: string; eventId?: string; eventReleasedAtUtc?: string; pairPrices?: Record<string, number>; pairPriceEvidence?: Record<string, Record<string, unknown>>; recordType?: 'REAL' | 'TEST' } = {},
+  identity: { kind?: 'DAILY' | 'EVENT'; key?: string; eventId?: string; eventReleasedAtUtc?: string; pairPrices?: Record<string, number>; pairPriceEvidence?: Record<string, Record<string, unknown>>; recordType?: 'REAL' | 'TEST'; eventEvidence?: Record<string, unknown> } = {},
 ): Promise<DailyScoreLedgerResult> {
   const scoreDate = now.toISOString().slice(0, 10);
   const generatedAtUtc = now.toISOString();
@@ -408,6 +410,7 @@ export async function persistDailyMacroScores(
       eventReleasedAtUtc: identity.eventReleasedAtUtc,
       recordType,
       priceEvidence,
+      eventEvidence: identity.eventEvidence,
       pairPrice: hasCompletePriceEvidence
         && typeof identity.pairPrices?.[symbol] === 'number'
         && Number.isFinite(identity.pairPrices[symbol])
@@ -458,6 +461,81 @@ export async function persistDailyMacroScores(
     attemptedRows: rows.length,
     insertedRows: Array.isArray(data) ? data.length : 0,
     modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+  };
+}
+
+
+
+export type TierOneEventSnapshotResult = {
+  status: 'persisted' | 'skipped' | 'degraded';
+  eventsDetected: number;
+  eventsCaptured: number;
+  attemptedRows: number;
+  insertedRows: number;
+  reason?: string;
+};
+
+/**
+ * Captures a separate immutable snapshot when a verified high-impact Tier-1
+ * calendar event has a published actual value. The calendar's scheduled time
+ * is retained as a release-time proxy; the observed snapshot timestamp is
+ * stored separately because the free calendar feed does not expose an
+ * independently verified official release timestamp.
+ */
+export async function persistTierOneEventSnapshots(
+  snapshot: MacroSnapshot,
+): Promise<TierOneEventSnapshotResult> {
+  const snapshotTime = Date.parse(snapshot.asOf);
+  if (!Number.isFinite(snapshotTime)) {
+    return {
+      status: 'degraded', eventsDetected: 0, eventsCaptured: 0,
+      attemptedRows: 0, insertedRows: 0, reason: 'INVALID_MACRO_SNAPSHOT_TIMESTAMP',
+    };
+  }
+
+  const candidates = (snapshot.catalysts ?? [])
+    .map((event) => identifyTierOneReleasedEvent(event, snapshot.asOf))
+    .filter((event): event is NonNullable<typeof event> => event !== null);
+  if (!candidates.length) {
+    return {
+      status: 'skipped', eventsDetected: 0, eventsCaptured: 0,
+      attemptedRows: 0, insertedRows: 0, reason: 'NO_NEW_TIER1_RELEASED_EVENTS',
+    };
+  }
+
+  const referencePrices = deriveEcbReferencePairPrices(snapshot, snapshot.asOf);
+  let eventsCaptured = 0;
+  let attemptedRows = 0;
+  let insertedRows = 0;
+  let degraded = false;
+
+  for (const candidate of candidates) {
+    const result = await persistDailyMacroScores(snapshot, new Date(snapshot.asOf), {
+      kind: 'EVENT',
+      key: candidate.snapshotKey,
+      eventId: candidate.eventId,
+      eventReleasedAtUtc: candidate.eventReleasedAtUtc,
+      ...referencePrices,
+      eventEvidence: {
+        ...candidate.eventEvidence,
+        calendarProvider: snapshot.calendarProvider ?? null,
+        calendarSource: snapshot.calendarSource,
+        calendarRetrievedAtUtc: snapshot.calendarRetrievedAtUtc ?? null,
+      },
+    });
+    attemptedRows += result.attemptedRows;
+    insertedRows += result.insertedRows;
+    if (result.status === 'degraded') degraded = true;
+    if (result.status === 'persisted') eventsCaptured += 1;
+  }
+
+  return {
+    status: degraded ? 'degraded' : 'persisted',
+    eventsDetected: candidates.length,
+    eventsCaptured,
+    attemptedRows,
+    insertedRows,
+    reason: degraded ? 'ONE_OR_MORE_TIER1_EVENT_SNAPSHOTS_FAILED' : undefined,
   };
 }
 
