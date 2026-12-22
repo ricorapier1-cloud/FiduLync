@@ -8,6 +8,7 @@ import type { GoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import DeskTerminal from '@/app/components/DeskTerminal';
 import PairOpportunityBoard from '@/app/components/PairOpportunityBoard';
 import EABridgeDiagnostics from '@/app/components/EABridgeDiagnostics';
+import DailyScoreLedgerPanel from '@/app/components/DailyScoreLedgerPanel';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { isFreshByCadence, isFreshInflationObservation } from '@/lib/macro/freshnessCadence';
 import { getFreshCotPosition } from '@/lib/macro/cotStatistics';
@@ -738,6 +739,8 @@ export default function MacroDashboard({ initialSnapshot, initialGoldContext }: 
           </aside>
         </div>
       </section>
+
+      <DailyScoreLedgerPanel symbol={pair} />
 
       <EABridgeDiagnostics />
 

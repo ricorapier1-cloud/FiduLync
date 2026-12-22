@@ -142,3 +142,9 @@ FiduLync provides quantitative research and evidence summaries, not investment g
 ## Release verification
 
 The production gate is `npm run build`, which runs zero-warning ESLint, `tsc --noEmit`, the complete `npm test` suite, and the Next.js production build in sequence. Production deployment is permitted only after all four stages pass.
+
+## Daily Macro Score & Evidence Ledger
+
+The protected daily macro synchronization records one immutable UTC score snapshot for every supported FX pair and XAUUSD in `macrolinc_daily_score_ledger`. Each row carries its model version, directional bias, signed dossier score, macro-bias score, conviction score (where applicable), regime, evidence completeness, factor payload, source timestamps and deterministic evidence hash. A unique UTC-date/symbol/model key makes retries idempotent; the first daily prediction is never overwritten.
+
+The dashboard's Daily Score & Evidence Ledger reads these records through `/api/macro/score-ledger`. Browser roles have no direct table privileges; the application reads through its server-only Supabase client. Reference/fallback snapshots are not admitted as validated daily scores. Missing evidence remains explicitly unavailable. Directional outcome fields remain `PENDING_OUTCOME` until synchronized, timestamped market-price observations can be independently ingested; the app does not infer forecast correctness from EA trades or indicative reference rates. Macro scores are not win probabilities.
