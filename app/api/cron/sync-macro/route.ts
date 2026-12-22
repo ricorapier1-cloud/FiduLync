@@ -35,7 +35,9 @@ export async function GET(req: Request) {
     const referencePrices = deriveEcbReferencePairPrices(snapshot, scoreSnapshotAtUtc);
     dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(scoreSnapshotAtUtc), referencePrices);
     failed_stage = 'score_outcomes';
-    scoreOutcomes = await persistMaturedScoreOutcomes();
+    scoreOutcomes = storageConfigured
+      ? await persistMaturedScoreOutcomes()
+      : { status: 'skipped', eligibleSnapshots: 0, attemptedOutcomes: 0, insertedOutcomes: 0, reason: 'SUPABASE_SERVER_STORAGE_NOT_CONFIGURED' };
     failed_stage = 'freshness_audit';
     const freshnessAudit = auditMacroFreshness(snapshot);
     const persistenceByProvider = new Map(persistence.providers.map((provider) => [provider.provider, provider]));
