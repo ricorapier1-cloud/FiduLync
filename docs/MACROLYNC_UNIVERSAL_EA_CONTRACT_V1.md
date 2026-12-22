@@ -46,7 +46,11 @@ Do not use magic number as the sole EA identity: multiple products can share a m
 
 The example is illustrative. Credentials must be sent in authorization headers, never in the JSON body, URL, logs or source control.
 
-## Universal research endpoint\n\n`POST /api/v4/research-context` accepts the versioned JSON request envelope with a Bearer token or `x-macro-key` header. The response preserves the exact broker `symbol`. If the broker symbol is suffixed or non-standard, the client must supply an explicit `research_symbol` mapping (currently limited to the configured supported research universe); otherwise the response is `UNAVAILABLE` with no guessed mapping. The route applies bounded JSON parsing, timestamp validation, per-client rate limiting and the existing authenticated macro research pipeline. It never returns execution clearance or order instructions.\n\n## Universal telemetry endpoint
+## Universal research endpoint
+
+`POST /api/v4/research-context` accepts the versioned JSON request envelope with a Bearer token or `x-macro-key` header. The response preserves the exact broker `symbol`. If the broker symbol is suffixed or non-standard, the client must supply an explicit `research_symbol` mapping (currently limited to the configured supported research universe); otherwise the response is `UNAVAILABLE` with no guessed mapping. The route applies bounded JSON parsing, timestamp validation, per-client rate limiting and the existing authenticated macro research pipeline. It never returns execution clearance or order instructions.
+
+## Universal telemetry endpoint
 
 `POST /api/v4/ea-telemetry` accepts the transport-neutral `1.0.0` telemetry envelope for MT5, MT4, cTrader, FIX gateways and custom clients. Each authenticated MacroLync API client can register multiple EA instances, keyed by client, platform, EA ID and instance ID; magic number is optional metadata and is never the identity key. The payload includes broker/account observations, portfolio totals, broker-specific symbols and a bounded metrics dictionary.
 
@@ -58,14 +62,9 @@ Responses are versioned and include request correlation, generation time, the ex
 
 ## Telemetry envelope
 
-A future universal telemetry endpoint should accept optional, explicitly supported fields:
-- account identity (masked at display and hashed at rest where feasible), broker/server, account currency and environment;
-- balance, equity, margin, free margin and timestamp;
-- open positions, orders and closed-deal summaries with symbol, side, volume, P/L and costs;
-- EA identity per instance and per-position attribution;
-- source terminal timestamp and server timestamp.
+The implemented `1.0.0` intake requires request ID, UTC client timestamp, EA identity, broker object (name/server optional), account reference and currency, balance/equity/margin/free margin, portfolio open-position count and floating P/L, symbols, and a bounded metrics object. Unsupported metrics should be omitted rather than represented by fabricated zeroes. Account references are hashed before storage; raw account references are not stored. Passwords, investor passwords, API keys and broker credentials are not accepted or needed.
 
-Every field is optional unless the endpoint's declared schema version marks it required. Unsupported or absent data must be omitted or marked unavailable, not filled with zero. Validate bounded payload size, numeric finiteness, timestamp freshness, authentication, idempotency and per-client rate limits. Never accept investor passwords or broker trading credentials.
+`GET /api/v4/ea-telemetry` returns only the authenticated client's latest observation per registered EA instance, optionally filtered by platform or EA ID. It returns FRESH only when the instance heartbeat is no more than 60 seconds old; otherwise it reports STALE. All records remain labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`.
 
 ## Endpoint separation
 
@@ -75,7 +74,7 @@ Every field is optional unless the endpoint's declared schema version marks it r
 
 ## Implementation status
 
-The repository now contains authenticated POST research and telemetry envelopes at `/api/v4/research-context` and `/api/v4/ea-telemetry`, a read-only MT5 research sidecar/cache, the legacy MT5 telemetry sidecar, and shared TypeScript validators. The universal telemetry endpoint is platform-neutral at the HTTPS/JSON and database-contract layers; actual vendor/platform adapter implementation and terminal certification remain separate qualification work. Current macro research mapping is limited to the configured supported symbol universe. They do not yet constitute complete universal multi-platform telemetry ingestion, adapter certification or production qualification. The existing telemetry route still has MT5-shaped fields and account assumptions; it must not be advertised as universal until a versioned generic ingestion path and persistence model are implemented and tested.
+The repository contains authenticated POST research and POST/GET universal telemetry endpoints, a platform-neutral EA identity and append-only telemetry schema, a read-only MT5 research sidecar/cache, the legacy MT5 telemetry sidecar, and shared validators. The universal telemetry API and persistence contract are implemented; actual vendor/platform-specific client adapters, database migration application, MetaEditor compilation, terminal/demo qualification and production qualification remain outstanding. Current macro research mapping is limited to the configured supported symbol universe. The legacy MT5 telemetry route remains MT5-shaped for backward compatibility.
 
 ## Compatibility qualification checklist
 
