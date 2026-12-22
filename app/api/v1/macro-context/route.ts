@@ -56,6 +56,36 @@ async function consumePersistentRateLimit(key: string, limit: number): Promise<{
 }
 
 
+type ScoreHistoryRow = { bias_score: number | null; snapshot_at_utc: string; evidence_status: string };
+
+async function getScoreVelocity(symbol: string, currentScore: number | null) {
+  try {
+    const { data, error } = await getSupabaseAdmin().from('macrolinc_daily_score_ledger')
+      .select('bias_score,snapshot_at_utc,evidence_status')
+      .eq('symbol', symbol).eq('snapshot_kind', 'DAILY')
+      .order('snapshot_at_utc', { ascending: false }).limit(21);
+    if (error) throw error;
+    const history = (data ?? []) as ScoreHistoryRow[];
+    const previous = (days: number) => history.find((row) => {
+      const age = Date.now() - Date.parse(row.snapshot_at_utc);
+      return row.bias_score !== null && age >= days * 86_400_000 && age <= (days + 2) * 86_400_000;
+    });
+    const delta = (days: number) => {
+      const row = previous(days);
+      return currentScore === null || row?.bias_score === null || row?.bias_score === undefined
+        ? null : Number((currentScore - row.bias_score).toFixed(2));
+    };
+    const d1 = delta(1), d5 = delta(5), d20 = delta(20);
+    const classification = d1 === null ? 'UNAVAILABLE' : Math.abs(d1) < 3 ? 'STABLE'
+      : d5 !== null && Math.sign(d1) === Math.sign(d5) && Math.abs(d1) > Math.abs(d5) / 5 ? 'BUILDING'
+        : d5 !== null && Math.sign(d1) !== Math.sign(d5) ? 'FADING' : 'CHANGING';
+    return { change_1d: d1, change_5d: d5, change_20d: d20, classification,
+      sample_count: history.length, history_status: history.length ? 'RECORDED' : 'NO_HISTORY' };
+  } catch {
+    return { change_1d: null, change_5d: null, change_20d: null, classification: 'UNAVAILABLE', sample_count: 0, history_status: 'STORAGE_UNAVAILABLE' };
+  }
+}
+
 function activeMarketSession(date = new Date()): 'LONDON' | 'NY' | 'CLOSED' {
   const session = getActiveMarketSession(date);
   return session === 'NEW_YORK' ? 'NY' : session;
@@ -265,11 +295,11 @@ export async function GET(request: Request) {
     const activeSessionWat: MacroContextPayload['activeSessionWat'] = activeSession === 'NY' ? 'NEW_YORK'
       : activeSession === 'LONDON' ? 'LONDON' : 'OFF_SESSION';
 
-    const payload: MacroContextPayload = {
+    const scoreVelocity = await getScoreVelocity(symbol, selectedBias?.biasScore ?? null);\n\n    const payload: MacroContextPayload = {
       schema_version: MACRO_CONTEXT_V1_SCHEMA_VERSION,
       generated_at_utc: new Date().toISOString(),
       timezone: 'Africa/Lagos',
-      macro_bias_score: macroBiasScore,
+      macro_bias_score: macroBiasScore,\n      score_velocity: scoreVelocity,
       directional_regime: directionalRegime,
       event_lockout: newsLockoutActive,
       lockout_reason: pairEventRisk.reason ?? (newsLockoutActive ? 'VERIFIED_PAIR_EVENT_LOCKOUT' : null),
