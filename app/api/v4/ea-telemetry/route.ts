@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { authenticateMacroApiClient } from '@/lib/macroApiAuth';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
@@ -79,7 +79,13 @@ export async function POST(request: Request) {
 
   // Store only a one-way, client-scoped account reference. Never persist account
   // passwords, investor passwords, API keys or the raw broker account identifier.
-  const accountReferenceHash = createHash('sha256')
+  const accountHashSecret = process.env.MACROLYNC_ACCOUNT_REFERENCE_HASH_KEY?.trim()
+    || process.env.MACRO_API_TOKEN?.trim()
+    || process.env.MACRO_API_CLIENT_KEYS?.trim();
+  if (!accountHashSecret) {
+    return NextResponse.json({ error: 'Account-reference hashing is not configured.' }, { status: 503, headers });
+  }
+  const accountReferenceHash = createHmac('sha256', accountHashSecret)
     .update(`${identity.clientId}:${telemetry.account.reference}`)
     .digest('hex');
 
