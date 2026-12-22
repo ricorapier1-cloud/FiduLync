@@ -193,16 +193,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized test snapshot request' }, { status: 401 });
   }
 
-  const timestamp = new Date();
   try {
     const snapshot = await getMacroSnapshot(true);
-    const referencePrices = deriveEcbReferencePairPrices(snapshot, timestamp.toISOString());
-    const result = await persistDailyMacroScores(snapshot, timestamp, {
+    const scoreSnapshotAtUtc = snapshot.asOf;
+    const referencePrices = deriveEcbReferencePairPrices(snapshot, scoreSnapshotAtUtc);
+    const result = await persistDailyMacroScores(snapshot, new Date(scoreSnapshotAtUtc), {
       ...referencePrices,
       recordType: 'TEST',
     });
     const correctionVerification = result.status === 'persisted'
-      ? await createTestCorrectionLink(timestamp)
+      ? await createTestCorrectionLink(new Date(scoreSnapshotAtUtc))
       : { status: 'unavailable' as const, originalId: null, correctionId: null, originalUnchanged: false, reason: 'TEST_SNAPSHOT_NOT_PERSISTED' };
     const status = result.status === 'persisted' && correctionVerification.status === 'verified' ? 200 : 503;
     return NextResponse.json({
