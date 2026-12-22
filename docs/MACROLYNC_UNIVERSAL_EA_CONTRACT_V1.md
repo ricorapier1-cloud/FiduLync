@@ -108,6 +108,12 @@ The server returns HTTP 202 with `TELEMETRY_ACCEPTED` after a new snapshot is co
 
 `GET /api/v4/ea-telemetry` returns only the authenticated client's latest observation per registered EA instance, optionally filtered by platform or EA ID, with a bounded result count. It returns FRESH only when the instance heartbeat is no more than 60 seconds old; otherwise it reports STALE. All records remain labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`.
 
+## MQL5 reference adapter
+
+The repository includes `mql5/MacroLyncUniversalTelemetry.mqh` and the standalone `mql5/MacroLync_UniversalTelemetryBridge_V1_0.mq5`. The bridge polls on a timer (minimum 60 seconds), reports MT5 account and portfolio observations to the universal endpoint, preserves supported broker symbol names, and performs no order operations. It uses the assigned client token as a protected EA input and requires the terminal's WebRequest allow-list to include the MacroLync HTTPS host. It can run alongside a trading EA without changing that EA's strategy or execution logic.
+
+MetaEditor compilation and demo-terminal tests have not yet been performed; the reference adapter is source-complete but not platform-certified.
+
 ## Endpoint separation
 
 - Research distribution is read-only and must not contain execution clearance or order instructions.
@@ -116,7 +122,7 @@ The server returns HTTP 202 with `TELEMETRY_ACCEPTED` after a new snapshot is co
 
 ## Implementation status
 
-The repository contains authenticated POST research and POST/GET universal telemetry endpoints, a platform-neutral EA identity and append-only telemetry schema, a read-only MT5 research sidecar/cache, the legacy MT5 telemetry sidecar, and shared validators. The universal telemetry API and persistence contract are implemented; actual vendor/platform-specific client adapters, database migration application, MetaEditor compilation, terminal/demo qualification and production qualification remain outstanding. Current macro research mapping is limited to the configured supported symbol universe. The legacy MT5 telemetry route remains MT5-shaped for backward compatibility.
+The repository contains authenticated POST research and POST/GET universal telemetry endpoints, a platform-neutral EA identity and append-only telemetry schema, a read-only MT5 research sidecar/cache, the legacy MT5 telemetry sidecar, and shared validators. The universal telemetry API and persistence contract are implemented. An MQL5 reference telemetry adapter is included but still needs MetaEditor compilation and demo qualification. MT4, cTrader, FIX and other vendor/platform-specific client adapters, database migration application and production qualification remain outstanding. Current macro research mapping is limited to the configured supported symbol universe. The legacy MT5 telemetry route remains MT5-shaped for backward compatibility.
 
 ## Compatibility qualification checklist
 
