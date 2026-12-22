@@ -20,7 +20,7 @@ test('universal EA contract validates stable identity and rejects malformed meta
 
 test('universal research contract preserves broker symbols and explicit freshness', () => {
   assert.equal(isValidResearchSymbol('EURUSD.a'), true);
-  assert.equal(isValidResearchSymbol('XAUUSDm'), true);
+  assert.equal(isValidResearchSymbol('XAUUSDm'), true);\n  assert.equal(isValidResearchSymbol('EURUSD#'), true);
   assert.equal(isValidResearchSymbol('BTC/USD'), false);
   assert.equal(isValidResearchSymbol(''), false);
   assert.match(source, /A-Za-z0-9/);
@@ -52,6 +52,6 @@ test('existing MT5 GET research bridge remains backward compatible and read-only
 
 test('universal contract remains observational and documents incomplete platform qualification honestly', () => {
   assert.doesNotMatch(source, /OrderSend|PositionModify|PositionClose|allowedToTrade|risk_ceiling/);
-  assert.match(docs, /actual vendor\/platform-specific client adapters, database migration application, MetaEditor compilation/);
+  assert.match(docs, /MT4, cTrader, FIX and other vendor\/platform-specific client adapters/);
   assert.match(docs, /Governance, if ever exposed, must be a separate/);
 });
