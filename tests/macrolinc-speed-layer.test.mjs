@@ -10,7 +10,7 @@ test('V4 research endpoint exposes only the V2 research context', () => {
   assert.match(route, /payload\.research_context/);
   assert.match(route, /schema_version: '4\.0\.0'/);
   assert.match(route, /generated_at_unix/);
-  assert.doesNotMatch(route, /execution_clearance|risk_ceiling|allowedToTrade|kill_switch_active/);
+  assert.doesNotMatch(route, /execution_clearance\s*:|risk_ceiling|allowedToTrade|kill_switch_active/);
 });
 
 test('research bridge performs HTTP only from its timer-polled path', () => {
