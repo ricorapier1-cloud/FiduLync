@@ -9,7 +9,7 @@ MacroLync is designed as a strategy-neutral research, telemetry and observabilit
 - **Strategy-neutral:** no required entry, exit, stop, target, sizing or position-management model.
 - **Vendor-neutral:** an EA identifies itself but is not required to be developed by MacroLync.
 - **Platform-aware, not platform-locked:** MT5/MQL5 is the first adapter; other clients can implement the same HTTPS/JSON contract.
-- **Broker-symbol preserving:** symbols such as EURUSD.a, EURUSDm, BTCUSD or broker-specific names must be transmitted unchanged. Research mapping, if available, must be explicit and returned as metadata; never silently rewrite an instrument.
+- **Broker-symbol preserving:** symbols such as EURUSD.a, EURUSDm, EURUSD#, BTCUSD or broker-specific names must be transmitted unchanged. Research mapping, if available, must be explicit and returned as metadata; never silently rewrite an instrument.
 - **Optional research:** clients request only the context they can interpret. Missing or stale context is represented explicitly.
 - **Observational by default:** telemetry and research are separate from optional user-configured governance. No hidden trade-count, lot-size, drawdown or loss limits.
 
