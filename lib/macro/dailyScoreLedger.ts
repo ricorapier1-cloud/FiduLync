@@ -337,3 +337,110 @@ export async function persistDailyMacroScores(
     modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
   };
 }
+
+export type TestCorrectionVerification = {
+  status: 'verified' | 'unavailable' | 'degraded';
+  originalId: string | null;
+  correctionId: string | null;
+  originalUnchanged: boolean;
+  reason?: string;
+};
+
+/**
+ * Creates one idempotent TEST-only correction record linked to the TEST daily
+ * snapshot. It deliberately preserves the score values and proves that the
+ * original evidence remains unchanged after a correction is appended.
+ */
+export async function createTestCorrectionLink(now = new Date()): Promise<TestCorrectionVerification> {
+  const db = getSupabaseAdmin();
+  const { data: original, error: readError } = await db
+    .from('macrolinc_daily_score_ledger')
+    .select('*')
+    .eq('record_type', 'TEST')
+    .eq('snapshot_kind', 'DAILY')
+    .eq('symbol', 'EURUSD')
+    .eq('model_version', MACROLYNC_DAILY_SCORE_MODEL_VERSION)
+    .order('snapshot_at_utc', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (readError) return { status: 'degraded', originalId: null, correctionId: null, originalUnchanged: false, reason: readError.code ?? 'TEST_ORIGINAL_READ_FAILED' };
+  if (!original) return { status: 'unavailable', originalId: null, correctionId: null, originalUnchanged: false, reason: 'TEST_SNAPSHOT_NOT_FOUND' };
+
+  const correctionReason = 'PHASE1_TEST_ONLY_CORRECTION_LINK_VALIDATION; ORIGINAL_SCORE_EVIDENCE_UNCHANGED';
+  const correctionTimestamp = now.toISOString();
+  const correction = {
+    score_date: original.score_date,
+    symbol: original.symbol,
+    model_version: original.model_version,
+    generated_at_utc: correctionTimestamp,
+    source_as_of_utc: original.source_as_of_utc,
+    source_mode: original.source_mode,
+    directional_bias: original.directional_bias,
+    bias_score: original.bias_score,
+    macro_bias_score: original.macro_bias_score,
+    conviction_score: original.conviction_score,
+    macro_regime: original.macro_regime,
+    confidence: original.confidence,
+    evidence_status: original.evidence_status,
+    factors: original.factors,
+    provenance: original.provenance,
+    evidence_hash: digest({ originalEvidenceHash: original.evidence_hash, correctionReason, correctionTimestamp }),
+    outcome_status: 'INELIGIBLE' as const,
+    snapshot_kind: 'CORRECTION' as const,
+    snapshot_key: 'TEST-CORRECTION-LINK',
+    snapshot_at_utc: correctionTimestamp,
+    event_id: null,
+    event_released_at_utc: null,
+    pair_price: original.pair_price,
+    coverage_pct: original.coverage_pct,
+    evidence_grade: original.evidence_grade,
+    supersedes_id: original.id,
+    correction_reason: correctionReason,
+    total_score: original.total_score,
+    source_manifest: original.source_manifest,
+    record_type: 'TEST' as const,
+  };
+
+  const { data: inserted, error: insertError } = await db
+    .from('macrolinc_daily_score_ledger')
+    .upsert(correction, {
+      onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key,record_type',
+      ignoreDuplicates: true,
+    })
+    .select('id')
+    .maybeSingle();
+  if (insertError) return { status: 'degraded', originalId: original.id, correctionId: null, originalUnchanged: false, reason: insertError.code ?? 'TEST_CORRECTION_INSERT_FAILED' };
+
+  let correctionId = inserted?.id ?? null;
+  if (!correctionId) {
+    const { data: existingCorrection, error: correctionReadError } = await db
+      .from('macrolinc_daily_score_ledger')
+      .select('id')
+      .eq('record_type', 'TEST')
+      .eq('snapshot_kind', 'CORRECTION')
+      .eq('snapshot_key', 'TEST-CORRECTION-LINK')
+      .eq('supersedes_id', original.id)
+      .maybeSingle();
+    if (correctionReadError) return { status: 'degraded', originalId: original.id, correctionId: null, originalUnchanged: false, reason: correctionReadError.code ?? 'TEST_CORRECTION_READ_FAILED' };
+    correctionId = existingCorrection?.id ?? null;
+  }
+
+  const { data: originalAfter, error: verifyError } = await db
+    .from('macrolinc_daily_score_ledger')
+    .select('id,evidence_hash,total_score,bias_score')
+    .eq('id', original.id)
+    .maybeSingle();
+  if (verifyError) return { status: 'degraded', originalId: original.id, correctionId, originalUnchanged: false, reason: verifyError.code ?? 'TEST_ORIGINAL_VERIFY_FAILED' };
+  const originalUnchanged = Boolean(originalAfter
+    && originalAfter.id === original.id
+    && originalAfter.evidence_hash === original.evidence_hash
+    && originalAfter.total_score === original.total_score
+    && originalAfter.bias_score === original.bias_score);
+  return {
+    status: correctionId && originalUnchanged ? 'verified' : 'degraded',
+    originalId: original.id,
+    correctionId,
+    originalUnchanged,
+    reason: correctionId && originalUnchanged ? undefined : 'CORRECTION_LINK_OR_IMMUTABILITY_VERIFICATION_FAILED',
+  };
+}
