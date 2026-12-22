@@ -72,7 +72,9 @@ test('universal telemetry migration uses isolated identities, append-only snapsh
   assert.match(sql, /unique \(instance_id, request_id\)/);
   assert.match(sql, /account_reference_hash text not null/);
   assert.match(sql, /account_currency text not null/);
-  assert.doesNotMatch(sql.slice(sql.indexOf('create or replace function public.macrolinc_get_universal_ea_telemetry')), /account_reference_hash/);
+  const readFunctionStart = sql.indexOf('create or replace function public.macrolinc_get_universal_ea_telemetry');
+  const readFunctionEnd = sql.indexOf('$function$;', readFunctionStart);
+  assert.doesNotMatch(sql.slice(readFunctionStart, readFunctionEnd), /account_reference_hash/);
   assert.match(sql, /enable row level security/);
   assert.match(sql, /revoke all on table public\.macrolinc_universal_ea_telemetry from public, anon, authenticated/);
   assert.match(sql, /grant execute on function public\.macrolinc_ingest_universal_ea_telemetry/);
