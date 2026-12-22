@@ -58,7 +58,7 @@ create or replace function public.macrolinc_ingest_universal_ea_telemetry(
 )
 returns jsonb
 language plpgsql
-security definer
+security invoker
 set search_path = public, pg_temp
 as $$
 declare
@@ -172,7 +172,7 @@ create or replace function public.macrolinc_get_universal_ea_telemetry(
 returns jsonb
 language sql
 stable
-security definer
+security invoker
 set search_path = public, pg_temp
 as $function$
   select coalesce(jsonb_agg(row_data), '[]'::jsonb)
