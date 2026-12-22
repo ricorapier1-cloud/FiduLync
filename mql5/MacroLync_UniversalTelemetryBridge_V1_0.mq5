@@ -38,8 +38,8 @@ int OnInit()
    gMacroLyncInstanceId = InpInstanceId;
    StringTrimLeft(gMacroLyncInstanceId);
    StringTrimRight(gMacroLyncInstanceId);
-   if(gMacroLyncInstanceId == \"\")
-      gMacroLyncInstanceId = \"mt5-chart-\" + IntegerToString((long)ChartID());
+   if(gMacroLyncInstanceId == "")
+      gMacroLyncInstanceId = "mt5-chart-" + IntegerToString((long)ChartID());
    int cadence = (int)MathMax(60, InpTelemetrySeconds);
    if(InpTelemetrySeconds < 60)
       Print("MacroLync telemetry cadence is clamped to 60 seconds.");
