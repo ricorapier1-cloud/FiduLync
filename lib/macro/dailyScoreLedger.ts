@@ -72,6 +72,16 @@ function finiteScore(value: number | null | undefined, min: number, max: number)
 
 function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<string, unknown>): Record<string, unknown> {
   const observations: Array<Record<string, unknown>> = [];
+  const observationPeriod = (value: string | undefined): string | null => {
+    if (!value) return null;
+    const quarter = /^(\\d{4})Q([1-4])$/.exec(value);
+    if (quarter) return `${quarter[1]}-${String((Number(quarter[2]) - 1) * 3 + 1).padStart(2, '0')}-01`;
+    const month = /^(\\d{4})-(0[1-9]|1[0-2])$/.exec(value);
+    if (month) return `${month[1]}-${month[2]}-01`;
+    if (/^\\d{4}$/.test(value)) return `${value}-01-01`;
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : null;
+  };
   const add = (
     provider: string | undefined,
     seriesId: string,
@@ -81,14 +91,21 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
     unit = 'percent',
   ) => {
     if (!provider || typeof value !== 'number' || !Number.isFinite(value)) return;
+    const period = observationPeriod(observationDate);
+    const sourceHash = period
+      ? createHash('sha256').update([provider, seriesId, regionCode, period, String(value)].join('|')).digest('hex')
+      : null;
     observations.push({
       provider,
       seriesId,
       regionCode,
-      observationDate: observationDate ?? null,
+      observationDate: period,
       value,
       unit,
-      retrievedAtUtc: snapshot.asOf,
+      sourceHash,
+      snapshotCapturedAtUtc: snapshot.asOf,
+      retrievedAtUtc: null,
+      retrievalTimestampReference: sourceHash ? 'macro_observations.retrieved_at via sourceHash' : null,
       officialReleaseTimestamp: null,
       vintageTimestamp: null,
       provenanceStatus: 'RETRIEVED_ONLY',
@@ -113,8 +130,10 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
     add(currency.forwardPolicyRateSource === 'provider' ? currency.forwardPolicyRateProvider : undefined,
       'POLICY_PATH_12M', currency.code, currency.forwardPolicyRateObservationDate, currency.forwardPolicyRate12m);
   }
+  const cotProvider = process.env.COT_DATA_PROVIDER_LICENSE_APPROVED === 'true' && process.env.COT_DATA_PROVIDER_URL?.trim()
+    ? 'Custom COT provider' : 'CFTC';
   for (const position of snapshot.cot) {
-    add(snapshot.cotSource === 'provider' ? 'CFTC' : undefined,
+    add(snapshot.cotSource === 'provider' ? cotProvider : undefined,
       'COT_NONCOMMERCIAL_NET', position.market, position.reportDate, position.netContracts, 'contracts');
   }
   for (const [currency, rate] of Object.entries(snapshot.ecbRates ?? {})) {
@@ -127,6 +146,10 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
     add('US TREASURY', 'US_TREASURY_TIPS_10Y', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.real10YPct);
   }
   if (snapshot.vix) add('CBOE', 'CBOE_VIX_CLOSE', 'USD', snapshot.vix.observationDate, snapshot.vix.value, 'index points');
+  if (snapshot.energyMarkets) {
+    add('EIA', 'PET.RWTC.D', 'USD', snapshot.energyMarkets.wti.observationDate ?? undefined, snapshot.energyMarkets.wti.valueUsdPerBarrel, 'USD/barrel');
+    add('EIA', 'PET.RBRTE.D', 'USD', snapshot.energyMarkets.brent.observationDate ?? undefined, snapshot.energyMarkets.brent.valueUsdPerBarrel, 'USD/barrel');
+  }
 
   return {
     snapshotTimestampUtc: snapshot.asOf,
