@@ -48,7 +48,7 @@ bool MLR_ReadResearchSnapshot(string symbol, string &payload, long &generatedAtU
    StringToUpper(symbol);
    if(StringLen(symbol) != 6) return false;
 
-   int handle = FileOpen(MLR_CacheFileName(symbol), FILE_READ | FILE_TXT | FILE_COMMON, 0, CP_UTF8);
+   int handle = FileOpen(MLR_CacheFileName(symbol), FILE_READ | FILE_TXT | FILE_COMMON | FILE_SHARE_READ, 0, CP_UTF8);
    if(handle == INVALID_HANDLE) return false;
 
    payload = FileReadString(handle);

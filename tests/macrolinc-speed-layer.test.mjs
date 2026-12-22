@@ -27,7 +27,7 @@ test('research bridge preserves the previous cache unless a complete new snapsho
   const bridge = read('public/mt5/MacroLync_ResearchBridge_V1_0.mq5');
   assert.match(bridge, /schema_version.*4\.0\.0/s);
   assert.match(bridge, /generated_at_unix/);
-  assert.match(bridge, /FileMove\(tempName, FILE_COMMON, finalName, FILE_REWRITE\)/);
+  assert.match(bridge, /FileMove\(tempName, FILE_COMMON, finalName, FILE_COMMON \| FILE_REWRITE\)/);
   assert.match(bridge, /previous cache retained/);
 });
 

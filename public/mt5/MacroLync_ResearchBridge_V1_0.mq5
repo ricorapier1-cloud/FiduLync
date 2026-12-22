@@ -67,7 +67,8 @@ bool MLR_HttpGet(string url, string &response)
 bool MLR_WriteSnapshot(string symbol, string payload)
 {
    string finalName = MLR_CacheFileName(symbol);
-   string tempName = finalName + ".tmp";
+   string tempName = finalName + "." + IntegerToString((long)TimeLocal())
+      + "." + IntegerToString((long)ChartID()) + ".tmp";
 
    int handle = FileOpen(tempName, FILE_WRITE | FILE_TXT | FILE_COMMON, 0, CP_UTF8);
    if(handle == INVALID_HANDLE)
@@ -86,8 +87,8 @@ bool MLR_WriteSnapshot(string symbol, string payload)
       return false;
    }
 
-   // Replace the previous complete snapshot only after the new file is closed.
-   if(!FileMove(tempName, FILE_COMMON, finalName, FILE_REWRITE))
+   // Both source and destination are in FILE_COMMON. Replace only after the new file is closed.
+   if(!FileMove(tempName, FILE_COMMON, finalName, FILE_COMMON | FILE_REWRITE))
    {
       int error = GetLastError();
       FileDelete(tempName, FILE_COMMON);
