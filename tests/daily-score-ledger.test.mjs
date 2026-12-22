@@ -123,7 +123,9 @@ test('score ledger stores a separate component breakdown and auditable independe
   const migration = read('../supabase/migrations/20261222212803_macrolinc_phase1_snapshot_manifest.sql');
   assert.ok(ledger.includes('component_breakdown: factors'));
   assert.ok(ledger.includes('price_source: identity.pairPrice !== null'));
-  assert.ok(exportRoute.includes("'component_breakdown','price_source','price_reference_date','price_retrieved_at_utc'"));
+  for (const field of ['component_breakdown', 'price_source', 'price_reference_date', 'price_retrieved_at_utc']) {
+    assert.ok(exportRoute.includes(`'${field}'`), `CSV export is missing ${field}`);
+  }
   assert.ok(migration.includes('macrolinc_score_price_provenance_check'));
 });
 
