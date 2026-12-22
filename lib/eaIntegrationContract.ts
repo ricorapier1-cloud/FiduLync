@@ -75,5 +75,5 @@ export function isValidEaIdentity(value: unknown): value is MacroLyncEaIdentity 
 export function isValidResearchSymbol(value: unknown): value is string {
   return typeof value === 'string'
     && value.length >= 1 && value.length <= 32
-    && /^[A-Za-z0-9._-]+$/.test(value);
+    && /^[A-Za-z0-9._#-]+$/.test(value);
 }
