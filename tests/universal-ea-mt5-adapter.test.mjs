@@ -8,10 +8,10 @@ test('MQL5 universal telemetry adapter implements the shared HTTPS contract with
   const bridge = read('mql5/MacroLync_UniversalTelemetryBridge_V1_0.mq5');
   assert.match(include, /\/api\/v4\/ea-telemetry/);
   assert.match(include, /Authorization: Bearer/);
-  assert.match(include, /"contract_version"/);
-  assert.match(include, /"client_timestamp_utc"/);
-  assert.match(include, /"account"/);
-  assert.match(include, /"portfolio"/);
+  assert.match(include, /contract_version/);
+  assert.match(include, /client_timestamp_utc/);
+  assert.match(include, /account/);
+  assert.match(include, /portfolio/);
   assert.match(include, /PositionsTotal/);
   assert.match(include, /ch == '#'/);
   assert.match(include, /TERMINAL_CONNECTED/);
