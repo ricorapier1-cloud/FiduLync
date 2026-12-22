@@ -14,16 +14,20 @@ test('daily MacroLync score ledger records versioned evidence for every supporte
   assert.match(symbols, /'XAUUSD'/);
   assert.match(ledger, /evidence_hash/);
   assert.match(ledger, /snapshotAsOfUtc/);
+  assert.match(ledger, /coverage_pct/);
+  assert.match(ledger, /snapshot_at_utc/);
 });
 
 test('daily score snapshots are idempotent and never overwrite the original daily prediction', () => {
   const ledger = read('../lib/macro/dailyScoreLedger.ts');
-  const migration = read('../supabase/migrations/20261222143000_macrolinc_daily_score_ledger.sql');
-  assert.match(ledger, /onConflict: 'score_date,symbol,model_version'/);
+  const migration = read('../supabase/migrations/20261222170000_macrolinc_point_in_time_ledger_v2.sql');
+  assert.match(ledger, /onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key'/);
   assert.match(ledger, /ignoreDuplicates: true/);
-  assert.match(migration, /unique \(score_date, symbol, model_version\)/);
+  assert.match(migration, /unique \(score_date, symbol, model_version, snapshot_kind, snapshot_key\)/);
   assert.match(migration, /macrolinc_guard_daily_score_prediction_immutability/);
   assert.match(migration, /Daily score prediction evidence is immutable/);
+  assert.match(migration, /macrolinc_score_outcomes_append_only/);
+  assert.match(migration, /macrolinc_reject_score_outcome_mutation/);
 });
 
 test('daily score ledger excludes reference-only data and labels outcome status honestly', () => {
@@ -35,6 +39,8 @@ test('daily score ledger excludes reference-only data and labels outcome status 
   assert.match(migration, /outcome_source/);
   assert.match(migration, /outcome_return_pct/);
   assert.match(migration, /outcome_status/);
+  assert.match(migration, /max_favorable_excursion_pct/);
+  assert.match(migration, /max_adverse_excursion_pct/);
 });
 
 test('daily macro synchronization persists the daily score ledger and reports its status', () => {
@@ -42,7 +48,7 @@ test('daily macro synchronization persists the daily score ledger and reports it
   assert.match(cron, /persistDailyMacroScores/);
   assert.match(cron, /dailyScoreLedger/);
   const schedule = read('../vercel.json');
-  assert.match(schedule, /"15 0 \* \* \*"/);
+  assert.match(schedule, /"0 6 \* \* \*"/);
 });
 
 test('daily score ledger is server-only and browser roles have no table privileges', () => {
@@ -52,4 +58,15 @@ test('daily score ledger is server-only and browser roles have no table privileg
   assert.match(migration, /enable row level security/);
   assert.match(migration, /revoke all on table public\.macrolinc_daily_score_ledger from anon, authenticated/);
   assert.match(migration, /grant all on table public\.macrolinc_daily_score_ledger to service_role/);
+});
+
+test('score ledger exposes safe CSV and JSON exports with date and symbol filters', () => {
+  const route = read('../app/api/macro/score-ledger/route.ts');
+  const panel = read('../app/components/DailyScoreLedgerPanel.tsx');
+  assert.match(route, /format === 'csv'/);
+  assert.match(route, /format === 'json'/);
+  assert.match(route, /csvCell/);
+  assert.match(route, /from_utc/);
+  assert.match(panel, /Export CSV/);
+  assert.match(panel, /Export JSON/);
 });
