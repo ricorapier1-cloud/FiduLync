@@ -37,6 +37,7 @@ type LedgerRow = {
   provenance: Record<string, unknown>;
   evidence_hash: string;
   outcome_status: 'PENDING_OUTCOME' | 'INELIGIBLE';
+  record_type: 'REAL' | 'TEST';
 };
 
 export type DailyScoreLedgerResult = {
@@ -65,7 +66,7 @@ function finiteScore(value: number | null | undefined, min: number, max: number)
     : null;
 }
 
-function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null }): LedgerRow {
+function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown> }): LedgerRow {
   const dossier = generatePairDossier(snapshot, symbol);
   const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
   const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
@@ -96,6 +97,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
+    priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     providerStatus: (snapshot.providerStatus ?? []).map((item) => ({
       name: item.name,
@@ -141,6 +143,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     provenance,
     evidence_hash: digest(prediction),
     outcome_status: verified ? 'PENDING_OUTCOME' : 'INELIGIBLE',
+    record_type: identity.recordType,
   };
 }
 
@@ -149,7 +152,7 @@ function buildGoldRow(
   gold: Awaited<ReturnType<typeof buildGoldMacroContext>>,
   scoreDate: string,
   generatedAtUtc: string,
-  identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null },
+  identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown> },
 ): LedgerRow {
   const available = gold.overallState === 'AVAILABLE' && gold.goldBiasScore !== null;
   const confidence: LedgerRow['confidence'] = !available
@@ -169,6 +172,7 @@ function buildGoldRow(
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
+    priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     goldGeneratedAtUtc: gold.generatedAtUtc,
     cftcReportDate: gold.cftcReportDate,
@@ -208,6 +212,7 @@ function buildGoldRow(
     provenance,
     evidence_hash: digest(prediction),
     outcome_status: available ? 'PENDING_OUTCOME' : 'INELIGIBLE',
+    record_type: identity.recordType,
   };
 }
 
@@ -219,12 +224,13 @@ function buildGoldRow(
 export async function persistDailyMacroScores(
   snapshot: MacroSnapshot,
   now = new Date(),
-  identity: { kind?: 'DAILY' | 'EVENT'; key?: string; eventId?: string; eventReleasedAtUtc?: string; pairPrices?: Record<string, number> } = {},
+  identity: { kind?: 'DAILY' | 'EVENT'; key?: string; eventId?: string; eventReleasedAtUtc?: string; pairPrices?: Record<string, number>; pairPriceEvidence?: Record<string, Record<string, unknown>>; recordType?: 'REAL' | 'TEST' } = {},
 ): Promise<DailyScoreLedgerResult> {
   const scoreDate = now.toISOString().slice(0, 10);
   const generatedAtUtc = now.toISOString();
   const snapshotKind = identity.kind ?? 'DAILY';
   const snapshotKey = identity.key ?? (snapshotKind === 'DAILY' ? 'DAILY' : identity.eventId ?? generatedAtUtc);
+  const recordType = identity.recordType ?? 'REAL';
   if (snapshotKind === 'EVENT') {
     const releaseTime = identity.eventReleasedAtUtc ? Date.parse(identity.eventReleasedAtUtc) : Number.NaN;
     if (!identity.eventId || !Number.isFinite(releaseTime) || releaseTime > now.getTime() + 10_000) {
@@ -236,6 +242,8 @@ export async function persistDailyMacroScores(
     key: snapshotKey,
     eventId: identity.eventId,
     eventReleasedAtUtc: identity.eventReleasedAtUtc,
+    recordType,
+    priceEvidence: identity.pairPriceEvidence?.[symbol] ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     pairPrice: typeof identity.pairPrices?.[symbol] === 'number'
       && Number.isFinite(identity.pairPrices[symbol])
       && identity.pairPrices[symbol] > 0 ? identity.pairPrices[symbol] : null,
@@ -263,7 +271,7 @@ export async function persistDailyMacroScores(
   const { data, error } = await getSupabaseAdmin()
     .from('macrolinc_daily_score_ledger')
     .upsert(rows, {
-      onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key',
+      onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key,record_type',
       ignoreDuplicates: true,
     })
     .select('id');
