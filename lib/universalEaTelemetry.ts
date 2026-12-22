@@ -33,7 +33,7 @@ export function parseUniversalEaTelemetry(value: unknown): UniversalEaTelemetryP
     || !isValidEaIdentity(value.ea)
     || !isRecord(value.broker) || !optionalText(value.broker.name, 128) || !optionalText(value.broker.server, 128)
     || !isRecord(value.account)
-    || typeof value.account.reference !== 'string' || value.account.reference.trim().length < 1 || value.account.reference.length > 256
+    || typeof value.account.reference !== 'string' || value.account.reference.trim().length < 1 || value.account.reference !== value.account.reference.trim() || value.account.reference.length > 256
     || typeof value.account.currency !== 'string' || !/^[A-Z]{3}$/.test(value.account.currency)
     || !boundedNumber(value.account.balance, 0, 1e15)
     || !boundedNumber(value.account.equity, 0, 1e15)
@@ -48,6 +48,7 @@ export function parseUniversalEaTelemetry(value: unknown): UniversalEaTelemetryP
     || !isRecord(value.metrics) || Object.keys(value.metrics).length > 64
     || !Object.entries(value.metrics).every(([key, metric]) =>
       /^[a-z][a-z0-9_.-]{0,63}$/.test(key)
+      && !/(?:password|secret|token|credential|api.?key|access.?key|private.?key)/i.test(key)
       && (metric === null || typeof metric === 'boolean'
         || (typeof metric === 'string' && metric.length <= 128)
         || (typeof metric === 'number' && Number.isFinite(metric) && Math.abs(metric) <= 1e15)))) {
