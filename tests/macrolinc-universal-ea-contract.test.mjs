@@ -28,6 +28,9 @@ test('universal research contract preserves broker symbols and explicit freshnes
     assert.match(source, new RegExp(state));
   }
   assert.match(docs, /must be transmitted unchanged/);
+  const legacyMqlAdapter = readFileSync(new URL('../mql5/MacroLyncEAAdapter.mqh', import.meta.url), 'utf8');
+  assert.doesNotMatch(legacyMqlAdapter, /StringSubstr\(value, 0, 6\)/);
+  assert.match(legacyMqlAdapter, /explicit_research_symbol/);
 });
 
 test('universal research endpoint is authenticated, bounded and explicit about unsupported mappings', () => {
