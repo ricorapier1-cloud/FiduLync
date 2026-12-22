@@ -87,7 +87,7 @@ test('universal telemetry migration uses isolated identities, append-only snapsh
 test('universal telemetry contract is documented as observational and credential-free', () => {
   const docs = read('docs/MACROLYNC_UNIVERSAL_EA_CONTRACT_V1.md');
   assert.match(docs, /POST \/api\/v4\/ea-telemetry/);
-  assert.match(docs, /Account references are hashed before storage/);
+  assert.match(docs, /Account references are HMAC-hashed before storage/);
   assert.match(docs, /Passwords, investor passwords, API keys and broker credentials are not accepted or needed/);
   assert.match(docs, /EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED/);
 });
