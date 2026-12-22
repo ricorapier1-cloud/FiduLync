@@ -115,3 +115,13 @@ test('macro observation provenance is explicit when official release or vintage 
   assert.ok(migration.includes('Official provider release timestamp'));
   assert.ok(migration.includes('Provider vintage timestamp'));
 });
+
+test('score ledger stores a separate component breakdown and auditable independent price source', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  const exportRoute = read('../app/api/macro/score-ledger/route.ts');
+  const migration = read('../supabase/migrations/20261222212803_macrolinc_phase1_snapshot_manifest.sql');
+  assert.ok(ledger.includes('component_breakdown: factors'));
+  assert.ok(ledger.includes('price_source: identity.pairPrice !== null'));
+  assert.ok(exportRoute.includes("'component_breakdown','price_source','price_reference_date','price_retrieved_at_utc'"));
+  assert.ok(migration.includes('macrolinc_score_price_provenance_check'));
+});
