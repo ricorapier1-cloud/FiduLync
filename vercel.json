@@ -1,10 +1,12 @@
 {
-  "schedules": {
-    "macro-daily-score": {
-      "schedule": "0 6 * * *",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
       "path": "/api/cron/sync-macro",
-      "requestMethod": "GET"
-    },
+      "schedule": "0 6 * * *"
+    }
+  ],
+  "schedules": {
     "macro-tier1-event-snapshots": {
       "schedule": "*/15 * * * *",
       "path": "/api/cron/sync-macro-events",
