@@ -62,7 +62,8 @@ async function getScoreVelocity(symbol: string, currentScore: number | null): Pr
   try {
     const { data, error } = await getSupabaseAdmin().from('macrolinc_daily_score_ledger')
       .select('bias_score,snapshot_at_utc,evidence_status')
-      .eq('symbol', symbol).eq('snapshot_kind', 'DAILY')\n      .eq('record_type', 'REAL').eq('model_version', 'MACROLYNC_DAILY_SCORE_V1')
+      .eq('symbol', symbol).eq('snapshot_kind', 'DAILY')
+      .eq('record_type', 'REAL').eq('model_version', 'MACROLYNC_DAILY_SCORE_V1')
       .order('snapshot_at_utc', { ascending: false }).limit(21);
     if (error) throw error;
     const history = (data ?? []) as ScoreHistoryRow[];
