@@ -149,7 +149,7 @@ function buildGoldRow(
   gold: Awaited<ReturnType<typeof buildGoldMacroContext>>,
   scoreDate: string,
   generatedAtUtc: string,
-  identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; pairPrice: number | null },
+  identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null },
 ): LedgerRow {
   const available = gold.overallState === 'AVAILABLE' && gold.goldBiasScore !== null;
   const confidence: LedgerRow['confidence'] = !available
@@ -213,7 +213,7 @@ function buildGoldRow(
 
 /**
  * Called by the protected daily macro synchronization job. A unique
- * (UTC date, symbol, model version) key preserves the first daily snapshot;
+ * (UTC date, symbol, model version, snapshot kind and key) identity preserves the first daily snapshot;
  * retries are idempotent and never overwrite the original prediction.
  */
 export async function persistDailyMacroScores(
