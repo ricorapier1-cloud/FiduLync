@@ -29,8 +29,9 @@ export async function GET(req: Request) {
     failed_stage = 'observation_persistence';
     persistence = await persistMacroObservations(snapshot);
     failed_stage = 'daily_score_ledger';
-    const referencePrices = deriveEcbReferencePairPrices(snapshot, timestamp);
-    dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(timestamp), referencePrices);
+    const scoreSnapshotAtUtc = snapshot.asOf;
+    const referencePrices = deriveEcbReferencePairPrices(snapshot, scoreSnapshotAtUtc);
+    dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(scoreSnapshotAtUtc), referencePrices);
     failed_stage = 'freshness_audit';
     const freshnessAudit = auditMacroFreshness(snapshot);
     const persistenceByProvider = new Map(persistence.providers.map((provider) => [provider.provider, provider]));
@@ -213,7 +214,7 @@ export async function POST(req: Request) {
         .map((item) => item.referenceDate).filter((value): value is string => typeof value === 'string'))],
       result,
       correction_verification: correctionVerification,
-      timestamp_utc: timestamp.toISOString(),
+      timestamp_utc: scoreSnapshotAtUtc,
     }, { status });
   } catch (error) {
     console.error('Macro score TEST snapshot failed:', error instanceof Error ? error.message : 'Unknown error');
