@@ -69,7 +69,7 @@ Every field is optional unless the endpoint's declared schema version marks it r
 
 ## Implementation status
 
-The repository currently contains a read-only MT5 research sidecar/cache and an existing MT5 telemetry sidecar. This document and the shared TypeScript contract validator establish a transport-neutral identity/research foundation. They do **not** yet constitute complete universal multi-platform telemetry ingestion, adapter certification or production qualification. The existing telemetry route still has MT5-shaped fields and account assumptions; it must not be advertised as universal until a versioned generic ingestion path and persistence model are implemented and tested.
+The repository currently contains a read-only MT5 research sidecar/cache and an existing MT5 telemetry sidecar. This document and the shared TypeScript contract validator establish a transport-neutral identity/research foundation. They do not yet constitute complete universal multi-platform telemetry ingestion, adapter certification or production qualification. The existing telemetry route still has MT5-shaped fields and account assumptions; it must not be advertised as universal until a versioned generic ingestion path and persistence model are implemented and tested.
 
 ## Compatibility qualification checklist
 
