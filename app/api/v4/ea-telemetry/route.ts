@@ -121,3 +121,67 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Universal EA telemetry could not be durably persisted.' }, { status: 503, headers });
   }
 }
+
+/** Read the authenticated client's latest telemetry per EA instance. */
+export async function GET(request: Request) {
+  const identity = authenticate(request);
+  if (!identity) {
+    const configured = Boolean(process.env.MACRO_API_TOKEN?.trim() || process.env.MACRO_API_CLIENT_KEYS?.trim());
+    return NextResponse.json({ error: configured ? 'Unauthorized universal EA telemetry request.' : 'Universal EA API is not configured.' }, {
+      status: configured ? 401 : 503, headers,
+    });
+  }
+
+  try {
+    const rate = await consumeRequestRateLimit(request, `universal-ea-telemetry-read:${identity.rateLimitKey}`, 60);
+    if (!rate.allowed) {
+      return NextResponse.json({ error: 'Universal EA telemetry read rate limit exceeded.' }, {
+        status: 429,
+        headers: { ...headers, 'Retry-After': String(rate.retryAfterSeconds) },
+      });
+    }
+    const url = new URL(request.url);
+    const rawLimit = url.searchParams.get('limit');
+    const limit = rawLimit === null ? 50 : Number(rawLimit);
+    const platform = url.searchParams.get('platform');
+    const eaId = url.searchParams.get('ea_id');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100
+      || (platform !== null && (platform.trim().length < 1 || platform.length > 64))
+      || (eaId !== null && (eaId.trim().length < 1 || eaId.length > 128))) {
+      return NextResponse.json({ error: 'Invalid telemetry read filters.' }, { status: 400, headers });
+    }
+
+    const { data, error } = await getSupabaseAdmin().rpc('macrolinc_get_universal_ea_telemetry', {
+      p_client_id: identity.clientId,
+      p_limit: limit,
+      p_platform: platform,
+      p_ea_id: eaId,
+    });
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Universal EA telemetry query returned an invalid response.');
+
+    const now = Date.now();
+    const instances = data.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      const row = item as Record<string, unknown>;
+      const seen = typeof row.last_seen_at === 'string' ? Date.parse(row.last_seen_at) : Number.NaN;
+      const ageSeconds = Number.isFinite(seen) ? Math.max(0, Math.floor((now - seen) / 1000)) : null;
+      return {
+        ...row,
+        freshness: ageSeconds !== null && ageSeconds <= 60 ? 'FRESH' : 'STALE',
+        age_seconds: ageSeconds,
+      };
+    }).filter((item): item is NonNullable<typeof item> => item !== null);
+
+    return NextResponse.json({
+      status: instances.length > 0 ? 'AVAILABLE' : 'UNAVAILABLE',
+      source_quality: 'EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED',
+      mode: 'OBSERVATIONAL_ONLY',
+      count: instances.length,
+      instances,
+    }, { status: 200, headers });
+  } catch (error) {
+    console.error('Universal EA telemetry read failed:', error);
+    return NextResponse.json({ error: 'Universal EA telemetry store unavailable.' }, { status: 503, headers });
+  }
+}
