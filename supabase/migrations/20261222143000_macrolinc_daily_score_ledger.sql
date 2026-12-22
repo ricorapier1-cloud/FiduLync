@@ -58,6 +58,9 @@ language plpgsql
 set search_path = ''
 as $$
 begin
+  if tg_op = 'DELETE' then
+    raise exception 'Daily score ledger rows cannot be deleted';
+  end if;
   if row(
     new.score_date, new.symbol, new.model_version, new.generated_at_utc,
     new.source_as_of_utc, new.source_mode, new.directional_bias,
@@ -79,8 +82,11 @@ $$;
 
 drop trigger if exists macrolinc_daily_score_prediction_immutable on public.macrolinc_daily_score_ledger;
 create trigger macrolinc_daily_score_prediction_immutable
-  before update on public.macrolinc_daily_score_ledger
+  before update or delete on public.macrolinc_daily_score_ledger
   for each row execute function public.macrolinc_guard_daily_score_prediction_immutability();
 
 comment on table public.macrolinc_daily_score_ledger is
   'Append-only daily MacroLync macro score snapshots. Prediction evidence is immutable; outcome fields may be populated only from verified, timestamped market-price observations. No win-rate claim is implied by a directional score.';
+
+revoke all on function public.macrolinc_guard_daily_score_prediction_immutability() from public, anon, authenticated;
+grant execute on function public.macrolinc_guard_daily_score_prediction_immutability() to service_role;

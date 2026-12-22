@@ -61,7 +61,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
   const evidenceStatus: LedgerRow['evidence_status'] = !verified
     ? 'INSUFFICIENT_EVIDENCE'
-    : snapshot.source === 'provider' ? 'VERIFIED' : 'PARTIAL';
+    : snapshot.source === 'provider' && dossier.confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL';
   const factors = {
     policyDiffBps: dossier.policyDiffBps,
     realPolicyRateDiffBps: dossier.realPolicyRateDiffBps,
@@ -125,7 +125,7 @@ function buildGoldRow(
     : gold.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW';
   const evidenceStatus: LedgerRow['evidence_status'] = !available
     ? 'INSUFFICIENT_EVIDENCE'
-    : snapshot.source === 'provider' ? 'VERIFIED' : 'PARTIAL';
+    : snapshot.source === 'provider' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
   const factors = {
     evidenceCoveragePct: gold.evidenceCoveragePct,
     drivers: gold.drivers,
