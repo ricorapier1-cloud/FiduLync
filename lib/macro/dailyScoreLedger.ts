@@ -12,6 +12,13 @@ export const MACROLYNC_DAILY_SCORE_MODEL_VERSION = 'MACROLYNC_DAILY_SCORE_V1';
 type LedgerRow = {
   score_date: string;
   symbol: string;
+  snapshot_kind: 'DAILY' | 'EVENT';
+  snapshot_key: string;
+  snapshot_at_utc: string;
+  event_id: string | null;
+  pair_price: number | null;
+  coverage_pct: number | null;
+  evidence_grade: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
   model_version: string;
   generated_at_utc: string;
   source_as_of_utc: string;
@@ -55,13 +62,24 @@ function finiteScore(value: number | null | undefined, min: number, max: number)
     : null;
 }
 
-function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string): LedgerRow {
+function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; pairPrice: number | null }): LedgerRow {
   const dossier = generatePairDossier(snapshot, symbol);
   const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
   const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
   const evidenceStatus: LedgerRow['evidence_status'] = !verified
     ? 'INSUFFICIENT_EVIDENCE'
     : snapshot.source === 'provider' && dossier.confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL';
+  const coverageInputs = [
+    conviction.factors.twoYearYieldSpreadBps,
+    conviction.factors.tenYearYieldSpreadBps,
+    conviction.factors.policyRateSpreadBps,
+    conviction.factors.realPolicyRateSpreadBps,
+    conviction.factors.cotPercentileSpread,
+  ];
+  const coveragePct = Math.round(
+    coverageInputs.filter((value) => typeof value === 'number' && Number.isFinite(value)).length
+    / coverageInputs.length * 100,
+  );
   const factors = {
     policyDiffBps: dossier.policyDiffBps,
     realPolicyRateDiffBps: dossier.realPolicyRateDiffBps,
@@ -84,7 +102,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   };
   const prediction = {
     scoreDate, symbol, modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
-    sourceAsOfUtc: snapshot.asOf, directionalBias: verified ? directionalBias(dossier.fundamentalBias) : 'INSUFFICIENT_EVIDENCE',
+    sourceAsOfUtc: snapshot.asOf, coveragePct, directionalBias: verified ? directionalBias(dossier.fundamentalBias) : 'INSUFFICIENT_EVIDENCE',
     biasScore: verified ? finiteScore(dossier.biasScore, -100, 100) : null,
     macroBiasScore: finiteScore(conviction.macroBiasScore, -100, 100),
     convictionScore: finiteScore(conviction.macroConvictionScore, 0, 100),
@@ -95,6 +113,13 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   return {
     score_date: scoreDate,
     symbol,
+    snapshot_kind: identity.kind,
+    snapshot_key: identity.key,
+    snapshot_at_utc: generatedAtUtc,
+    event_id: identity.eventId ?? null,
+    pair_price: identity.pairPrice,
+    coverage_pct: coveragePct,
+    evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
     generated_at_utc: generatedAtUtc,
     source_as_of_utc: snapshot.asOf,
@@ -118,6 +143,7 @@ function buildGoldRow(
   gold: Awaited<ReturnType<typeof buildGoldMacroContext>>,
   scoreDate: string,
   generatedAtUtc: string,
+  identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; pairPrice: number | null },
 ): LedgerRow {
   const available = gold.overallState === 'AVAILABLE' && gold.goldBiasScore !== null;
   const confidence: LedgerRow['confidence'] = !available
@@ -151,6 +177,13 @@ function buildGoldRow(
   return {
     score_date: scoreDate,
     symbol: 'XAUUSD',
+    snapshot_kind: identity.kind,
+    snapshot_key: identity.key,
+    snapshot_at_utc: generatedAtUtc,
+    event_id: identity.eventId ?? null,
+    pair_price: identity.pairPrice,
+    coverage_pct: gold.evidenceCoveragePct,
+    evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
     generated_at_utc: generatedAtUtc,
     source_as_of_utc: snapshot.asOf,
@@ -177,9 +210,23 @@ function buildGoldRow(
 export async function persistDailyMacroScores(
   snapshot: MacroSnapshot,
   now = new Date(),
+  identity: { kind?: 'DAILY' | 'EVENT'; key?: string; eventId?: string; pairPrices?: Record<string, number> } = {},
 ): Promise<DailyScoreLedgerResult> {
   const scoreDate = now.toISOString().slice(0, 10);
   const generatedAtUtc = now.toISOString();
+  const snapshotKind = identity.kind ?? 'DAILY';
+  const snapshotKey = identity.key ?? (snapshotKind === 'DAILY' ? 'DAILY' : identity.eventId ?? generatedAtUtc);
+  if (snapshotKind === 'EVENT' && !identity.eventId) {
+    throw new Error('EVENT_SNAPSHOT_REQUIRES_VERIFIED_EVENT_ID');
+  }
+  const rowIdentity = (symbol: string) => ({
+    kind: snapshotKind,
+    key: snapshotKey,
+    eventId: identity.eventId,
+    pairPrice: typeof identity.pairPrices?.[symbol] === 'number'
+      && Number.isFinite(identity.pairPrices[symbol])
+      && identity.pairPrices[symbol] > 0 ? identity.pairPrices[symbol] : null,
+  });
   if (snapshot.source !== 'provider' && snapshot.source !== 'partial') {
     return {
       status: 'skipped', scoreDate, attemptedRows: 0, insertedRows: 0,
@@ -197,13 +244,13 @@ export async function persistDailyMacroScores(
 
   const gold = await buildGoldMacroContext(snapshot);
   const rows = G8_PAIRS.map((symbol) => symbol === 'XAUUSD'
-    ? buildGoldRow(snapshot, gold, scoreDate, generatedAtUtc)
-    : buildFxRow(snapshot, symbol, scoreDate, generatedAtUtc));
+    ? buildGoldRow(snapshot, gold, scoreDate, generatedAtUtc, rowIdentity(symbol))
+    : buildFxRow(snapshot, symbol, scoreDate, generatedAtUtc, rowIdentity(symbol)));
 
   const { data, error } = await getSupabaseAdmin()
     .from('macrolinc_daily_score_ledger')
     .upsert(rows, {
-      onConflict: 'score_date,symbol,model_version',
+      onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key',
       ignoreDuplicates: true,
     })
     .select('id');
