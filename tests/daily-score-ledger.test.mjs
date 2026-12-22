@@ -154,3 +154,12 @@ test('score ledger rejects every update and delete, including legacy outcome-fie
   assert.ok(migration.includes("if tg_op = 'DELETE' then"));
   assert.ok(migration.includes('Daily score ledger is append-only'));
 });
+
+test('legacy production daily writer remains compatible while TEST snapshots use a distinct identity', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  const migration = read('../supabase/migrations/20261222213327_macrolinc_legacy_writer_compatibility.sql');
+  assert.ok(ledger.includes("(recordType === 'TEST' ? 'TEST-DAILY' : 'DAILY')"));
+  assert.ok(migration.includes('macrolinc_daily_score_ledger_legacy_identity_unique'));
+  assert.ok(migration.includes("(record_type = 'REAL' and snapshot_key = 'DAILY')"));
+  assert.ok(migration.includes("(record_type = 'TEST' and snapshot_key = 'TEST-DAILY')"));
+});
