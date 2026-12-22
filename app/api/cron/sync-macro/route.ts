@@ -4,6 +4,7 @@ import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { auditMacroFreshness } from '@/lib/macro/freshnessAudit';
 import { persistMacroObservations } from '@/lib/macro/observationPersistence';
 import { createTestCorrectionLink, deriveEcbReferencePairPrices, persistDailyMacroScores } from '@/lib/macro/dailyScoreLedger';
+import { persistMaturedScoreOutcomes } from '@/lib/macro/scoreOutcomes';
 import { getSafeErrorMetadata } from '@/lib/macro/syncDiagnostics';
 import { MACRO_CONTEXT_V1_SCHEMA_VERSION } from '@/types/desk';
 
@@ -22,6 +23,7 @@ export async function GET(req: Request) {
   let snapshot: Awaited<ReturnType<typeof getMacroSnapshot>> | null = null;
   let persistence: Awaited<ReturnType<typeof persistMacroObservations>> | null = null;
   let dailyScoreLedger: Awaited<ReturnType<typeof persistDailyMacroScores>> | null = null;
+  let scoreOutcomes: Awaited<ReturnType<typeof persistMaturedScoreOutcomes>> | null = null;
   let providerStatus: Array<Record<string, unknown>> = [];
   try {
     snapshot = await getMacroSnapshot(true);
@@ -32,6 +34,8 @@ export async function GET(req: Request) {
     const scoreSnapshotAtUtc = snapshot.asOf;
     const referencePrices = deriveEcbReferencePairPrices(snapshot, scoreSnapshotAtUtc);
     dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(scoreSnapshotAtUtc), referencePrices);
+    failed_stage = 'score_outcomes';
+    scoreOutcomes = await persistMaturedScoreOutcomes();
     failed_stage = 'freshness_audit';
     const freshnessAudit = auditMacroFreshness(snapshot);
     const persistenceByProvider = new Map(persistence.providers.map((provider) => [provider.provider, provider]));
@@ -65,13 +69,14 @@ export async function GET(req: Request) {
       : snapshot.source === 'partial' || !hasLiveCalendar
         ? 'partial'
         : 'success';
-    if (freshnessAudit.mismatches.length > 0 || !storageConfigured || persistence.providers.some((provider) => provider.status === 'degraded') || persistence.schemaFallbackUsed || dailyScoreLedger.status === 'degraded') status = 'partial';
+    if (freshnessAudit.mismatches.length > 0 || !storageConfigured || persistence.providers.some((provider) => provider.status === 'degraded') || persistence.schemaFallbackUsed || dailyScoreLedger.status === 'degraded' || scoreOutcomes.status === 'degraded') status = 'partial';
     const selfAudit = {
       macroContextSchemaVersion: MACRO_CONTEXT_V1_SCHEMA_VERSION,
       observationRowsAttempted: persistence.attemptedRows,
       observationRowsPersisted: persistence.persistedRows,
       observationPersistenceSchemaFallbackUsed: persistence.schemaFallbackUsed,
       dailyScoreLedger,
+      scoreOutcomes,
       supabaseStorageConfigured: storageConfigured,
       freshness: freshnessAudit,
     };
@@ -143,6 +148,7 @@ export async function GET(req: Request) {
       !storageConfigured ? 'Supabase storage is not configured; no normalized observations were persisted.' : null,
       dailyScoreLedger.status === 'degraded' ? 'Daily score ledger persistence is degraded.' : null,
       dailyScoreLedger.status === 'skipped' ? 'Daily score ledger was skipped because no live provider snapshot was available.' : null,
+      scoreOutcomes.status === 'degraded' ? 'Forward score outcome persistence is degraded.' : null,
     ].filter((reason): reason is string => reason !== null);
     return NextResponse.json({
       status,
