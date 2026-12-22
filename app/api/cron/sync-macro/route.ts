@@ -29,7 +29,8 @@ export async function GET(req: Request) {
     failed_stage = 'observation_persistence';
     persistence = await persistMacroObservations(snapshot);
     failed_stage = 'daily_score_ledger';
-    const referencePrices = deriveEcbReferencePairPrices(snapshot, timestamp);\n    dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(timestamp), referencePrices);
+    const referencePrices = deriveEcbReferencePairPrices(snapshot, timestamp);
+    dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(timestamp), referencePrices);
     failed_stage = 'freshness_audit';
     const freshnessAudit = auditMacroFreshness(snapshot);
     const persistenceByProvider = new Map(persistence.providers.map((provider) => [provider.provider, provider]));
