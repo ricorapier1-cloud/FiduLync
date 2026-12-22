@@ -78,8 +78,9 @@ async function getScoreVelocity(symbol: string, currentScore: number | null): Pr
     };
     const d1 = delta(1), d5 = delta(5), d20 = delta(20);
     const classification = d1 === null ? 'UNAVAILABLE' : Math.abs(d1) < 3 ? 'STABLE'
-      : d5 !== null && Math.sign(d1) === Math.sign(d5) && Math.abs(d1) > Math.abs(d5) / 5 ? 'BUILDING'
-        : d5 !== null && Math.sign(d1) !== Math.sign(d5) ? 'FADING' : 'CHANGING';
+      : d5 !== null && Math.sign(d1) !== Math.sign(d5) ? 'FADING'
+        : d5 !== null && Math.sign(d1) === Math.sign(d5) && Math.abs(d1) > Math.abs(d5) / 5
+          ? 'ACCELERATING' : 'BUILDING';
     return { change_1d: d1, change_5d: d5, change_20d: d20, classification,
       sample_count: history.length, history_status: history.length ? 'RECORDED' : 'NO_HISTORY' };
   } catch {
