@@ -27,7 +27,8 @@ export async function GET(request: Request) {
   const from = params.get('from');
   const to = params.get('to');
   const format = params.get('format')?.toLowerCase() ?? 'json';
-  const kind = params.get('kind')?.toUpperCase() ?? '';\n  const recordType = params.get('record_type')?.toUpperCase() ?? 'REAL';
+  const kind = params.get('kind')?.toUpperCase() ?? '';
+  const recordType = params.get('record_type')?.toUpperCase() ?? 'REAL';
   if (symbol && !G8_PAIRS.includes(symbol as typeof G8_PAIRS[number])) {
     return NextResponse.json({ error: 'Unsupported macro symbol.' }, { status: 400, headers });
   }
@@ -37,7 +38,10 @@ export async function GET(request: Request) {
   if (format !== 'json' && format !== 'csv') {
     return NextResponse.json({ error: 'Supported export formats are json and csv.' }, { status: 400, headers });
   }
-  if (recordType !== 'REAL' && recordType !== 'TEST' && recordType !== 'ALL') {\n    return NextResponse.json({ error: 'record_type must be REAL, TEST or ALL.' }, { status: 400, headers });\n  }\n  if (kind && !['DAILY', 'EVENT', 'CORRECTION'].includes(kind)) {
+  if (recordType !== 'REAL' && recordType !== 'TEST' && recordType !== 'ALL') {
+    return NextResponse.json({ error: 'record_type must be REAL, TEST or ALL.' }, { status: 400, headers });
+  }
+  if (kind && !['DAILY', 'EVENT', 'CORRECTION'].includes(kind)) {
     return NextResponse.json({ error: 'Unsupported snapshot kind.' }, { status: 400, headers });
   }
   const requestedLimit = Number(params.get('limit') ?? 365);
@@ -52,7 +56,8 @@ export async function GET(request: Request) {
     if (symbol) query = query.eq('symbol', symbol);
     if (from) query = query.gte('score_date', from);
     if (to) query = query.lte('score_date', to);
-    if (kind) query = query.eq('snapshot_kind', kind);\n    if (recordType !== 'ALL') query = query.eq('record_type', recordType);
+    if (kind) query = query.eq('snapshot_kind', kind);
+    if (recordType !== 'ALL') query = query.eq('record_type', recordType);
     const { data, error } = await query;
     if (error) throw error;
     const rows = data ?? [];
@@ -67,7 +72,8 @@ export async function GET(request: Request) {
       symbol: symbol || null,
       from_utc: from,
       to_utc: to,
-      snapshot_kind: kind || null,\n      record_type: recordType,
+      snapshot_kind: kind || null,
+      record_type: recordType,
       count: rows.length,
       rows,
     }, { status: 200, headers });
