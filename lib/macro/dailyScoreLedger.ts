@@ -117,13 +117,14 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
       'POLICY_RATE', currency.code, currency.policyRateObservationDate, currency.policyRate);
     add(currency.inflationSource === 'provider' ? currency.inflationProvider : undefined,
       'INFLATION_YOY', currency.code, currency.inflationObservationDate, currency.inflation);
-    add(currency.gdpSource === 'provider' ? currency.gdpProvider : undefined,
+    add(currency.gdpSource === 'provider' ? currency.gdpProvider ?? 'BEA' : undefined,
       'REAL_GDP_GROWTH_YOY', currency.code, currency.gdpObservationDate, currency.gdpGrowthYoY);
-    add(currency.unemploymentSource === 'provider' ? currency.unemploymentProvider : undefined,
+    add(currency.unemploymentSource === 'provider' ? currency.unemploymentProvider ?? 'BLS' : undefined,
       'UNEMPLOYMENT_RATE', currency.code, currency.unemploymentObservationDate, currency.unemploymentRate);
-    add(currency.wageGrowthSource === 'provider' ? currency.wageGrowthProvider : undefined,
+    add(currency.wageGrowthSource === 'provider' ? currency.wageGrowthProvider ?? 'BLS' : undefined,
       'WAGE_GROWTH_YOY', currency.code, currency.wageGrowthObservationDate, currency.wageGrowthYoY);
-    add(currency.twoYearYieldSource === 'provider' ? currency.twoYearYieldProvider : undefined,
+    const twoYearYieldProvider = currency.twoYearYieldProvider ?? (currency.code === 'EUR' ? 'ECB' : currency.code === 'USD' ? 'FRED' : undefined);
+    add(currency.twoYearYieldSource === 'provider' ? twoYearYieldProvider : undefined,
       'SOVEREIGN_2Y_YIELD', currency.code, currency.twoYearYieldObservationDate, currency.twoYearYield);
     add(currency.tenYearYieldSource === 'provider' ? currency.tenYearYieldProvider : undefined,
       'SOVEREIGN_10Y_YIELD', currency.code, currency.tenYearYieldObservationDate, currency.tenYearYield);
