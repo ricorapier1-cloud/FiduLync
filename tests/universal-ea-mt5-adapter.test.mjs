@@ -13,6 +13,7 @@ test('MQL5 universal telemetry adapter implements the shared HTTPS contract with
   assert.match(include, /"account"/);
   assert.match(include, /"portfolio"/);
   assert.match(include, /PositionsTotal/);
+  assert.match(include, /ch == '#'/);
   assert.match(include, /TERMINAL_CONNECTED/);
   assert.match(bridge, /EventSetTimer/);
   assert.doesNotMatch(include + bridge, /OrderSend|OrderModify|OrderClose|CTrade|OnTick/);
