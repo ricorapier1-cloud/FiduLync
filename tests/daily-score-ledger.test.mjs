@@ -125,3 +125,12 @@ test('score ledger stores a separate component breakdown and auditable independe
   assert.ok(exportRoute.includes("'component_breakdown','price_source','price_reference_date','price_retrieved_at_utc'"));
   assert.ok(migration.includes('macrolinc_score_price_provenance_check'));
 });
+
+test('source manifest captures score inputs and labels unreleased vintage data honestly', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  assert.ok(ledger.includes('function buildSourceManifest'));
+  assert.ok(ledger.includes('officialReleaseTimestamp: null'));
+  assert.ok(ledger.includes('vintageTimestamp: null'));
+  assert.ok(ledger.includes("provenanceStatus: 'RETRIEVED_ONLY'"));
+  assert.ok(ledger.includes('crossAsset: snapshot.crossAsset ?? null'));
+});
