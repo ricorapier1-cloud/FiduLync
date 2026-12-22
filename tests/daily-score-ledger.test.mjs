@@ -147,3 +147,10 @@ test('Phase 1 computes only matured independent 1, 5 and 20 trading-day close ou
   assert.ok(cron.includes('persistMaturedScoreOutcomes'));
   assert.ok(cron.includes('scoreOutcomes'));
 });
+
+test('score ledger rejects every update and delete, including legacy outcome-field mutation', () => {
+  const migration = read('../supabase/migrations/20261222213142_macrolinc_strict_ledger_append_only.sql');
+  assert.ok(migration.includes("if tg_op = 'UPDATE' then"));
+  assert.ok(migration.includes("if tg_op = 'DELETE' then"));
+  assert.ok(migration.includes('Daily score ledger is append-only'));
+});
