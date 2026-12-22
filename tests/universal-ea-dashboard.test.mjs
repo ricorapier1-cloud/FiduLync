@@ -9,6 +9,7 @@ test('universal EA dashboard is private, rate-limited and never exposes cross-cl
   assert.match(route, /isAuthorizedMt5AccountRead/);
   assert.match(route, /consumeRequestRateLimit/);
   assert.match(route, /p_client_id: null/);
+  assert.match(read('supabase/migrations/20261222120000_macrolinc_universal_ea_telemetry.sql'), /p_client_id is null or i\.client_id = p_client_id/);
   assert.match(route, /macrolinc_get_universal_ea_telemetry/);
   assert.match(route, /EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED/);
   assert.match(page, /Universal EA instances/);
