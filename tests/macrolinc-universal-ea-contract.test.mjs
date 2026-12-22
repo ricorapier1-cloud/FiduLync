@@ -49,6 +49,6 @@ test('existing MT5 GET research bridge remains backward compatible and read-only
 
 test('universal contract remains observational and documents incomplete platform qualification honestly', () => {
   assert.doesNotMatch(source, /OrderSend|PositionModify|PositionClose|allowedToTrade|risk_ceiling/);
-  assert.match(docs, /do not yet constitute complete universal multi-platform telemetry ingestion/);
+  assert.match(docs, /actual vendor\/platform-specific client adapters, database migration application, MetaEditor compilation/);
   assert.match(docs, /Governance, if ever exposed, must be a separate/);
 });
