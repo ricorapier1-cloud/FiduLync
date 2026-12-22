@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';\nimport { isValidEaIdentity, isValidResearchSymbol } from '../lib/eaIntegrationContract.ts';
+import { readFileSync } from 'node:fs';
 import { isValidEaIdentity, isValidResearchSymbol } from '../lib/eaIntegrationContract.ts';
 
 const source = readFileSync(new URL('../lib/eaIntegrationContract.ts', import.meta.url), 'utf8');
 const docs = readFileSync(new URL('../docs/MACROLYNC_UNIVERSAL_EA_CONTRACT_V1.md', import.meta.url), 'utf8');
+const route = readFileSync(new URL('../app/api/v4/research-context/route.ts', import.meta.url), 'utf8');
 
 test('universal EA contract validates stable identity and rejects malformed metadata', () => {
   const identity = { ea_id: 'vendor.product', ea_version: '1.2.3', instance_id: 'install-01', platform: 'MT5' };
@@ -18,7 +19,6 @@ test('universal EA contract validates stable identity and rejects malformed meta
 });
 
 test('universal research contract preserves broker symbols and explicit freshness', () => {
-  assert.match(source, /isValidResearchSymbol/);\n  assert.equal(isValidResearchSymbol('EURUSD.a'), true);\n  assert.equal(isValidResearchSymbol('XAUUSDm'), true);\n  assert.equal(isValidResearchSymbol('BTC/USD'), false);\n  assert.equal(isValidResearchSymbol(''), false);
   assert.equal(isValidResearchSymbol('EURUSD.a'), true);
   assert.equal(isValidResearchSymbol('XAUUSDm'), true);
   assert.equal(isValidResearchSymbol('BTC/USD'), false);
@@ -27,10 +27,27 @@ test('universal research contract preserves broker symbols and explicit freshnes
   for (const state of ['LIVE', 'DELAYED', 'LATEST_PUBLISHED', 'CACHED', 'STALE', 'DERIVED', 'UNAVAILABLE']) {
     assert.match(source, new RegExp(state));
   }
-  assert.match(docs, /must be transmitted unchanged/);\n  assert.match(readFileSync(new URL('../app/api/v4/research-context/route.ts', import.meta.url), 'utf8'), /export async function POST/);\n  assert.match(readFileSync(new URL('../app/api/v4/research-context/route.ts', import.meta.url), 'utf8'), /NO_VERIFIED_RESEARCH_MAPPING_FOR_BROKER_SYMBOL/);
+  assert.match(docs, /must be transmitted unchanged/);
 });
 
-test('universal contract remains observational and documents incomplete adapters honestly', () => {
+test('universal research endpoint is authenticated, bounded and explicit about unsupported mappings', () => {
+  assert.match(route, /export async function POST/);
+  assert.match(route, /authenticateMacroApiClient/);
+  assert.match(route, /readBoundedJson\(request, 8_192\)/);
+  assert.match(route, /consumeRequestRateLimit/);
+  assert.match(route, /NO_VERIFIED_RESEARCH_MAPPING_FOR_BROKER_SYMBOL/);
+  assert.match(route, /research_symbol/);
+  assert.doesNotMatch(route, /OrderSend|OrderModify|OrderClose|execution_clearance/);
+});
+
+test('existing MT5 GET research bridge remains backward compatible and read-only', () => {
+  assert.match(route, /export async function GET/);
+  assert.match(route, /schema_version: '4\.0\.0'/);
+  assert.match(route, /research_context: payload\.research_context/);
+  assert.doesNotMatch(route, /execution_clearance/);
+});
+
+test('universal contract remains observational and documents incomplete platform qualification honestly', () => {
   assert.doesNotMatch(source, /OrderSend|PositionModify|PositionClose|allowedToTrade|risk_ceiling/);
   assert.match(docs, /do not yet constitute complete universal multi-platform telemetry ingestion/);
   assert.match(docs, /Governance, if ever exposed, must be a separate/);
