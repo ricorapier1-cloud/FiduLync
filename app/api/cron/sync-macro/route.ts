@@ -3,7 +3,7 @@ import { getMacroSnapshot } from '@/lib/macroEngine';
 import { isForwardCalendarVerified } from '@/lib/macro/calendarGovernance';
 import { auditMacroFreshness } from '@/lib/macro/freshnessAudit';
 import { persistMacroObservations } from '@/lib/macro/observationPersistence';
-import { persistDailyMacroScores } from '@/lib/macro/dailyScoreLedger';
+import { deriveEcbReferencePairPrices, persistDailyMacroScores } from '@/lib/macro/dailyScoreLedger';
 import { getSafeErrorMetadata } from '@/lib/macro/syncDiagnostics';
 import { MACRO_CONTEXT_V1_SCHEMA_VERSION } from '@/types/desk';
 
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     failed_stage = 'observation_persistence';
     persistence = await persistMacroObservations(snapshot);
     failed_stage = 'daily_score_ledger';
-    dailyScoreLedger = await persistDailyMacroScores(snapshot);
+    const referencePrices = deriveEcbReferencePairPrices(snapshot, timestamp);\n    dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(timestamp), referencePrices);
     failed_stage = 'freshness_audit';
     const freshnessAudit = auditMacroFreshness(snapshot);
     const persistenceByProvider = new Map(persistence.providers.map((provider) => [provider.provider, provider]));
@@ -182,5 +182,36 @@ export async function GET(req: Request) {
       } : {}),
       timestamp,
     }, { status: 503 });
+  }
+}\n
+export async function POST(req: Request) {
+  const authHeader = req.headers.get('authorization') ?? '';
+  const cronSecret = process.env.CRON_SECRET?.trim() ?? '';
+  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+    return NextResponse.json({ error: 'Unauthorized test snapshot request' }, { status: 401 });
+  }
+
+  const timestamp = new Date();
+  try {
+    const snapshot = await getMacroSnapshot(true);
+    const referencePrices = deriveEcbReferencePairPrices(snapshot, timestamp.toISOString());
+    const result = await persistDailyMacroScores(snapshot, timestamp, {
+      ...referencePrices,
+      recordType: 'TEST',
+    });
+    const status = result.status === 'persisted' ? 200 : 503;
+    return NextResponse.json({
+      status: result.status,
+      record_type: 'TEST',
+      excluded_from_real_analysis: true,
+      price_source: 'FRANKFURTER_ECB_REFERENCE',
+      price_reference_dates: [...new Set(Object.values(referencePrices.pairPriceEvidence)
+        .map((item) => item.referenceDate).filter((value): value is string => typeof value === 'string'))],
+      result,
+      timestamp_utc: timestamp.toISOString(),
+    }, { status });
+  } catch (error) {
+    console.error('Macro score TEST snapshot failed:', error instanceof Error ? error.message : 'Unknown error');
+    return NextResponse.json({ status: 'error', record_type: 'TEST', message: 'TEST snapshot could not be persisted.' }, { status: 503 });
   }
 }
