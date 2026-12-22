@@ -48,7 +48,10 @@ export interface MacroLyncResearchResponse {
   generated_at_utc: string;
   symbol: string;
   status: 'AVAILABLE' | 'PARTIAL' | 'UNAVAILABLE';
-  features: Record<string, MacroLyncResearchFeature>;
+  research_symbol: string | null;
+  research_context: Record<string, unknown> | null;
+  data_integrity: { status: 'VERIFIED' | 'UNVERIFIED' | 'UNAVAILABLE'; point_in_time_status: string | null; calendar_verified: boolean | null };
+  authenticated_client_id: string;
   limitations: string[];
 }
 
