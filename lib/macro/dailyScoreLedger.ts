@@ -70,6 +70,78 @@ function finiteScore(value: number | null | undefined, min: number, max: number)
     : null;
 }
 
+function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<string, unknown>): Record<string, unknown> {
+  const observations: Array<Record<string, unknown>> = [];
+  const add = (
+    provider: string | undefined,
+    seriesId: string,
+    regionCode: string,
+    observationDate: string | undefined,
+    value: number | null | undefined,
+    unit = 'percent',
+  ) => {
+    if (!provider || typeof value !== 'number' || !Number.isFinite(value)) return;
+    observations.push({
+      provider,
+      seriesId,
+      regionCode,
+      observationDate: observationDate ?? null,
+      value,
+      unit,
+      retrievedAtUtc: snapshot.asOf,
+      officialReleaseTimestamp: null,
+      vintageTimestamp: null,
+      provenanceStatus: 'RETRIEVED_ONLY',
+    });
+  };
+
+  for (const currency of snapshot.currencies) {
+    add(currency.policyRateSource === 'provider' ? currency.policyRateProvider : undefined,
+      'POLICY_RATE', currency.code, currency.policyRateObservationDate, currency.policyRate);
+    add(currency.inflationSource === 'provider' ? currency.inflationProvider : undefined,
+      'INFLATION_YOY', currency.code, currency.inflationObservationDate, currency.inflation);
+    add(currency.gdpSource === 'provider' ? currency.gdpProvider : undefined,
+      'REAL_GDP_GROWTH_YOY', currency.code, currency.gdpObservationDate, currency.gdpGrowthYoY);
+    add(currency.unemploymentSource === 'provider' ? currency.unemploymentProvider : undefined,
+      'UNEMPLOYMENT_RATE', currency.code, currency.unemploymentObservationDate, currency.unemploymentRate);
+    add(currency.wageGrowthSource === 'provider' ? currency.wageGrowthProvider : undefined,
+      'WAGE_GROWTH_YOY', currency.code, currency.wageGrowthObservationDate, currency.wageGrowthYoY);
+    add(currency.twoYearYieldSource === 'provider' ? currency.twoYearYieldProvider : undefined,
+      'SOVEREIGN_2Y_YIELD', currency.code, currency.twoYearYieldObservationDate, currency.twoYearYield);
+    add(currency.tenYearYieldSource === 'provider' ? currency.tenYearYieldProvider : undefined,
+      'SOVEREIGN_10Y_YIELD', currency.code, currency.tenYearYieldObservationDate, currency.tenYearYield);
+    add(currency.forwardPolicyRateSource === 'provider' ? currency.forwardPolicyRateProvider : undefined,
+      'POLICY_PATH_12M', currency.code, currency.forwardPolicyRateObservationDate, currency.forwardPolicyRate12m);
+  }
+  for (const position of snapshot.cot) {
+    add(snapshot.cotSource === 'provider' ? 'CFTC' : undefined,
+      'COT_NONCOMMERCIAL_NET', position.market, position.reportDate, position.netContracts, 'contracts');
+  }
+  for (const [currency, rate] of Object.entries(snapshot.ecbRates ?? {})) {
+    add('Frankfurter / ECB reference', 'EUR_REFERENCE_FX_RATE', currency,
+      snapshot.ecbRatesObservationDate, rate, 'units per EUR');
+  }
+  if (snapshot.usTreasury) {
+    add('US TREASURY', 'US_TREASURY_NOMINAL_2Y', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.nominal2YPct);
+    add('US TREASURY', 'US_TREASURY_NOMINAL_10Y', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.nominal10YPct);
+    add('US TREASURY', 'US_TREASURY_TIPS_10Y', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.real10YPct);
+  }
+  if (snapshot.vix) add('CBOE', 'CBOE_VIX_CLOSE', 'USD', snapshot.vix.observationDate, snapshot.vix.value, 'index points');
+
+  return {
+    snapshotTimestampUtc: snapshot.asOf,
+    providerSnapshotMode: snapshot.source,
+    observations,
+    providerStatus: (snapshot.providerStatus ?? []).map((provider) => ({
+      name: provider.name,
+      status: provider.status,
+      latestObservationDate: provider.latestObservationDate ?? null,
+      lastSuccessfulSyncUtc: provider.lastSuccessfulSyncUtc ?? null,
+    })),
+    priceEvidence: priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
+  };
+}
+
 export function deriveEcbReferencePairPrices(
   snapshot: MacroSnapshot,
   snapshotAtUtc: string,
@@ -144,6 +216,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
+    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence),
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     providerStatus: (snapshot.providerStatus ?? []).map((item) => ({
@@ -223,6 +296,7 @@ function buildGoldRow(
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
+    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence),
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     goldGeneratedAtUtc: gold.generatedAtUtc,
