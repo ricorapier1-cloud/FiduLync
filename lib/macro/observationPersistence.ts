@@ -15,6 +15,7 @@ type ObservationRow = {
   unit: string;
   observation_at: string;
   released_at: null;
+  provenance_status: 'RETRIEVED_ONLY';
   retrieved_at: string;
   fetched_at_utc: string;
   cadence: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
@@ -84,6 +85,8 @@ function makeRow(
     // Provider release timestamps are not supplied by every adapter. Keep them NULL
     // rather than misrepresenting retrieval time as the official release time.
     released_at: null,
+    // Retrieval is proven; release and vintage timestamps remain unknown until an adapter supplies official evidence.
+    provenance_status: 'RETRIEVED_ONLY',
     retrieved_at: retrievedAt,
     fetched_at_utc: retrievedAt,
     cadence,
