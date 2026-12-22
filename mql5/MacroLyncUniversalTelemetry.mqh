@@ -29,7 +29,7 @@ bool MLU_IsSupportedSymbol(const string symbol)
       bool valid = (ch >= 'A' && ch <= 'Z')
          || (ch >= 'a' && ch <= 'z')
          || (ch >= '0' && ch <= '9')
-         || ch == '.' || ch == '_' || ch == '-';
+         || ch == '.' || ch == '_' || ch == '-' || ch == '#';
       if(!valid) return false;
    }
    return true;
