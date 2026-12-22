@@ -7,6 +7,7 @@ import { calculateMacroConviction } from '@/lib/macro/macroConviction';
 import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import type { MacroSnapshot } from '@/types/macro';
 import { identifyTierOneReleasedEvent } from '@/lib/macro/tierOneEventClassifier';
+import { isAdmissibleEcbReferencePrice } from '@/lib/macro/ecbReferencePrice';
 
 export const MACROLYNC_DAILY_SCORE_MODEL_VERSION = 'MACROLYNC_DAILY_SCORE_V1';
 
@@ -183,15 +184,7 @@ export function deriveEcbReferencePairPrices(
   const rates = snapshot.ecbRates;
   const referenceDate = snapshot.ecbRatesObservationDate;
   const retrievedAtUtc = snapshot.ecbRatesRetrievedAtUtc;
-  const snapshotTime = Date.parse(snapshotAtUtc);
-  const retrievedTime = retrievedAtUtc ? Date.parse(retrievedAtUtc) : Number.NaN;
-  const snapshotDate = snapshotAtUtc.slice(0, 10);
-
-  // The 07:00 Lagos collection is 06:00 UTC. ECB reference rates are published
-  // later in the European day, so same-UTC-date rates are never admissible here.
-  const admissible = rates && referenceDate && /^\\d{4}-\\d{2}-\\d{2}$/.test(referenceDate)
-    && referenceDate < snapshotDate && Number.isFinite(snapshotTime)
-    && Number.isFinite(retrievedTime) && retrievedTime <= snapshotTime;
+  const admissible = rates && isAdmissibleEcbReferencePrice(referenceDate, retrievedAtUtc, snapshotAtUtc);
   if (!admissible) return { pairPrices, pairPriceEvidence };
 
   for (const symbol of G8_PAIRS) {
