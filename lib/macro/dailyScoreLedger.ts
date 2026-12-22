@@ -134,7 +134,7 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
   const cotProvider = process.env.COT_DATA_PROVIDER_LICENSE_APPROVED === 'true' && process.env.COT_DATA_PROVIDER_URL?.trim()
     ? 'Custom COT provider' : 'CFTC';
   for (const position of snapshot.cot) {
-    add(snapshot.cotSource === 'provider' ? cotProvider : undefined,
+    add(cotProvider,
       'COT_NONCOMMERCIAL_NET', position.market, position.reportDate, position.netContracts, 'contracts');
   }
   for (const [currency, rate] of Object.entries(snapshot.ecbRates ?? {})) {
@@ -143,6 +143,7 @@ function buildSourceManifest(snapshot: MacroSnapshot, priceEvidence?: Record<str
   }
   if (snapshot.usTreasury) {
     add('US TREASURY', 'US_TREASURY_NOMINAL_2Y', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.nominal2YPct);
+    add('US TREASURY', 'US_TREASURY_NOMINAL_3M', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.nominal3MPct);
     add('US TREASURY', 'US_TREASURY_NOMINAL_10Y', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.nominal10YPct);
     add('US TREASURY', 'US_TREASURY_TIPS_10Y', 'USD', snapshot.usTreasury.observationDate, snapshot.usTreasury.real10YPct);
   }
