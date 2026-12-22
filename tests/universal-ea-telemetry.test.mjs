@@ -76,6 +76,8 @@ test('universal telemetry migration uses isolated identities, append-only snapsh
   assert.match(sql, /snapshot\.instance_id = i\.id/);
   assert.match(sql, /greatest\(public\.macrolinc_universal_ea_instances\.last_seen_at, excluded\.last_seen_at\)/);
   assert.match(sql, /pg_advisory_xact_lock/);
+  assert.equal((sql.match(/security invoker/g) ?? []).length, 2);
+  assert.doesNotMatch(sql, /security definer/i);
   assert.match(sql, /magic numbers are optional metadata only/);
 });
 
