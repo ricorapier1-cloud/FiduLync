@@ -176,6 +176,9 @@ test('Tier-1 event snapshots use the authenticated 15-minute schedule and remain
   assert.match(ledger, /eventEvidence/);
   assert.match(route, /isForwardCalendarVerified/);
   assert.match(route, /CRON_SECRET/);
+  assert.ok(schedule.includes('"crons": ['));
+  assert.ok(schedule.includes('"path": "/api/cron/sync-macro"'));
+  assert.ok(schedule.includes('"schedules": {'));
   assert.ok(schedule.includes('"schedule": "*/15 * * * *"'));
   assert.ok(schedule.includes('"schedule": "0 6 * * *"'));
 });
