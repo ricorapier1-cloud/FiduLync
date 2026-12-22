@@ -185,7 +185,8 @@ export async function GET(req: Request) {
       timestamp,
     }, { status: 503 });
   }
-}\n
+}
+
 export async function POST(req: Request) {
   const authHeader = req.headers.get('authorization') ?? '';
   const cronSecret = process.env.CRON_SECRET?.trim() ?? '';
