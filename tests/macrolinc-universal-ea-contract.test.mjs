@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';\nimport { isValidEaIdentity, isValidResearchSymbol } from '../lib/eaIntegrationContract.ts';
 import { isValidEaIdentity, isValidResearchSymbol } from '../lib/eaIntegrationContract.ts';
 
 const source = readFileSync(new URL('../lib/eaIntegrationContract.ts', import.meta.url), 'utf8');
@@ -18,7 +18,7 @@ test('universal EA contract validates stable identity and rejects malformed meta
 });
 
 test('universal research contract preserves broker symbols and explicit freshness', () => {
-  assert.match(source, /isValidResearchSymbol/);
+  assert.match(source, /isValidResearchSymbol/);\n  assert.equal(isValidResearchSymbol('EURUSD.a'), true);\n  assert.equal(isValidResearchSymbol('XAUUSDm'), true);\n  assert.equal(isValidResearchSymbol('BTC/USD'), false);\n  assert.equal(isValidResearchSymbol(''), false);
   assert.equal(isValidResearchSymbol('EURUSD.a'), true);
   assert.equal(isValidResearchSymbol('XAUUSDm'), true);
   assert.equal(isValidResearchSymbol('BTC/USD'), false);
@@ -27,7 +27,7 @@ test('universal research contract preserves broker symbols and explicit freshnes
   for (const state of ['LIVE', 'DELAYED', 'LATEST_PUBLISHED', 'CACHED', 'STALE', 'DERIVED', 'UNAVAILABLE']) {
     assert.match(source, new RegExp(state));
   }
-  assert.match(docs, /must be transmitted unchanged/);
+  assert.match(docs, /must be transmitted unchanged/);\n  assert.match(readFileSync(new URL('../app/api/v4/research-context/route.ts', import.meta.url), 'utf8'), /export async function POST/);\n  assert.match(readFileSync(new URL('../app/api/v4/research-context/route.ts', import.meta.url), 'utf8'), /NO_VERIFIED_RESEARCH_MAPPING_FOR_BROKER_SYMBOL/);
 });
 
 test('universal contract remains observational and documents incomplete adapters honestly', () => {
