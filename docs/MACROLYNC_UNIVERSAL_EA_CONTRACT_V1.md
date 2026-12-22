@@ -56,6 +56,16 @@ The example is illustrative. Credentials must be sent in authorization headers, 
 
 The endpoint applies server-side client authentication, per-client rate limiting, bounded JSON parsing, strict schema validation and a narrow timestamp window. The private owner dashboard has a separate account-read-token gate and does not expose the cross-client query to public clients. Account references are HMAC-hashed with a server-side secret and the authenticated client ID before persistence. Passwords, investor passwords, API keys and broker credentials are not accepted or needed. The database writes use a service-role-only atomic RPC and append-only snapshots with request-ID idempotency; exact retries are serialized and cannot advance the instance heartbeat. Telemetry is labelled `EA_REPORTED_NOT_INDEPENDENTLY_VERIFIED`; it is monitoring evidence, not broker-verified truth and never authorizes execution.
 
+## Client credential provisioning
+
+Add unique, high-entropy credentials to the Vercel server environment variable `MACRO_API_CLIENT_KEYS` as JSON. Example shape (placeholder only):
+
+```json
+{"ea-alpha":{"token":"<unique-random-secret-at-least-32-characters>"},"ea-beta":{"token":"<another-unique-random-secret-at-least-32-characters>"}}
+```
+
+Use one token per EA integration/client ID. Send it at runtime in `Authorization: Bearer <token>` or `x-macro-key`. Store the token in protected platform inputs or a secure companion service; never hard-code it into distributed source files, commit it, or place it in URLs or telemetry bodies. A legacy single-client `MACRO_API_TOKEN` remains supported. Configure `MACROLYNC_ACCOUNT_REFERENCE_HASH_KEY` as a separate high-entropy server secret where possible; the API falls back to the existing server-side Macro API secret if it is absent. The private Bridge Desk uses the existing `MT5_ACCOUNT_READ_TOKEN` browser session and does not reveal EA API tokens.
+
 ## Research response
 
 Responses are versioned and include request correlation, generation time, the exact broker symbol, the explicit research symbol (if mapped), availability state, integrity status and limitations. The research context retains the upstream source provenance and freshness metadata; the wrapper does not relabel stale or published observations as live. Each feature must distinguish observation time, publication time and retrieval time when those concepts apply. Freshness values are LIVE, DELAYED, LATEST_PUBLISHED, CACHED, STALE, DERIVED or UNAVAILABLE. A fresh API response must never make an old underlying observation appear live.
