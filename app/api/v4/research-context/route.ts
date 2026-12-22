@@ -114,7 +114,7 @@ export async function POST(request: Request) {
   }
 
   const parsed = await readBoundedJson(request, 8_192);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
+  if (parsed.ok === false) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers });
   const body = parsed.value as Partial<MacroLyncResearchRequest> & { research_symbol?: unknown };
   if (!isRecord(body)
     || body.contract_version !== MACROLYNC_EA_CONTRACT_VERSION
