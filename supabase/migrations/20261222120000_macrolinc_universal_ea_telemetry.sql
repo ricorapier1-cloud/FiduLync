@@ -211,7 +211,7 @@ as $function$
       order by snapshot.observed_at desc, snapshot.received_at desc
       limit 1
     ) t on true
-    where i.client_id = p_client_id
+    where (p_client_id is null or i.client_id = p_client_id)
       and (p_platform is null or i.platform = p_platform)
       and (p_ea_id is null or i.ea_id = p_ea_id)
     order by i.last_seen_at desc
