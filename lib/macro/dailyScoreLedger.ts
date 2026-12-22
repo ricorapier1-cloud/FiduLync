@@ -66,6 +66,49 @@ function finiteScore(value: number | null | undefined, min: number, max: number)
     : null;
 }
 
+export function deriveEcbReferencePairPrices(
+  snapshot: MacroSnapshot,
+  snapshotAtUtc: string,
+): { pairPrices: Record<string, number>; pairPriceEvidence: Record<string, Record<string, unknown>> } {
+  const pairPrices: Record<string, number> = {};
+  const pairPriceEvidence: Record<string, Record<string, unknown>> = {};
+  const rates = snapshot.ecbRates;
+  const referenceDate = snapshot.ecbRatesObservationDate;
+  const retrievedAtUtc = snapshot.ecbRatesRetrievedAtUtc;
+  const snapshotTime = Date.parse(snapshotAtUtc);
+  const retrievedTime = retrievedAtUtc ? Date.parse(retrievedAtUtc) : Number.NaN;
+  const snapshotDate = snapshotAtUtc.slice(0, 10);
+
+  // The 07:00 Lagos collection is 06:00 UTC. ECB reference rates are published
+  // later in the European day, so same-UTC-date rates are never admissible here.
+  const admissible = rates && referenceDate && /^\\d{4}-\\d{2}-\\d{2}$/.test(referenceDate)
+    && referenceDate < snapshotDate && Number.isFinite(snapshotTime)
+    && Number.isFinite(retrievedTime) && retrievedTime <= snapshotTime;
+  if (!admissible) return { pairPrices, pairPriceEvidence };
+
+  for (const symbol of G8_PAIRS) {
+    if (symbol === 'XAUUSD' || !/^[A-Z]{6}$/.test(symbol)) continue;
+    const base = symbol.slice(0, 3);
+    const quote = symbol.slice(3, 6);
+    const basePerEur = base === 'EUR' ? 1 : rates[base];
+    const quotePerEur = quote === 'EUR' ? 1 : rates[quote];
+    if (!(typeof basePerEur === 'number' && Number.isFinite(basePerEur) && basePerEur > 0)
+      || !(typeof quotePerEur === 'number' && Number.isFinite(quotePerEur) && quotePerEur > 0)) continue;
+    const price = quotePerEur / basePerEur;
+    if (!Number.isFinite(price) || price <= 0) continue;
+    pairPrices[symbol] = price;
+    pairPriceEvidence[symbol] = {
+      status: 'AVAILABLE',
+      source: 'FRANKFURTER_ECB_REFERENCE',
+      referenceDate,
+      retrievedAtUtc,
+      priceKind: 'DAILY_REFERENCE_NOT_EXECUTABLE',
+      derivation: 'EUR_BASE_CURRENCY_CROSS_RATE',
+    };
+  }
+  return { pairPrices, pairPriceEvidence };
+}
+
 function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown> }): LedgerRow {
   const dossier = generatePairDossier(snapshot, symbol);
   const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
