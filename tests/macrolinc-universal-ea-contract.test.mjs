@@ -20,7 +20,8 @@ test('universal EA contract validates stable identity and rejects malformed meta
 
 test('universal research contract preserves broker symbols and explicit freshness', () => {
   assert.equal(isValidResearchSymbol('EURUSD.a'), true);
-  assert.equal(isValidResearchSymbol('XAUUSDm'), true);\n  assert.equal(isValidResearchSymbol('EURUSD#'), true);
+  assert.equal(isValidResearchSymbol('XAUUSDm'), true);
+  assert.equal(isValidResearchSymbol('EURUSD#'), true);
   assert.equal(isValidResearchSymbol('BTC/USD'), false);
   assert.equal(isValidResearchSymbol(''), false);
   assert.match(source, /A-Za-z0-9/);
