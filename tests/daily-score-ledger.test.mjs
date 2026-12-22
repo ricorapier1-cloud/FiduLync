@@ -198,3 +198,12 @@ test('CSV export includes the complete point-in-time evidence and correction aud
     'record_type', 'snapshot_sequence', 'created_at',
   ]) assert.ok(route.includes(`'${field}'`), `CSV export is missing ${field}`);
 });
+
+
+test('normalized observations retain the snapshot capture timestamp and never refresh duplicate evidence hashes', () => {
+  const persistence = read('../lib/macro/observationPersistence.ts');
+  assert.ok(persistence.includes('Date.parse(snapshot.asOf)'));
+  assert.ok(persistence.includes('new Date(snapshotRetrievedAt).toISOString()'));
+  assert.ok(persistence.includes("onConflict: 'source_hash', ignoreDuplicates: true"));
+  assert.ok(!persistence.includes('const retrievedAt = new Date().toISOString()'));
+});

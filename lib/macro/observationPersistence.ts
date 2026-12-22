@@ -134,7 +134,11 @@ export async function persistMacroObservations(snapshot: MacroSnapshot): Promise
     return { attemptedRows: 0, persistedRows: 0, schemaFallbackUsed: false, providers: [] };
   }
 
-  const retrievedAt = new Date().toISOString();
+  const snapshotRetrievedAt = Date.parse(snapshot.asOf);
+  if (!Number.isFinite(snapshotRetrievedAt)) {
+    throw new Error('Macro snapshot has an invalid asOf timestamp; refusing to persist point-in-time observations.');
+  }
+  const retrievedAt = new Date(snapshotRetrievedAt).toISOString();
   const rows: ObservationRow[] = [];
   const add = (
     provider: string | undefined,
@@ -227,7 +231,7 @@ export async function persistMacroObservations(snapshot: MacroSnapshot): Promise
           return compatibleRow;
         });
         ({ error } = await getSupabaseAdmin().from('macro_observations')
-          .upsert(compatibleRows, { onConflict: 'source_hash' }));
+          .upsert(compatibleRows, { onConflict: 'source_hash', ignoreDuplicates: true }));
         if (!error) break;
         const missingColumn = getMissingCadenceColumn(error);
         if (!missingColumn || omittedColumns.has(missingColumn)) break;
