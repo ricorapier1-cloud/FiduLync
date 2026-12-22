@@ -363,7 +363,7 @@ export async function persistDailyMacroScores(
   const scoreDate = now.toISOString().slice(0, 10);
   const generatedAtUtc = now.toISOString();
   const snapshotKind = identity.kind ?? 'DAILY';
-  const snapshotKey = identity.key ?? (snapshotKind === 'DAILY' ? 'DAILY' : identity.eventId ?? generatedAtUtc);
+  const snapshotKey = identity.key ?? (snapshotKind === 'DAILY' ? (recordType === 'TEST' ? 'TEST-DAILY' : 'DAILY') : identity.eventId ?? generatedAtUtc);
   const recordType = identity.recordType ?? 'REAL';
   if (snapshotKind === 'EVENT') {
     const releaseTime = identity.eventReleasedAtUtc ? Date.parse(identity.eventReleasedAtUtc) : Number.NaN;
