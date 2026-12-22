@@ -1,4 +1,4 @@
-import { isValidEaIdentity, isValidResearchSymbol, type MacroLyncEaIdentity } from '@/lib/eaIntegrationContract';
+import { isValidEaIdentity, isValidResearchSymbol, type MacroLyncEaIdentity } from './eaIntegrationContract.ts';
 
 export interface UniversalEaTelemetryPayload {
   contract_version: '1.0.0';
