@@ -34,6 +34,52 @@ function authenticate(request: Request) {
   );
 }
 
+
+/** Backward-compatible read-only GET contract used by the existing MT5 research bridge. */
+export async function GET(request: Request) {
+  const response = await getMacroContextV2(request);
+  if (!response.ok) return response;
+
+  let payload: unknown;
+  try {
+    payload = await response.json() as unknown;
+  } catch {
+    return NextResponse.json(
+      { error: 'Macro research response could not be decoded.' },
+      { status: 502, headers },
+    );
+  }
+
+  if (!isRecord(payload)
+    || payload.schema_version !== '2.0.0'
+    || typeof payload.generated_at_utc !== 'string'
+    || typeof payload.symbol !== 'string'
+    || !isRecord(payload.research_context)) {
+    return NextResponse.json(
+      { error: 'Macro research response failed the V4 distribution contract.' },
+      { status: 502, headers },
+    );
+  }
+
+  const generatedAt = Date.parse(payload.generated_at_utc);
+  if (!Number.isFinite(generatedAt)) {
+    return NextResponse.json(
+      { error: 'Macro research timestamp is invalid.' },
+      { status: 502, headers },
+    );
+  }
+
+  return NextResponse.json({
+    schema_version: '4.0.0',
+    generated_at_utc: payload.generated_at_utc,
+    generated_at_unix: Math.floor(generatedAt / 1000),
+    symbol: payload.symbol,
+    base: typeof payload.base === 'string' ? payload.base : null,
+    quote: typeof payload.quote === 'string' ? payload.quote : null,
+    research_context: payload.research_context,
+  }, { status: 200, headers });
+}
+
 /**
  * Universal, authenticated research envelope.
  * The broker symbol is preserved exactly. A suffixed/non-standard symbol
