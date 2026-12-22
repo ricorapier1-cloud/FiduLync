@@ -54,17 +54,19 @@ string MacroLyncResearchSymbol(const string broker_symbol)
 
 string MacroLyncResolveResearchSymbol(const string broker_symbol, const string explicit_research_symbol)
 {
-   string canonical = MacroLyncResearchSymbol(broker_symbol);
-   if(canonical != "") return canonical;
    string mapped = explicit_research_symbol;
    StringToUpper(mapped);
-   if(StringLen(mapped) != 6) return "";
-   for(int i = 0; i < 6; i++)
+   if(mapped != "")
    {
-      ushort ch = StringGetCharacter(mapped, i);
-      if(ch < 'A' || ch > 'Z') return "";
+      if(StringLen(mapped) != 6) return "";
+      for(int i = 0; i < 6; i++)
+      {
+         ushort ch = StringGetCharacter(mapped, i);
+         if(ch < 'A' || ch > 'Z') return "";
+      }
+      return mapped;
    }
-   return mapped;
+   return MacroLyncResearchSymbol(broker_symbol);
 }
 
 // Call after the EA has formed its own BUY/SELL technical proposal.
