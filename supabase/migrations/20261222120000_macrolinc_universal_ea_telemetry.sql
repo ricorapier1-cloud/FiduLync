@@ -139,6 +139,66 @@ $$;
 revoke all on function public.macrolinc_ingest_universal_ea_telemetry(text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.macrolinc_ingest_universal_ea_telemetry(text, text, jsonb) to service_role;
 
+
+create or replace function public.macrolinc_get_universal_ea_telemetry(
+  p_client_id text,
+  p_limit integer default 50,
+  p_platform text default null,
+  p_ea_id text default null
+)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $
+  select coalesce(jsonb_agg(row_data), '[]'::jsonb)
+  from (
+    select jsonb_build_object(
+      'instance_id', i.id,
+      'platform', i.platform,
+      'ea_id', i.ea_id,
+      'ea_version', i.ea_version,
+      'instance_label', i.instance_id,
+      'vendor', i.vendor,
+      'strategy_label', i.strategy_label,
+      'broker_name', i.broker_name,
+      'broker_server', i.broker_server,
+      'account_currency', i.account_currency,
+      'last_seen_at', i.last_seen_at,
+      'latest_telemetry', case when t.id is null then null else jsonb_build_object(
+        'observed_at', t.observed_at,
+        'received_at', t.received_at,
+        'balance', t.balance,
+        'equity', t.equity,
+        'margin', t.margin,
+        'free_margin', t.free_margin,
+        'open_positions', t.open_positions,
+        'floating_pnl', t.floating_pnl,
+        'symbols', to_jsonb(t.symbols),
+        'metrics', t.metrics,
+        'source_quality', t.source_quality
+      ) end
+    ) as row_data
+    from public.macrolinc_universal_ea_instances i
+    left join lateral (
+      select *
+      from public.macrolinc_universal_ea_telemetry snapshot
+      where snapshot.instance_id = i.id
+      order by snapshot.observed_at desc, snapshot.received_at desc
+      limit 1
+    ) t on true
+    where i.client_id = p_client_id
+      and (p_platform is null or i.platform = p_platform)
+      and (p_ea_id is null or i.ea_id = p_ea_id)
+    order by i.last_seen_at desc
+    limit greatest(1, least(coalesce(p_limit, 50), 100))
+  ) latest;
+$;
+
+revoke all on function public.macrolinc_get_universal_ea_telemetry(text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.macrolinc_get_universal_ea_telemetry(text, integer, text, text) to service_role;
+
 comment on table public.macrolinc_universal_ea_instances is
   'Platform-neutral EA identities. Identity is scoped to an authenticated MacroLync client and platform; magic numbers are optional metadata only.';
 comment on table public.macrolinc_universal_ea_telemetry is
