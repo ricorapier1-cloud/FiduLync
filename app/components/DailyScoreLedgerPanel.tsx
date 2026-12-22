@@ -15,6 +15,8 @@ type ScoreRow = {
   evidence_status: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
   outcome_status: 'PENDING_OUTCOME' | 'VALIDATED' | 'INVALIDATED' | 'INCONCLUSIVE' | 'INELIGIBLE';
   source_as_of_utc: string;
+  coverage_pct?: number | null;
+  snapshot_at_utc?: string;
 };
 
 type Payload = { rows?: ScoreRow[]; error?: string };
@@ -61,7 +63,11 @@ export default function DailyScoreLedgerPanel({ symbol }: { symbol: string }) {
             <p className="text-sm font-semibold text-white">Immutable daily macro predictions</p>
             <p className="mt-1 text-xs text-slate-400">Versioned scores, evidence provenance and independent outcome status.</p>
           </div>
-          <span className="rounded-full border border-white/10 px-3 py-1 text-[10px] font-semibold tracking-wider text-slate-300">MODEL V1</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <a className="text-xs text-cyan-300 underline underline-offset-4" href={`/api/macro/score-ledger?symbol=${encodeURIComponent(symbol)}&format=csv&limit=5000`}>Export CSV</a>
+            <a className="text-xs text-cyan-300 underline underline-offset-4" href={`/api/macro/score-ledger?symbol=${encodeURIComponent(symbol)}&format=json&limit=5000`}>Export JSON</a>
+            <span className="rounded-full border border-white/10 px-3 py-1 text-[10px] font-semibold tracking-wider text-slate-300">MODEL V1</span>
+          </div>
         </div>
         {loading ? <p className="p-4 text-sm text-slate-400">Loading recorded daily scores…</p>
           : error ? <p role="status" className="p-4 text-sm text-amber-300">{error}</p>
@@ -76,6 +82,7 @@ export default function DailyScoreLedgerPanel({ symbol }: { symbol: string }) {
                         <th className="px-3 py-3">Dossier</th>
                         <th className="px-3 py-3">Macro</th>
                         <th className="px-3 py-3">Conviction</th>
+                        <th className="px-3 py-3">Coverage</th>
                         <th className="px-3 py-3">Evidence</th>
                         <th className="px-3 py-3">Outcome</th>
                       </tr>
@@ -88,6 +95,7 @@ export default function DailyScoreLedgerPanel({ symbol }: { symbol: string }) {
                           <td className="px-3 py-3 font-mono">{score(row.bias_score)}</td>
                           <td className="px-3 py-3 font-mono">{score(row.macro_bias_score)}</td>
                           <td className="px-3 py-3 font-mono">{row.conviction_score === null ? '—' : row.conviction_score.toFixed(1)}</td>
+                          <td className="px-3 py-3 font-mono">{row.coverage_pct === null || row.coverage_pct === undefined ? '—' : `${row.coverage_pct.toFixed(0)}%`}</td>
                           <td className="px-3 py-3">{row.evidence_status.replaceAll('_', ' ')}</td>
                           <td className="whitespace-nowrap px-3 py-3">{row.outcome_status.replaceAll('_', ' ')}</td>
                         </tr>

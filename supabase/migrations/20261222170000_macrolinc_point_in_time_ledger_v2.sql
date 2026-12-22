@@ -122,3 +122,21 @@ comment on table public.macrolinc_daily_score_ledger is
   'Append-only point-in-time macro score snapshots. Daily, event and correction records have distinct identities. Prediction evidence is immutable; forward outcomes live in a separate table and require timestamped price evidence.';
 comment on table public.macrolinc_score_outcomes is
   'Append-only forward return and MFE/MAE observations linked to original score snapshots. Outcomes are never inferred from EA PnL.';
+
+create or replace function public.macrolinc_reject_score_outcome_mutation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  raise exception 'Score outcomes are append-only; insert a new versioned observation';
+end;
+$$;
+
+drop trigger if exists macrolinc_score_outcomes_append_only on public.macrolinc_score_outcomes;
+create trigger macrolinc_score_outcomes_append_only
+  before update or delete on public.macrolinc_score_outcomes
+  for each row execute function public.macrolinc_reject_score_outcome_mutation();
+
+revoke all on function public.macrolinc_reject_score_outcome_mutation() from public, anon, authenticated;
+grant execute on function public.macrolinc_reject_score_outcome_mutation() to service_role;
