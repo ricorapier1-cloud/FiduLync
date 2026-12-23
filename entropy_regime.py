@@ -66,6 +66,7 @@ class RegimeResult:
     efficiency_ratio_period: int = 20
     adx_period: int = 14
     adx_method: str = "CALLER_SUPPLIED"
+    adx_input_source: str = "UNKNOWN"
 
     @property
     def entropy_label(self) -> str:
@@ -200,9 +201,11 @@ def entropy_regime(
     if isinstance(adx, ADXResult):
         adx_value = _finite_number(adx.value, "adx.value")
         adx_period, adx_method = adx.period, adx.method
+        adx_input_source = adx.input_source
     else:
         adx_value = _finite_number(adx, "adx")
         adx_period, adx_method = cfg.adx_period, "CALLER_SUPPLIED"
+        adx_input_source = "UNKNOWN_EXTERNAL_SOURCE"
     slope = _finite_number(ema_slope, "ema_slope")
     atr_now = _finite_number(atr_14, "atr_14")
     atr_mean = _finite_number(atr_100_avg, "atr_100_avg")
@@ -289,6 +292,7 @@ def entropy_regime(
         efficiency_ratio_period=min(cfg.efficiency_ratio_period, cfg.lookback_bars),
         adx_period=adx_period,
         adx_method=adx_method,
+        adx_input_source=adx_input_source,
     )
 
 
@@ -342,6 +346,7 @@ def to_diagnostic_row(date_str: str, symbol: str, result: RegimeResult) -> dict[
         "efficiency_ratio": result.efficiency_ratio,
         "efficiency_ratio_period": result.efficiency_ratio_period,
         "adx_period": result.adx_period, "adx_method": result.adx_method,
+        "adx_input_source": result.adx_input_source,
         "model_version": result.model_version,
     }
 
