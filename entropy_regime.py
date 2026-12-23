@@ -25,9 +25,13 @@ class RegimeConfig:
     noise_adx_max: float = 20.0
     trend_adx_min: float = 25.0
     trend_persistence_min: float = 60.0
-    model_version: str = "v1.0"
+    efficiency_ratio_period: int = 20
+    adx_period: int = 14
+    model_version: str = "v1.1"
 
     def __post_init__(self) -> None:
+        if self.efficiency_ratio_period < 1 or self.adx_period < 2:
+            raise ValueError("efficiency_ratio_period must be >= 1 and adx_period >= 2")
         if self.minimum_lookback_bars < 100:
             raise ValueError("minimum_lookback_bars cannot be below 100")
         if self.lookback_bars < self.minimum_lookback_bars:
@@ -58,6 +62,10 @@ class RegimeResult:
     state_counts: tuple[int, int, int, int, int]
     ema_slope: float
     reason: str | None = None
+    efficiency_ratio: float = 0.0
+    efficiency_ratio_period: int = 20
+    adx_period: int = 14
+    adx_method: str = "CALLER_SUPPLIED"
 
     @property
     def entropy_label(self) -> str:
@@ -105,9 +113,78 @@ def _shannon_entropy(counts: Sequence[int]) -> float:
     return entropy
 
 
+
+@dataclass(frozen=True)
+class ADXResult:
+    """ADX value with reproducible calculation provenance."""
+    value: float
+    period: int
+    method: str = "WILDER"
+    input_source: str = "OHLC"
+
+
+def calculate_adx(highs: Sequence[float], lows: Sequence[float],
+                  closes: Sequence[float], period: int = 14) -> ADXResult:
+    """Calculate latest ADX using Wilder smoothing on aligned OHLC bars."""
+    if period < 2:
+        raise ValueError("ADX period must be >= 2")
+    if not (len(highs) == len(lows) == len(closes)):
+        raise ValueError("highs, lows and closes must have equal lengths")
+    if len(closes) < 2 * period + 1:
+        raise ValueError(f"ADX({period}) requires at least {2 * period + 1} OHLC bars")
+    h = [_finite_number(v, f"highs[{i}]") for i, v in enumerate(highs)]
+    l = [_finite_number(v, f"lows[{i}]") for i, v in enumerate(lows)]
+    c = [_finite_number(v, f"closes[{i}]") for i, v in enumerate(closes)]
+    for i, (high, low, close) in enumerate(zip(h, l, c)):
+        if low <= 0 or high < low or close < low or close > high:
+            raise ValueError(f"invalid OHLC values at index {i}")
+    tr_values, plus_values, minus_values = [], [], []
+    for i in range(1, len(c)):
+        up = h[i] - h[i - 1]
+        down = l[i - 1] - l[i]
+        plus_values.append(up if up > down and up > 0 else 0.0)
+        minus_values.append(down if down > up and down > 0 else 0.0)
+        tr_values.append(max(h[i] - l[i], abs(h[i] - c[i - 1]),
+                             abs(l[i] - c[i - 1])))
+    smooth_tr = sum(tr_values[:period])
+    smooth_plus = sum(plus_values[:period])
+    smooth_minus = sum(minus_values[:period])
+    def dx_value(tr: float, plus: float, minus: float) -> float:
+        if tr <= 0:
+            return 0.0
+        pdi, mdi = 100.0 * plus / tr, 100.0 * minus / tr
+        return 0.0 if pdi + mdi <= 0 else 100.0 * abs(pdi - mdi) / (pdi + mdi)
+    dx_values = [dx_value(smooth_tr, smooth_plus, smooth_minus)]
+    for i in range(period, len(tr_values)):
+        smooth_tr += tr_values[i] - smooth_tr / period
+        smooth_plus += plus_values[i] - smooth_plus / period
+        smooth_minus += minus_values[i] - smooth_minus / period
+        dx_values.append(dx_value(smooth_tr, smooth_plus, smooth_minus))
+    if len(dx_values) < period:
+        raise ValueError("insufficient OHLC history to calculate ADX")
+    adx_value = sum(dx_values[:period]) / period
+    for dx in dx_values[period:]:
+        adx_value = ((period - 1) * adx_value + dx) / period
+    return ADXResult(value=adx_value, period=period)
+
+
+def kaufman_efficiency_ratio(closes: Sequence[float], period: int = 20) -> float:
+    """Kaufman ER: absolute net displacement divided by absolute path length."""
+    if period < 1 or len(closes) < period + 1:
+        raise ValueError("efficiency ratio requires period >= 1 and period+1 closes")
+    values = [_finite_number(v, f"closes[{i}]")
+              for i, v in enumerate(closes[-(period + 1):])]
+    if any(v <= 0 for v in values):
+        raise ValueError("all close prices must be positive")
+    path = sum(abs(values[i] - values[i - 1]) for i in range(1, len(values)))
+    if path == 0:
+        return 0.0
+    return min(1.0, max(0.0, abs(values[-1] - values[0]) / path))
+
+
 def entropy_regime(
     closes: Sequence[float],
-    adx: float,
+    adx: float | ADXResult,
     ema_slope: float,
     atr_14: float,
     atr_100_avg: float,
@@ -120,7 +197,12 @@ def entropy_regime(
     with Hnorm=1.0, per the frozen contract.
     """
     cfg = config or RegimeConfig()
-    adx_value = _finite_number(adx, "adx")
+    if isinstance(adx, ADXResult):
+        adx_value = _finite_number(adx.value, "adx.value")
+        adx_period, adx_method = adx.period, adx.method
+    else:
+        adx_value = _finite_number(adx, "adx")
+        adx_period, adx_method = cfg.adx_period, "CALLER_SUPPLIED"
     slope = _finite_number(ema_slope, "ema_slope")
     atr_now = _finite_number(atr_14, "atr_14")
     atr_mean = _finite_number(atr_100_avg, "atr_100_avg")
@@ -167,6 +249,9 @@ def entropy_regime(
         persistence = 0.0
 
     vol_ratio = (atr_now / atr_mean) if atr_mean > 0 else 0.0
+    efficiency_ratio = kaufman_efficiency_ratio(
+        price_window, min(cfg.efficiency_ratio_period, cfg.lookback_bars)
+    )
 
     if zero_sigma or hnorm >= cfg.noise_entropy or (
         vol_ratio >= cfg.noise_vol_ratio and adx_value < cfg.noise_adx_max
@@ -200,6 +285,10 @@ def entropy_regime(
         state_counts=counts,
         ema_slope=slope,
         reason="ZERO_SIGMA" if zero_sigma else None,
+        efficiency_ratio=efficiency_ratio,
+        efficiency_ratio_period=min(cfg.efficiency_ratio_period, cfg.lookback_bars),
+        adx_period=adx_period,
+        adx_method=adx_method,
     )
 
 
@@ -240,6 +329,19 @@ def to_ledger_row(date_str: str, symbol: str, result: RegimeResult) -> dict[str,
         "regime": result.regime,
         "permission": result.permission,
         "multiplier": result.multiplier,
+        "model_version": result.model_version,
+    }
+
+
+def to_diagnostic_row(date_str: str, symbol: str, result: RegimeResult) -> dict[str, object]:
+    """Return supplementary diagnostics without changing the frozen v1 ledger schema."""
+    if not date_str or not date_str.strip() or not symbol or not symbol.strip():
+        raise ValueError("date_str and symbol must be non-empty")
+    return {
+        "date": date_str, "symbol": symbol,
+        "efficiency_ratio": result.efficiency_ratio,
+        "efficiency_ratio_period": result.efficiency_ratio_period,
+        "adx_period": result.adx_period, "adx_method": result.adx_method,
         "model_version": result.model_version,
     }
 
