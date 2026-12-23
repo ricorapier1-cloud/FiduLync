@@ -48,7 +48,7 @@ class RegimeResult:
     hnorm: float
     adx: float
     persistence_pct: float
-    vol_ratio: float | None
+    vol_ratio: float
     regime: str
     permission: str
     multiplier: float
