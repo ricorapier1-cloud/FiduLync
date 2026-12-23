@@ -942,3 +942,10 @@ test('market-shift detector only grants the configured normal ceiling with compl
   assert.equal(normal.verdict, 'APPROVE');
   assert.equal(normal.riskCeilingPct, 0.25);
 });
+
+test('Treasury same-day UTC observations are not falsely rejected as future dates', () => {
+  const treasury = read('../lib/treasuryData.ts');
+  assert.match(treasury, /Date\.parse\(matched\.date \+ 'T00:00:00Z'\)/);
+  assert.doesNotMatch(treasury, /matched\.date \+ 'T23:59:59Z'/);
+  assert.match(treasury, /observationDateStartUtc > Date\.now\(\) \+ 5 \* 60_000/);
+});
