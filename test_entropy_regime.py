@@ -137,6 +137,53 @@ class EntropyRegimeTests(unittest.TestCase):
         self.assertEqual(_discretize_return(2.0, sigma), 3)
         self.assertEqual(_discretize_return(2.0000001, sigma), 4)
 
+    def test_classification_entropy_threshold_is_inclusive_for_noise(self) -> None:
+        closes = deterministic_random_like_closes()
+        baseline = entropy_regime(closes, 17.0, 0.0, 1.0, 1.0)
+        cfg = RegimeConfig(noise_entropy=baseline.hnorm)
+        result = entropy_regime(closes, 17.0, 0.0, 1.0, 1.0, config=cfg)
+        self.assertAlmostEqual(result.hnorm, cfg.noise_entropy)
+        self.assertEqual(result.regime, "NOISE")
+
+    def test_classification_entropy_range_edges_are_exclusive(self) -> None:
+        closes = deterministic_random_like_closes()
+        baseline = entropy_regime(closes, 19.0, 0.0, 1.0, 1.0)
+        # At the lower RANGE boundary the rule is strict (> 0.70-equivalent).
+        lower_cfg = RegimeConfig(
+            trend_entropy_max=0.0,
+            range_entropy_min=baseline.hnorm,
+            range_entropy_max=0.99,
+            noise_entropy=1.0,
+        )
+        lower = entropy_regime(closes, 19.0, 0.0, 1.0, 1.0, config=lower_cfg)
+        self.assertEqual(lower.regime, "TRANSITION")
+        # At the upper RANGE boundary, NOISE's inclusive threshold wins.
+        upper_cfg = RegimeConfig(
+            trend_entropy_max=0.0,
+            range_entropy_min=0.0,
+            range_entropy_max=baseline.hnorm,
+            noise_entropy=baseline.hnorm,
+        )
+        upper = entropy_regime(closes, 19.0, 0.0, 1.0, 1.0, config=upper_cfg)
+        self.assertEqual(upper.regime, "NOISE")
+
+    def test_trend_adx_and_persistence_thresholds_are_inclusive(self) -> None:
+        closes = [1.0]
+        for index in range(200):
+            # Exactly 120 positive and 80 negative returns: 60% persistence.
+            change = 0.001 if index < 120 else -0.001
+            closes.append(closes[-1] * math.exp(change))
+        baseline = entropy_regime(closes, 25.0, 1.0, 1.0, 1.0)
+        cfg = RegimeConfig(
+            trend_entropy_max=baseline.hnorm,
+            range_entropy_min=baseline.hnorm,
+            range_entropy_max=0.99,
+            noise_entropy=1.0,
+        )
+        result = entropy_regime(closes, 25.0, 1.0, 1.0, 1.0, config=cfg)
+        self.assertAlmostEqual(result.persistence_pct, 60.0)
+        self.assertEqual(result.regime, "TREND")
+
     def test_population_standard_deviation_and_lookback_window(self) -> None:
         result = entropy_regime(monotonic_trend_closes(202), 30, 1, 1, 1)
         self.assertEqual(sum(result.state_counts), 200)
