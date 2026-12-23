@@ -66,8 +66,13 @@ export async function getTreasuryYieldData(): Promise<TreasuryYieldData> {
   }).sort((left, right) => right.date.localeCompare(left.date));
   const matched = history[0];
   if (!matched) throw new Error('No same-day nominal and real Treasury yield observations are available.');
-  const ageMs = Date.now() - Date.parse(matched.date + 'T23:59:59Z');
-  if (ageMs < -5 * 60_000) throw new Error('Treasury observation date is in the future.');
+  // Compare the observation's UTC calendar date, not end-of-day. Using
+  // 23:59:59 incorrectly classifies every same-day observation as future
+  // when this function runs before 23:55 UTC.
+  const observationDateStartUtc = Date.parse(matched.date + 'T00:00:00Z');
+  if (!Number.isFinite(observationDateStartUtc) || observationDateStartUtc > Date.now() + 5 * 60_000) {
+    throw new Error('Treasury observation date is in the future.');
+  }
   return {
     source: 'US TREASURY',
     observationDate: matched.date,
