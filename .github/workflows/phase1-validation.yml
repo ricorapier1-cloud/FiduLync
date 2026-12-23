@@ -32,5 +32,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
+      - name: Validate pure-Python Entropy Regime Engine v1
+        run: python3 -m unittest -v test_entropy_regime.py
+
       - name: Lint, type-check, test and production build
         run: npm run build

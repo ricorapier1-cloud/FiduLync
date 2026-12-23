@@ -1,0 +1,182 @@
+"""Unit and optional MT5 CSV parity tests for entropy_regime.py."""
+from __future__ import annotations
+
+import csv
+import math
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from entropy_regime import (
+    RegimeConfig,
+    _discretize_return,
+    badge_color,
+    entropy_regime,
+    format_brief_line,
+    to_ledger_row,
+)
+
+
+def deterministic_random_like_closes(count: int = 201) -> list[float]:
+    """Deterministic pseudo-random-like prices without external dependencies."""
+    closes = [1.10000]
+    # Irrational-looking fixed cycle with both signs and varied magnitudes.
+    shocks = (0.0017, -0.0021, 0.0008, -0.0013, 0.0024, -0.0006, 0.0011,
+              -0.0018, 0.0003, 0.0020, -0.0025, 0.0014, -0.0009, 0.0005,
+              -0.0011, 0.0022, -0.0004, 0.0016, -0.0020, 0.0007, -0.0015)
+    for index in range(count - 1):
+        shock = shocks[(index * 7 + index // 3) % len(shocks)]
+        closes.append(closes[-1] * math.exp(shock))
+    return closes
+
+
+def monotonic_trend_closes(count: int = 201) -> list[float]:
+    closes = [1.0]
+    for index in range(count - 1):
+        # Positive, gently varying returns: non-zero sigma, all positive signs.
+        increment = 0.001 + (index % 9) * 0.000013
+        closes.append(closes[-1] * math.exp(increment))
+    return closes
+
+
+def load_mt5_parity_fixture(path: str | Path) -> tuple[list[float], float]:
+    """Load CSV columns 'close' and 'hnorm_mql5'.
+
+    Export one row per close (201 rows for the default 200-return window).
+    Repeat the MQL5 Hnorm value on every row, or populate it on the final row.
+    """
+    closes: list[float] = []
+    mql5_values: list[float] = []
+    with open(path, "r", newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames or not {"close", "hnorm_mql5"}.issubset(reader.fieldnames):
+            raise ValueError("CSV must contain close and hnorm_mql5 columns")
+        for row in reader:
+            close_text = (row.get("close") or "").strip()
+            if close_text:
+                closes.append(float(close_text))
+            expected_text = (row.get("hnorm_mql5") or "").strip()
+            if expected_text:
+                mql5_values.append(float(expected_text))
+    if not mql5_values:
+        raise ValueError("CSV must contain at least one hnorm_mql5 value")
+    if any(not math.isfinite(value) for value in mql5_values):
+        raise ValueError("hnorm_mql5 must be finite")
+    if max(mql5_values) - min(mql5_values) > 1e-12:
+        raise ValueError("hnorm_mql5 must be constant across the fixture")
+    return closes, mql5_values[-1]
+
+
+def assert_mt5_hnorm_parity(
+    csv_path: str | Path, *, tolerance: float = 0.01, config: RegimeConfig | None = None
+) -> float:
+    """Assert Python/MQL5 Hnorm parity for an MT5-exported CSV fixture."""
+    closes, expected = load_mt5_parity_fixture(csv_path)
+    actual = entropy_regime(
+        closes, adx=20.0, ema_slope=0.0, atr_14=1.0, atr_100_avg=1.0,
+        config=config,
+    ).hnorm
+    difference = abs(actual - expected)
+    if difference >= tolerance:
+        raise AssertionError(
+            f"Hnorm parity failed: Python={actual:.12f}, MQL5={expected:.12f}, "
+            f"difference={difference:.12f}, tolerance={tolerance:.12f}"
+        )
+    return difference
+
+
+class EntropyRegimeTests(unittest.TestCase):
+    def test_deterministic_random_like_series_has_high_entropy(self) -> None:
+        result = entropy_regime(
+            deterministic_random_like_closes(), 17.0, 0.0001, 1.0, 1.0
+        )
+        self.assertGreater(result.hnorm, 0.85)
+        self.assertEqual(result.regime, "NOISE")
+
+    def test_clean_monotonic_trend_has_low_entropy_and_full_persistence(self) -> None:
+        result = entropy_regime(
+            monotonic_trend_closes(), 30.0, 0.001, 1.0, 1.0
+        )
+        self.assertLessEqual(result.hnorm, 0.70)
+        self.assertAlmostEqual(result.persistence_pct, 100.0)
+        self.assertEqual(result.regime, "TREND")
+        self.assertEqual(result.permission, "TRADE_WITH_SLOPE")
+
+    def test_zero_sigma_is_noise_with_exactly_one_normalized_entropy(self) -> None:
+        closes = [1.0] * 201
+        result = entropy_regime(closes, 40.0, 0.1, 1.0, 1.0)
+        self.assertEqual(result.sigma, 0.0)
+        self.assertEqual(result.hnorm, 1.0)
+        self.assertEqual(result.regime, "NOISE")
+        self.assertEqual(result.multiplier, 0.0)
+
+    def test_discretization_threshold_boundaries(self) -> None:
+        sigma = 2.0
+        self.assertEqual(_discretize_return(-2.0000001, sigma), 0)
+        self.assertEqual(_discretize_return(-2.0, sigma), 1)
+        self.assertEqual(_discretize_return(-0.5000001, sigma), 1)
+        self.assertEqual(_discretize_return(-0.5, sigma), 2)
+        self.assertEqual(_discretize_return(0.5, sigma), 2)
+        self.assertEqual(_discretize_return(0.5000001, sigma), 3)
+        self.assertEqual(_discretize_return(2.0, sigma), 3)
+        self.assertEqual(_discretize_return(2.0000001, sigma), 4)
+
+    def test_population_standard_deviation_and_lookback_window(self) -> None:
+        result = entropy_regime(monotonic_trend_closes(202), 30, 1, 1, 1)
+        self.assertEqual(sum(result.state_counts), 200)
+        self.assertGreater(result.sigma, 0)
+
+    def test_volatility_noise_override(self) -> None:
+        # A 2x ATR ratio with ADX below 20 forces NOISE unless entropy already does.
+        result = entropy_regime(deterministic_random_like_closes(), 19, 0, 2, 1)
+        self.assertEqual(result.regime, "NOISE")
+        self.assertEqual(result.vol_ratio, 2.0)
+
+    def test_zero_ema_slope_has_zero_persistence(self) -> None:
+        result = entropy_regime(monotonic_trend_closes(), 30, 0, 1, 1)
+        self.assertEqual(result.persistence_pct, 0.0)
+
+    def test_brief_line_and_ledger_schema(self) -> None:
+        result = entropy_regime([1.0] * 201, 17.2, 0.0, 1, 1)
+        self.assertEqual(
+            format_brief_line("EURUSD", result),
+            "EURUSD Regime: Noise | Entropy 1.00 High | ADX 17 | "
+            "Permission: Stand Aside breakout",
+        )
+        row = to_ledger_row("2026-12-23", "EURUSD", result)
+        self.assertEqual(
+            list(row),
+            ["date", "symbol", "hnorm", "adx", "persistence_pct", "vol_ratio",
+             "regime", "permission", "multiplier", "model_version"],
+        )
+        self.assertEqual(row["model_version"], "v1.0")
+
+    def test_badge_colors(self) -> None:
+        self.assertEqual(badge_color("TREND"), "green")
+        self.assertEqual(badge_color("RANGE"), "amber")
+        self.assertEqual(badge_color("TRANSITION"), "amber")
+        self.assertEqual(badge_color("NOISE"), "red")
+
+    def test_mt5_csv_fixture_loader_and_parity_assertion(self) -> None:
+        closes = monotonic_trend_closes()
+        expected = entropy_regime(closes, 30, 0.1, 1, 1).hnorm
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / "mt5_export.csv"
+            with fixture.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["close", "hnorm_mql5"])
+                for close in closes:
+                    writer.writerow([f"{close:.15g}", f"{expected:.15g}"])
+            difference = assert_mt5_hnorm_parity(fixture)
+            self.assertLess(difference, 0.01)
+
+    def test_optional_real_mt5_fixture_from_environment(self) -> None:
+        fixture = os.getenv("MT5_ENTROPY_FIXTURE")
+        if fixture:
+            difference = assert_mt5_hnorm_parity(fixture)
+            self.assertLess(difference, 0.01)
+
+
+if __name__ == "__main__":
+    unittest.main()
