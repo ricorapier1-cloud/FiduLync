@@ -57,6 +57,7 @@ class RegimeResult:
     sigma: float
     state_counts: tuple[int, int, int, int, int]
     ema_slope: float
+    reason: str | None = None
 
     @property
     def entropy_label(self) -> str:
@@ -145,7 +146,8 @@ def entropy_regime(
     variance = sum((value - mean_return) ** 2 for value in returns) / len(returns)
     sigma = math.sqrt(variance)
 
-    if sigma == 0.0:
+    zero_sigma = sigma <= 1e-12
+    if zero_sigma:
         entropy_bits = math.log2(5.0)
         hnorm = 1.0
         counts = (0, 0, cfg.lookback_bars, 0, 0)
@@ -164,12 +166,10 @@ def entropy_regime(
     else:
         persistence = 0.0
 
-    vol_ratio = (atr_now / atr_mean) if atr_mean > 0 else None
+    vol_ratio = (atr_now / atr_mean) if atr_mean > 0 else 0.0
 
-    if sigma == 0.0 or hnorm >= cfg.noise_entropy or (
-        vol_ratio is not None
-        and vol_ratio >= cfg.noise_vol_ratio
-        and adx_value < cfg.noise_adx_max
+    if zero_sigma or hnorm >= cfg.noise_entropy or (
+        vol_ratio >= cfg.noise_vol_ratio and adx_value < cfg.noise_adx_max
     ):
         regime, permission, multiplier = "NOISE", "STAND_ASIDE_BREAKOUT", 0.0
     elif (
@@ -199,6 +199,7 @@ def entropy_regime(
         sigma=sigma,
         state_counts=counts,
         ema_slope=slope,
+        reason="ZERO_SIGMA" if zero_sigma else None,
     )
 
 
