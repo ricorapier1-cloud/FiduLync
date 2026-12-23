@@ -10,6 +10,9 @@ from pathlib import Path
 
 from entropy_regime import (
     RegimeConfig,
+    calculate_adx,
+    kaufman_efficiency_ratio,
+    to_diagnostic_row,
     _discretize_return,
     badge_color,
     entropy_regime,
@@ -212,7 +215,7 @@ class EntropyRegimeTests(unittest.TestCase):
             ["date", "symbol", "hnorm", "adx", "persistence_pct", "vol_ratio",
              "regime", "permission", "multiplier", "model_version"],
         )
-        self.assertEqual(row["model_version"], "v1.0")
+        self.assertEqual(row["model_version"], "v1.1")
 
     def test_ledger_rows_are_separate_append_payloads(self) -> None:
         result = entropy_regime(monotonic_trend_closes(), 30.0, 1.0, 1.0, 1.0)
@@ -221,7 +224,7 @@ class EntropyRegimeTests(unittest.TestCase):
         self.assertIsNot(first, second)
         self.assertEqual(first["date"], "2026-12-23")
         self.assertEqual(second["date"], "2026-12-24")
-        self.assertEqual(first["model_version"], "v1.0")
+        self.assertEqual(first["model_version"], "v1.1")
         self.assertEqual(
             set(first),
             {"date", "symbol", "hnorm", "adx", "persistence_pct", "vol_ratio",
@@ -230,6 +233,47 @@ class EntropyRegimeTests(unittest.TestCase):
         first["hnorm"] = -1.0
         self.assertNotEqual(second["hnorm"], -1.0)
         self.assertGreaterEqual(result.hnorm, 0.0)
+
+    def test_efficiency_ratio_distinguishes_straight_and_choppy_paths(self) -> None:
+        straight = [1.0 + 0.01 * index for index in range(21)]
+        choppy = [1.0]
+        for index in range(20):
+            choppy.append(choppy[-1] + (0.01 if index % 2 == 0 else -0.009))
+        self.assertAlmostEqual(kaufman_efficiency_ratio(straight, 20), 1.0)
+        self.assertLess(kaufman_efficiency_ratio(choppy, 20), 0.1)
+
+    def test_efficiency_ratio_is_diagnostic_only(self) -> None:
+        closes = monotonic_trend_closes()
+        result = entropy_regime(closes, 30.0, 1.0, 1.0, 1.0)
+        self.assertEqual(result.regime, "TREND")
+        self.assertGreater(result.efficiency_ratio, 0.9)
+        ledger = to_ledger_row("2026-12-23", "EURUSD", result)
+        diagnostic = to_diagnostic_row("2026-12-23", "EURUSD", result)
+        self.assertNotIn("efficiency_ratio", ledger)
+        self.assertAlmostEqual(diagnostic["efficiency_ratio"], result.efficiency_ratio)
+        self.assertEqual(diagnostic["adx_method"], "CALLER_SUPPLIED")
+
+    def test_wilder_adx_helper_returns_value_and_provenance(self) -> None:
+        highs, lows, closes = [], [], []
+        for index in range(80):
+            close = 1.0 + index * 0.002
+            closes.append(close)
+            highs.append(close + 0.001)
+            lows.append(close - 0.001)
+        adx = calculate_adx(highs, lows, closes, period=14)
+        self.assertGreaterEqual(adx.value, 0.0)
+        self.assertLessEqual(adx.value, 100.0)
+        self.assertEqual(adx.period, 14)
+        self.assertEqual(adx.method, "WILDER")
+        result = entropy_regime(monotonic_trend_closes(), adx, 1.0, 1.0, 1.0)
+        self.assertEqual(result.adx_method, "WILDER")
+        self.assertEqual(result.adx_period, 14)
+
+    def test_wilder_adx_rejects_misaligned_or_insufficient_ohlc(self) -> None:
+        with self.assertRaises(ValueError):
+            calculate_adx([2.0] * 20, [1.0] * 19, [1.5] * 20)
+        with self.assertRaises(ValueError):
+            calculate_adx([2.0] * 20, [1.0] * 20, [1.5] * 20)
 
     def test_badge_colors(self) -> None:
         self.assertEqual(badge_color("TREND"), "green")
