@@ -108,8 +108,23 @@ class EntropyRegimeTests(unittest.TestCase):
         result = entropy_regime(closes, 40.0, 0.1, 1.0, 1.0)
         self.assertEqual(result.sigma, 0.0)
         self.assertEqual(result.hnorm, 1.0)
+        self.assertEqual(result.reason, "ZERO_SIGMA")
         self.assertEqual(result.regime, "NOISE")
         self.assertEqual(result.multiplier, 0.0)
+
+    def test_near_zero_sigma_uses_frozen_tolerance(self) -> None:
+        closes = [1.0]
+        for _ in range(200):
+            closes.append(closes[-1] * math.exp(1e-13))
+        result = entropy_regime(closes, 30.0, 1.0, 1.0, 1.0)
+        self.assertLessEqual(result.sigma, 1e-12)
+        self.assertEqual(result.hnorm, 1.0)
+        self.assertEqual(result.reason, "ZERO_SIGMA")
+        self.assertEqual(result.regime, "NOISE")
+
+    def test_nonpositive_atr_average_returns_zero_volatility_ratio(self) -> None:
+        result = entropy_regime(monotonic_trend_closes(), 30.0, 1.0, 1.0, 0.0)
+        self.assertEqual(result.vol_ratio, 0.0)
 
     def test_discretization_threshold_boundaries(self) -> None:
         sigma = 2.0
@@ -151,6 +166,23 @@ class EntropyRegimeTests(unittest.TestCase):
              "regime", "permission", "multiplier", "model_version"],
         )
         self.assertEqual(row["model_version"], "v1.0")
+
+    def test_ledger_rows_are_separate_append_payloads(self) -> None:
+        result = entropy_regime(monotonic_trend_closes(), 30.0, 1.0, 1.0, 1.0)
+        first = to_ledger_row("2026-12-23", "EURUSD", result)
+        second = to_ledger_row("2026-12-24", "EURUSD", result)
+        self.assertIsNot(first, second)
+        self.assertEqual(first["date"], "2026-12-23")
+        self.assertEqual(second["date"], "2026-12-24")
+        self.assertEqual(first["model_version"], "v1.0")
+        self.assertEqual(
+            set(first),
+            {"date", "symbol", "hnorm", "adx", "persistence_pct", "vol_ratio",
+             "regime", "permission", "multiplier", "model_version"},
+        )
+        first["hnorm"] = -1.0
+        self.assertNotEqual(second["hnorm"], -1.0)
+        self.assertGreaterEqual(result.hnorm, 0.0)
 
     def test_badge_colors(self) -> None:
         self.assertEqual(badge_color("TREND"), "green")
