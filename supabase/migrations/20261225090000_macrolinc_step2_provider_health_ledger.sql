@@ -19,6 +19,15 @@ create table if not exists public.macrolinc_provider_health (
   updated_at timestamptz not null default now()
 );
 
+alter table public.macrolinc_provider_health
+  add column if not exists last_upstream_success_at timestamptz,
+  add column if not exists last_cache_hit_at timestamptz,
+  add column if not exists data_origin text not null default 'UNKNOWN';
+alter table public.macrolinc_provider_health
+  drop constraint if exists macrolinc_provider_health_data_origin_check,
+  add constraint macrolinc_provider_health_data_origin_check
+    check (data_origin in ('UPSTREAM','CACHE','UNKNOWN'));
+
 create index if not exists macrolinc_provider_health_status_idx
   on public.macrolinc_provider_health (freshness_status, tier, provider);
 
