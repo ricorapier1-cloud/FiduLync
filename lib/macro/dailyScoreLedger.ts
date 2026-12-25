@@ -461,13 +461,33 @@ export async function persistDailyMacroScores(
     ? buildGoldRow(snapshot, gold, scoreDate, generatedAtUtc, rowIdentity(symbol))
     : buildFxRow(snapshot, symbol, scoreDate, generatedAtUtc, rowIdentity(symbol)));
 
-  const { data, error } = await getSupabaseAdmin()
+  const db = getSupabaseAdmin();
+  const writeRows = async (payload: LedgerRow[]) => db
     .from('macrolinc_daily_score_ledger')
-    .upsert(rows, {
+    .upsert(payload, {
       onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key,record_type',
       ignoreDuplicates: true,
     })
     .select('id');
+  let { data, error } = await writeRows(rows);
+  let metadataOmitted = false;
+  // Safe rollout order: old code/schema can still publish the legacy fields.
+  // New metadata is omitted only for a recognized missing-column response;
+  // this is reported DEGRADED so the deployment order problem is visible.
+  if (error && (error.code === 'PGRST204' || error.code === '42703'
+    || /column .* does not exist|could not find the .* column/i.test(error.message ?? ''))) {
+    metadataOmitted = true;
+    const legacyRows = rows.map((row) => {
+      const legacy = { ...row };
+      delete legacy.risk_multiplier;
+      delete legacy.lockout_until_utc;
+      delete legacy.falsification;
+      delete legacy.freshness_summary;
+      delete legacy.confidence_penalties;
+      return legacy;
+    });
+    ({ data, error } = await writeRows(legacyRows));
+  }
   if (error) {
     console.error('MacroLync daily score ledger persistence failed:', {
       code: error.code ?? 'DAILY_SCORE_LEDGER_WRITE_FAILED',
@@ -480,11 +500,12 @@ export async function persistDailyMacroScores(
     };
   }
   return {
-    status: 'persisted',
+    status: metadataOmitted ? 'degraded' : 'persisted',
     scoreDate,
     attemptedRows: rows.length,
     insertedRows: Array.isArray(data) ? data.length : 0,
     modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+    ...(metadataOmitted ? { reason: 'STEP2_LEDGER_COLUMNS_NOT_MIGRATED_LEGACY_FIELDS_ONLY' } : {}),
   };
 }
 
