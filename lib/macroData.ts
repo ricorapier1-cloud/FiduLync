@@ -10,7 +10,7 @@ import {
   getRiksbankPolicyRate,
   getNorgesBankPolicyRate,
 } from '@/lib/internationalMacro';
-import { getCachedData, getCachedDataWithMetadata } from '@/lib/redisCache';
+import { getCachedData, getCachedDataWithMetadata, isCacheResult, type CacheResult } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
 import { recordProviderHealth } from '@/lib/macro/providerHealthMonitor';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
@@ -1027,34 +1027,66 @@ const PROVIDER_HEALTH_META: Record<string, { domain: string; tier: 'A' | 'B' | '
   BEA: { domain: 'bea.gov', tier: 'A', frequency: 'MONTHLY' },
 };
 
-async function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<T | { value: T; dataOrigin: 'UPSTREAM' | 'CACHE' | 'UNKNOWN'; upstreamFetchedAt: string | null; cacheHitAt: string | null }>): Promise<T> {
+type ProviderMeasurement<T> = {
+  value: T;
+  date: string | null;
+  dataOrigin: 'UPSTREAM' | 'CACHE' | 'UNKNOWN';
+  upstreamFetchedAt: string | null;
+  cacheHitAt: string | null;
+};
+
+function unwrapProviderResult<T>(
+  result: PromiseSettledResult<ProviderMeasurement<T> | null>,
+): PromiseSettledResult<T | null> {
+  if (result.status === 'rejected') return result;
+  return { status: 'fulfilled', value: result.value === null ? null : result.value.value };
+}
+
+function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<CacheResult<T>>): Promise<ProviderMeasurement<T>>;
+function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<T>): Promise<ProviderMeasurement<T>>;
+async function measureProvider<T>(
+  latencies: Record<string, number>,
+  name: string,
+  request: Promise<T | CacheResult<T>>,
+): Promise<ProviderMeasurement<T>> {
   const startedAt = performance.now();
   const attemptedAt = new Date().toISOString();
   const health = PROVIDER_HEALTH_META[name];
   try {
     const rawResult = await request;
-    const cacheResult = isRecord(rawResult) && 'dataOrigin' in rawResult && 'value' in rawResult ? rawResult as { value: T; dataOrigin: 'UPSTREAM' | 'CACHE' | 'UNKNOWN'; upstreamFetchedAt: string | null; cacheHitAt: string | null } : null;
-    const result = cacheResult ? cacheResult.value : rawResult as T;
+    const cacheResult = isCacheResult<T>(rawResult) ? rawResult : null;
+    const value = cacheResult ? cacheResult.value : rawResult;
+    const measurement: ProviderMeasurement<T> = {
+      value,
+      date: latestProviderObservationDate(value),
+      dataOrigin: cacheResult?.dataOrigin ?? 'UPSTREAM',
+      upstreamFetchedAt: cacheResult?.upstreamFetchedAt ?? (cacheResult ? null : attemptedAt),
+      cacheHitAt: cacheResult?.cacheHitAt ?? null,
+    };
     if (health) {
       try {
         await recordProviderHealth({
           provider: name, domain: health.domain, tier: health.tier,
-          attemptedAt, succeededAt: cacheResult?.dataOrigin === 'UPSTREAM' ? cacheResult.upstreamFetchedAt : null,
-          dataOrigin: cacheResult?.dataOrigin ?? 'UPSTREAM', upstreamFetchedAt: cacheResult?.upstreamFetchedAt ?? new Date().toISOString(), cacheHitAt: cacheResult?.cacheHitAt ?? null,
-          lastObservationDate: latestProviderObservationDate(result),
+          attemptedAt,
+          succeededAt: measurement.dataOrigin === 'UPSTREAM' ? measurement.upstreamFetchedAt : null,
+          dataOrigin: measurement.dataOrigin,
+          upstreamFetchedAt: measurement.upstreamFetchedAt,
+          cacheHitAt: measurement.cacheHitAt,
+          lastObservationDate: measurement.date,
           expectedFrequency: health.frequency,
         });
       } catch (healthError) {
         console.warn('Provider health telemetry unavailable:', name, healthError);
       }
     }
-    return result;
+    return measurement;
   } catch (error) {
     if (health) {
       try {
         await recordProviderHealth({
           provider: name, domain: health.domain, tier: health.tier,
           attemptedAt, succeededAt: null,
+          dataOrigin: 'UNKNOWN',
           expectedFrequency: health.frequency,
           error: error instanceof Error ? error.message.slice(0, 500) : 'PROVIDER_REQUEST_FAILED',
         });
@@ -1115,7 +1147,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     source: cachedSnapshot.source === 'fallback' ? 'fallback' : 'partial',
   };
   const providerLatencyMs: Record<string, number> = {};
-  const [fredResult, fredG8YieldResult, finnhubResult, alphaResult, fmpResult, cotResult, frankfurterResult, calendarResult, showMyTradesResult, ecbResult, bocResult, bocYieldResult, boeResult, worldBankResult, blsResult, beaResult, bisResult, riksbankResult, norgesBankResult, eiaResult, treasuryResult, vixResult] = await Promise.allSettled([
+  const [fredMeasured, fredG8YieldMeasured, finnhubMeasured, alphaMeasured, fmpMeasured, cotMeasured, frankfurterMeasured, calendarMeasured, showMyTradesMeasured, ecbMeasured, bocMeasured, bocYieldMeasured, boeMeasured, worldBankMeasured, blsMeasured, beaMeasured, bisMeasured, riksbankMeasured, norgesBankMeasured, eiaMeasured, treasuryMeasured, vixMeasured] = await Promise.allSettled([
     fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredUsdUpdates(fredApiKey)) : Promise.resolve(null),
     fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredG8TenYearYields(fredApiKey)) : Promise.resolve(null),
     finnhubApiKey ? measureProvider(providerLatencyMs, 'FINNHUB', getFinnhubCatalysts(finnhubApiKey)) : Promise.resolve(null),
@@ -1138,7 +1170,29 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     eiaApiKey ? measureProvider(providerLatencyMs, 'EIA', getEiaEnergyMarkets(eiaApiKey)) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'TREASURY', getCachedDataWithMetadata('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
     measureProvider(providerLatencyMs, 'CBOE', getCachedDataWithMetadata('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
-  ]);
+  ] as const);
+  const fredResult = unwrapProviderResult(fredMeasured);
+  const fredG8YieldResult = unwrapProviderResult(fredG8YieldMeasured);
+  const finnhubResult = unwrapProviderResult(finnhubMeasured);
+  const alphaResult = unwrapProviderResult(alphaMeasured);
+  const fmpResult = unwrapProviderResult(fmpMeasured);
+  const cotResult = unwrapProviderResult(cotMeasured);
+  const frankfurterResult = unwrapProviderResult(frankfurterMeasured);
+  const calendarResult = unwrapProviderResult(calendarMeasured);
+  const showMyTradesResult = unwrapProviderResult(showMyTradesMeasured);
+  const ecbResult = unwrapProviderResult(ecbMeasured);
+  const bocResult = unwrapProviderResult(bocMeasured);
+  const bocYieldResult = unwrapProviderResult(bocYieldMeasured);
+  const boeResult = unwrapProviderResult(boeMeasured);
+  const worldBankResult = unwrapProviderResult(worldBankMeasured);
+  const blsResult = unwrapProviderResult(blsMeasured);
+  const beaResult = unwrapProviderResult(beaMeasured);
+  const bisResult = unwrapProviderResult(bisMeasured);
+  const riksbankResult = unwrapProviderResult(riksbankMeasured);
+  const norgesBankResult = unwrapProviderResult(norgesBankMeasured);
+  const eiaResult = unwrapProviderResult(eiaMeasured);
+  const treasuryResult = unwrapProviderResult(treasuryMeasured);
+  const vixResult = unwrapProviderResult(vixMeasured);
   snapshot.providerLatencyMs = providerLatencyMs;
   snapshot.calendarLatencyMs = calendarResult.status === 'fulfilled' ? calendarResult.value.latencyMs
     : finnhubResult.status === 'fulfilled' && finnhubResult.value ? finnhubResult.value.latencyMs
