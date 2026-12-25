@@ -13,9 +13,6 @@ type ProviderHealthInput = {
   dataOrigin?: 'UPSTREAM' | 'CACHE' | 'UNKNOWN';
   upstreamFetchedAt?: string | null;
   cacheHitAt?: string | null;
-  dataOrigin?: 'UPSTREAM' | 'CACHE' | 'UNKNOWN';
-  upstreamFetchedAt?: string | null;
-  cacheHitAt?: string | null;
   lastObservationDate?: string | null;
   expectedFrequency: ProviderFrequency;
   error?: string | null;
@@ -39,9 +36,6 @@ export async function recordProviderHealth(input: ProviderHealthInput): Promise<
     tier: input.tier,
     last_attempt_at: input.attemptedAt,
     last_success_at: lastSuccessAt,
-    last_upstream_success_at: upstreamSuccessAt,
-    last_cache_hit_at: cacheHitAt,
-    data_origin: dataOrigin,
     last_upstream_success_at: upstreamSuccessAt,
     last_cache_hit_at: cacheHitAt,
     data_origin: dataOrigin,
