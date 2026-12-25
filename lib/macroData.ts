@@ -12,6 +12,7 @@ import {
 } from '@/lib/internationalMacro';
 import { getCachedData } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
+import { recordProviderHealth } from '@/lib/macro/providerHealthMonitor';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import { getCboeVixHistory } from '@/lib/cboeVix';
 import { isFreshByCadence, isFreshInflationObservation, normalizeObservationPeriod, shouldReplaceInflationObservation } from '@/lib/macro/freshnessCadence';
@@ -996,10 +997,69 @@ async function getCftcCot(): Promise<CotPosition[]> {
   }, 6 * 60 * 60);
 }
 
+function latestProviderObservationDate(value: unknown, depth = 0): string | null {
+  if (depth > 4 || value === null || value === undefined) return null;
+  if (Array.isArray(value)) {
+    const dates = value.map((item) => latestProviderObservationDate(item, depth + 1)).filter((item): item is string => Boolean(item));
+    return dates.sort().at(-1) ?? null;
+  }
+  if (!isRecord(value)) return null;
+  for (const key of ['observationDate', 'reportDate', 'observation_date', 'report_date']) {
+    const candidate = value[key];
+    if (typeof candidate === 'string' && /^\\d{4}-\\d{2}-\\d{2}/.test(candidate)) return candidate.slice(0, 10);
+  }
+  const dates = Object.values(value).map((item) => latestProviderObservationDate(item, depth + 1))
+    .filter((item): item is string => Boolean(item));
+  return dates.sort().at(-1) ?? null;
+}
+
+const PROVIDER_HEALTH_META: Record<string, { domain: string; tier: 'A' | 'B' | 'C'; frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'EVENT' }> = {
+  FRED: { domain: 'fred.stlouisfed.org', tier: 'A', frequency: 'DAILY' },
+  ECB: { domain: 'data.ecb.europa.eu', tier: 'A', frequency: 'MONTHLY' },
+  BLS: { domain: 'bls.gov', tier: 'A', frequency: 'MONTHLY' },
+  CFTC: { domain: 'cftc.gov', tier: 'A', frequency: 'WEEKLY' },
+  CALENDAR: { domain: 'forexfactory.com', tier: 'B', frequency: 'EVENT' },
+  SHOWMYTRADES: { domain: 'showmytrades.com', tier: 'B', frequency: 'EVENT' },
+  FINNHUB: { domain: 'finnhub.io', tier: 'B', frequency: 'EVENT' },
+  FMP: { domain: 'financialmodelingprep.com', tier: 'B', frequency: 'EVENT' },
+  FRANKFURTER: { domain: 'frankfurter.app', tier: 'A', frequency: 'DAILY' },
+  TREASURY: { domain: 'home.treasury.gov', tier: 'A', frequency: 'DAILY' },
+  BEA: { domain: 'bea.gov', tier: 'A', frequency: 'MONTHLY' },
+};
+
 async function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<T>): Promise<T> {
   const startedAt = performance.now();
+  const attemptedAt = new Date().toISOString();
+  const health = PROVIDER_HEALTH_META[name];
   try {
-    return await request;
+    const result = await request;
+    if (health) {
+      try {
+        await recordProviderHealth({
+          provider: name, domain: health.domain, tier: health.tier,
+          attemptedAt, succeededAt: new Date().toISOString(),
+          lastObservationDate: latestProviderObservationDate(result),
+          expectedFrequency: health.frequency,
+        });
+      } catch (healthError) {
+        console.warn('Provider health telemetry unavailable:', name, healthError);
+      }
+    }
+    return result;
+  } catch (error) {
+    if (health) {
+      try {
+        await recordProviderHealth({
+          provider: name, domain: health.domain, tier: health.tier,
+          attemptedAt, succeededAt: null,
+          expectedFrequency: health.frequency,
+          error: error instanceof Error ? error.message.slice(0, 500) : 'PROVIDER_REQUEST_FAILED',
+        });
+      } catch (healthError) {
+        console.warn('Provider health failure telemetry unavailable:', name, healthError);
+      }
+    }
+    throw error;
   } finally {
     latencies[name] = Math.max(0, Math.round(performance.now() - startedAt));
   }
