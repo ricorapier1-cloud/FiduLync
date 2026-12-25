@@ -151,7 +151,7 @@ export function getCachedDataWithMetadata<T>(
   forceRefresh = false,
 ): Promise<CacheResult<T>> {
   const pending = inFlight.get(key);
-  if (pending) return pending as Promise<T>;
+  if (pending) return pending as Promise<CacheResult<T>>;
 
   const request = loadCachedData(key, fetchFn, ttl, forceRefresh);
   inFlight.set(key, request);
