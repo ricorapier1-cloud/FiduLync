@@ -140,10 +140,10 @@ test('source manifest captures score inputs and labels unreleased vintage data h
   assert.ok(ledger.includes('crossAsset: snapshot.crossAsset ?? null'));
 });
 
-test('Phase 1 computes only matured independent 1, 5 and 20 trading-day close outcomes', () => {
+test('Phase 1 computes only matured independent 1, 3, 5 and 20 trading-day close outcomes', () => {
   const outcomes = read('../lib/macro/scoreOutcomes.ts');
   const cron = read('../app/api/cron/sync-macro/route.ts');
-  assert.ok(outcomes.includes('const HORIZONS = [1, 5, 20] as const'));
+  assert.ok(outcomes.includes('SCORE_OUTCOME_HORIZONS = [1, 3, 5, 20] as const'));
   assert.ok(outcomes.includes(".eq('record_type', 'REAL')"));
   assert.ok(outcomes.includes("max_favorable_excursion_pct: null"));
   assert.ok(outcomes.includes("max_adverse_excursion_pct: null"));
