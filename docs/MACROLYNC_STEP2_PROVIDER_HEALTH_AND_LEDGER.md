@@ -47,4 +47,18 @@ Existing 1/5/20 outcomes remain unchanged under their original model version. Ne
 Global kill switch, Sovereign Shield, strategy validation gates, `allowedToTrade`, and risk/lockout fields are advisory research/monitoring semantics in MacroLync. Existing integrations remain for compatibility and are marked deprecated/advisory, not execution authority. Each EA decides locally whether/how to enforce its policy. MacroLync never places, modifies or closes trades.
 
 ## Reversibility
-The migration is additive and has a paired rollback script. Rollback drops only the new provider-health table and five new columns; it retains all existing score/outcome rows. The migration preserves the existing unconditional append-only guard: every UPDATE and DELETE is rejected, including changes to the five new metadata fields. The paired rollback restores the prior function definition.
+The migration is additive and has a paired rollback script. Rollback drops only the new provider-health table and five new columns; it retains all existing score/outcome rows. The migration preserves the existing unconditional append-only guard: every UPDATE and DELETE is rejected, including changes to the five new metadata fields. The rollback restores the exact pre-Step-2 production guard captured directly from the live database, rather than replaying an older migration definition.
+
+## Production guard capture and rollback verification
+
+Captured from the connected production database on 2026-12-26 before Step 2 migration:
+
+- Function identity: `public.macrolinc_guard_daily_score_prediction_immutability()`
+- MD5 of `pg_get_functiondef(...)`: `8d3c0fd1ec53541d21ab6bb75c07650d`
+- Trigger: `macrolinc_daily_score_prediction_immutable`
+- Binding: `BEFORE DELETE OR UPDATE ON public.macrolinc_daily_score_ledger FOR EACH ROW EXECUTE FUNCTION public.macrolinc_guard_daily_score_prediction_immutability()`
+- Trigger enabled state: `O` (enabled).
+
+The rollback uses `CREATE OR REPLACE FUNCTION` on the same function identity. This preserves the existing trigger binding; the rollback does not drop or recreate the trigger. The function raises on all DELETE operations and all UPDATE operations without inspecting changed columns, then returns NEW only for other trigger operations.
+
+**Test limitation:** only the connected production Supabase project was available; no isolated staging/local database was available through the connected project list. No migration/rollback transaction was run against production. Therefore the rollback correction has static review evidence, not an executed migration-plus-rollback proof. Before production migration approval, run the migration and rollback integration test against an isolated PostgreSQL/Supabase database and verify table/column removal, unchanged row counts, and rejected UPDATE/DELETE.
