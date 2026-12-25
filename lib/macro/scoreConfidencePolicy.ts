@@ -1,5 +1,9 @@
+/** Canonical internal freshness states; source labels are normalized at ingestion. */
 export type ScoreComponentFreshness = 'FRESH_OFFICIAL' | 'RETRIEVED_ONLY' | 'STALE' | 'UNKNOWN';
+/** Confidence assigned by the score ledger policy; no legacy MODERATE state. */
 export type ScoreConfidence = 'HIGH' | 'LOW' | 'VERY_LOW' | 'STALE' | 'NEUTRAL';
+/** Evidence admissibility persisted with a score publication. */
+export type ScoreEvidenceStatus = 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
 export function classifyScoreComponentFreshness(item: Record<string, unknown>, now = new Date()): ScoreComponentFreshness {
   if (item.provenanceStatus === 'RETRIEVED_ONLY' || item.officialReleaseTimestamp == null || item.vintageTimestamp == null) return 'RETRIEVED_ONLY';
   const status = item.freshness ?? item.freshnessStatus;
