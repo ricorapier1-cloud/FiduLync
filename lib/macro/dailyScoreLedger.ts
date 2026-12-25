@@ -226,7 +226,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   const retrievedOnlyCount = manifestObservations.filter((item) => item.provenanceStatus === 'RETRIEVED_ONLY' || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
   const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'down' || item.status === 'DOWN');
   const sourceAge = Date.parse(generatedAtUtc) - Date.parse(snapshot.asOf);
-  const policy = evaluateScoreConfidencePolicy({ score: dossier.biasScore, baseStrong: dossier.confidence === 'HIGH' || dossier.confidence === 'MODERATE', providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
+  const policy = evaluateScoreConfidencePolicy({ score: dossier.biasScore, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
   const confidence: LedgerRow['confidence'] = policy.confidence;
   const verified = confidence !== 'INSUFFICIENT_EVIDENCE';
   const evidenceStatus: LedgerRow['evidence_status'] = !verified
@@ -331,7 +331,7 @@ function buildGoldRow(
   const retrievedOnlyCount = manifestObservations.filter((item) => item.provenanceStatus === 'RETRIEVED_ONLY' || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
   const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'down' || item.status === 'DOWN');
   const sourceAge = Date.parse(generatedAtUtc) - Date.parse(snapshot.asOf);
-  const policy = evaluateScoreConfidencePolicy({ score: available ? gold.goldBiasScore : null, baseStrong: available && gold.evidenceCoveragePct >= 75, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
+  const policy = evaluateScoreConfidencePolicy({ score: available ? gold.goldBiasScore : null, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
   const confidence: LedgerRow['confidence'] = policy.confidence;
   const evidenceStatus: LedgerRow['evidence_status'] = !available
     ? 'INSUFFICIENT_EVIDENCE'
