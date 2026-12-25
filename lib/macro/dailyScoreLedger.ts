@@ -329,7 +329,7 @@ function buildGoldRow(
     ? sourceManifest.observations as Array<Record<string, unknown>> : [];
   const componentFreshness = manifestObservations.map((item) => classifyScoreComponentFreshness(item, new Date(generatedAtUtc)));
   const retrievedOnlyCount = manifestObservations.filter((item) => item.provenanceStatus === 'RETRIEVED_ONLY' || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
-  const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'down' || item.status === 'DOWN');
+  const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'OFFLINE');
   const sourceAge = Date.parse(generatedAtUtc) - Date.parse(snapshot.asOf);
   const policy = evaluateScoreConfidencePolicy({ score: available ? gold.goldBiasScore : null, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
   const confidence: LedgerRow['confidence'] = policy.confidence;
