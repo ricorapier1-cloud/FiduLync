@@ -18,15 +18,21 @@ type ProviderHealthInput = {
 
 /** Server-side health telemetry only; never grants or denies trade execution. */
 export async function recordProviderHealth(input: ProviderHealthInput): Promise<void> {
-  const { error } = await getSupabaseAdmin().from('macrolinc_provider_health').upsert({
+  const db = getSupabaseAdmin();
+  const { data: previous, error: readError } = await db.from('macrolinc_provider_health')
+    .select('last_success_at,last_observation_date').eq('provider', input.provider).maybeSingle();
+  if (readError) throw new Error(`PROVIDER_HEALTH_READ_FAILED:${readError.code ?? 'UNKNOWN'}`);
+  const lastSuccessAt = input.succeededAt ?? previous?.last_success_at ?? null;
+  const lastObservationDate = input.lastObservationDate ?? previous?.last_observation_date ?? null;
+  const { error } = await db.from('macrolinc_provider_health').upsert({
     provider: input.provider,
     domain: input.domain,
     tier: input.tier,
     last_attempt_at: input.attemptedAt,
-    last_success_at: input.succeededAt ?? null,
-    last_observation_date: input.lastObservationDate ?? null,
+    last_success_at: lastSuccessAt,
+    last_observation_date: lastObservationDate,
     expected_frequency: input.expectedFrequency,
-    freshness_status: classifyProviderFreshness(input.expectedFrequency, input.succeededAt, new Date(input.attemptedAt)),
+    freshness_status: classifyProviderFreshness(input.expectedFrequency, lastSuccessAt, new Date(input.attemptedAt)),
     error: input.error ?? null,
     fallback: input.fallback ?? null,
     updated_at: input.attemptedAt,
