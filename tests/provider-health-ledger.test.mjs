@@ -37,6 +37,14 @@ test('ledger prediction fields, including Step 2 metadata, are immutable in SQL'
   assert.match(sql, /enable row level security/i);
 });
 
+test('retrieval-only manifest provenance cannot retain high confidence', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  assert.match(ledger, /provenanceStatus: 'RETRIEVED_ONLY'/);
+  assert.match(ledger, /officialReleaseTimestamp == null \|\| item\.vintageTimestamp == null/);
+  assert.match(ledger, /retrievedOnlyCount > 0[\\s\\S]*?\? 'LOW'/);
+  assert.match(ledger, /evidenceStatus[\\s\\S]*?confidence === 'HIGH'/);
+});
+
 test('execution governance is documented as advisory and EA-enforced', () => {
   assert.match(read('../docs/MACROLYNC_STEP2_PROVIDER_HEALTH_AND_LEDGER.md'), /advisory research\/monitoring semantics/i);
 });
