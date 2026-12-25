@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyProviderFreshness } from '../lib/macro/providerHealthMonitor.ts';
-import { SCORE_OUTCOME_HORIZONS, OUTCOME_MODEL_VERSION } from '../lib/macro/scoreOutcomes.ts';
+import { classifyProviderFreshness } from '../lib/macro/providerHealthPolicy.ts';
 import { readFileSync } from 'node:fs';
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -21,9 +20,10 @@ test('provider freshness thresholds are cadence-specific and future data fails c
 });
 
 test('outcome V2 adds 3-day horizon without rewriting prior version rows', () => {
-  assert.equal(OUTCOME_MODEL_VERSION, 'ECB_REFERENCE_OUTCOME_V2');
-  assert.deepEqual(SCORE_OUTCOME_HORIZONS, [1, 3, 5, 20]);
-  assert.match(read('../lib/macro/scoreOutcomes.ts'), /ignoreDuplicates: true/);
+  const source = read('../lib/macro/scoreOutcomes.ts');
+  assert.match(source, /OUTCOME_MODEL_VERSION = 'ECB_REFERENCE_OUTCOME_V2'/);
+  assert.match(source, /SCORE_OUTCOME_HORIZONS = \\[1, 3, 5, 20\\]/);
+  assert.match(source, /ignoreDuplicates: true/);
 });
 
 test('ledger prediction fields, including Step 2 metadata, are immutable in SQL', () => {
