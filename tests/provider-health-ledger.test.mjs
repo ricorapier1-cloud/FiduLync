@@ -77,7 +77,7 @@ test('cache boundary records CACHE_HIT without advancing upstream success timest
 });
 test('all six confidence and risk-multiplier policy cases are exact; unknown fails conservative', async () => {
   const { evaluateScoreConfidencePolicy: evaluate } = await import('../lib/macro/scoreConfidencePolicy.ts');
-  const run = (score, componentFreshness, extra = {}) => evaluate({ score, componentFreshness, baseStrong: true, providerDown: false, scoreExpired: false, ...extra });
+  const run = (score, componentFreshness, extra = {}) => evaluate({ score, componentFreshness, providerDown: false, scoreExpired: false, ...extra });
   assert.deepEqual(run(70, ['FRESH_OFFICIAL']), { confidence: 'HIGH', riskMultiplier: 1, penalties: [] });
   assert.deepEqual(run(70, ['RETRIEVED_ONLY']), { confidence: 'LOW', riskMultiplier: 0.5, penalties: ['RETRIEVED_ONLY'] });
   assert.deepEqual(run(70, ['STALE']), { confidence: 'LOW', riskMultiplier: 0.5, penalties: ['STALE_DAILY_SOURCE'] });
