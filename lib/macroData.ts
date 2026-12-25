@@ -1027,7 +1027,7 @@ const PROVIDER_HEALTH_META: Record<string, { domain: string; tier: 'A' | 'B' | '
   BEA: { domain: 'bea.gov', tier: 'A', frequency: 'MONTHLY' },
 };
 
-async function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<T>): Promise<T> {
+async function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<T | { value: T; dataOrigin: 'UPSTREAM' | 'CACHE' | 'UNKNOWN'; upstreamFetchedAt: string | null; cacheHitAt: string | null }>): Promise<T> {
   const startedAt = performance.now();
   const attemptedAt = new Date().toISOString();
   const health = PROVIDER_HEALTH_META[name];
