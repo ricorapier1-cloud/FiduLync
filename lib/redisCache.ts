@@ -8,7 +8,21 @@ type CacheEntry<T> = {
   expiresAt: number;
   upstreamFetchedAt: string | null;
 };
-type CacheResult<T> = { value: T; dataOrigin: 'UPSTREAM' | 'CACHE'; upstreamFetchedAt: string | null; cacheHitAt: string | null };
+export type CacheResult<T> = {
+  value: T;
+  dataOrigin: 'UPSTREAM' | 'CACHE' | 'UNKNOWN';
+  upstreamFetchedAt: string | null;
+  cacheHitAt: string | null;
+};
+
+export function isCacheResult<T>(value: unknown): value is CacheResult<T> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return 'value' in record
+    && (record.dataOrigin === 'UPSTREAM' || record.dataOrigin === 'CACHE' || record.dataOrigin === 'UNKNOWN')
+    && (record.upstreamFetchedAt === null || typeof record.upstreamFetchedAt === 'string')
+    && (record.cacheHitAt === null || typeof record.cacheHitAt === 'string');
+}
 
 const memoryCache = new Map<string, CacheEntry<unknown>>();
 const staleMemoryCache = new Map<string, unknown>();
