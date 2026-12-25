@@ -213,10 +213,19 @@ export function deriveEcbReferencePairPrices(
 function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown>; eventEvidence?: Record<string, unknown> }): LedgerRow {
   const dossier = generatePairDossier(snapshot, symbol);
   const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
-  const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
+  const sourceManifest = buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence);
+  const manifestObservations = Array.isArray(sourceManifest.observations)
+    ? sourceManifest.observations as Array<Record<string, unknown>> : [];
+  const retrievedOnlyCount = manifestObservations.filter((item) =>
+    item.provenanceStatus === 'RETRIEVED_ONLY'
+      || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
+  // Missing official release OR vintage timestamps prohibit a full point-in-time claim.
+  const confidence: LedgerRow['confidence'] = retrievedOnlyCount > 0 && dossier.confidence !== 'INSUFFICIENT_EVIDENCE'
+    ? 'LOW' : dossier.confidence;
+  const verified = confidence !== 'INSUFFICIENT_EVIDENCE';
   const evidenceStatus: LedgerRow['evidence_status'] = !verified
     ? 'INSUFFICIENT_EVIDENCE'
-    : snapshot.source === 'provider' && dossier.confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL';
+    : snapshot.source === 'provider' && confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL';
   const coverageInputs = [
     conviction.factors.twoYearYieldSpreadBps,
     conviction.factors.tenYearYieldSpreadBps,
@@ -241,7 +250,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
-    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence),
+    sourceManifest,
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     providerStatus: (snapshot.providerStatus ?? []).map((item) => ({
@@ -257,7 +266,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     macroBiasScore: finiteScore(conviction.macroBiasScore, -100, 100),
     convictionScore: finiteScore(conviction.macroConvictionScore, 0, 100),
     macroRegime: dossier.macroRegime,
-    confidence: dossier.confidence,
+    confidence,
     evidenceStatus, factors, provenance,
   };
   return {
@@ -286,7 +295,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     macro_bias_score: prediction.macroBiasScore,
     conviction_score: prediction.convictionScore,
     macro_regime: dossier.macroRegime,
-    confidence: dossier.confidence,
+    confidence,
     evidence_status: evidenceStatus,
     factors,
     provenance,
@@ -304,9 +313,16 @@ function buildGoldRow(
   identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown>; eventEvidence?: Record<string, unknown> },
 ): LedgerRow {
   const available = gold.overallState === 'AVAILABLE' && gold.goldBiasScore !== null;
+  const sourceManifest = buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence);
+  const manifestObservations = Array.isArray(sourceManifest.observations)
+    ? sourceManifest.observations as Array<Record<string, unknown>> : [];
+  const retrievedOnlyCount = manifestObservations.filter((item) =>
+    item.provenanceStatus === 'RETRIEVED_ONLY'
+      || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
+  // Gold confidence is evidence completeness, never a probability; provenance caps it.
   const confidence: LedgerRow['confidence'] = !available
     ? 'INSUFFICIENT_EVIDENCE'
-    : gold.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW';
+    : retrievedOnlyCount > 0 ? 'LOW' : gold.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW';
   const evidenceStatus: LedgerRow['evidence_status'] = !available
     ? 'INSUFFICIENT_EVIDENCE'
     : snapshot.source === 'provider' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
@@ -321,7 +337,7 @@ function buildGoldRow(
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
-    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence),
+    sourceManifest,
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     goldGeneratedAtUtc: gold.generatedAtUtc,
