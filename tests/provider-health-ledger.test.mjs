@@ -33,7 +33,7 @@ test('ledger prediction fields, including Step 2 metadata, are immutable in SQL'
   }
   assert.ok(sql.includes("tg_op = 'DELETE'"));
   assert.ok(sql.includes('cannot be deleted'));
-  assert.ok(sql.includes('append a linked correction'));
+  assert.ok(sql.includes('insert a linked correction'));
   assert.ok(sql.includes("if tg_op = 'UPDATE' then"));
   assert.ok(sql.includes('if tg_op = \'DELETE\' then'));
   assert.ok(sql.toLowerCase().includes('enable row level security'));
