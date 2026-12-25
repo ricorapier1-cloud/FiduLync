@@ -8,7 +8,7 @@ import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import type { MacroSnapshot } from '@/types/macro';
 import { identifyTierOneReleasedEvent } from '@/lib/macro/tierOneEventClassifier';
 import { isAdmissibleEcbReferencePrice } from '@/lib/macro/ecbReferencePrice';
-import { evaluateScoreConfidencePolicy, classifyScoreComponentFreshness } from '@/lib/macro/scoreConfidencePolicy';
+import { evaluateScoreConfidencePolicy, classifyScoreComponentFreshness, type ScoreConfidence, type ScoreEvidenceStatus } from '@/lib/macro/scoreConfidencePolicy';
 
 export const MACROLYNC_DAILY_SCORE_MODEL_VERSION = 'MACROLYNC_DAILY_SCORE_V1';
 
@@ -24,7 +24,7 @@ type LedgerRow = {
   total_score: number | null;
   source_manifest: Record<string, unknown>;
   coverage_pct: number | null;
-  evidence_grade: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
+  evidence_grade: ScoreEvidenceStatus;
   model_version: string;
   generated_at_utc: string;
   source_as_of_utc: string;
@@ -34,8 +34,8 @@ type LedgerRow = {
   macro_bias_score: number | null;
   conviction_score: number | null;
   macro_regime: string;
-  confidence: 'HIGH' | 'MODERATE' | 'LOW' | 'VERY_LOW' | 'NEUTRAL' | 'STALE' | 'INSUFFICIENT_EVIDENCE';
-  evidence_status: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
+  confidence: ScoreConfidence;
+  evidence_status: ScoreEvidenceStatus;
   factors: Record<string, unknown>;
   provenance: Record<string, unknown>;
   evidence_hash: string;
@@ -224,11 +224,11 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     ? sourceManifest.observations as Array<Record<string, unknown>> : [];
   const componentFreshness = manifestObservations.map((item) => classifyScoreComponentFreshness(item, new Date(generatedAtUtc)));
   const retrievedOnlyCount = manifestObservations.filter((item) => item.provenanceStatus === 'RETRIEVED_ONLY' || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
-  const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'down' || item.status === 'DOWN');
+  const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'OFFLINE');
   const sourceAge = Date.parse(generatedAtUtc) - Date.parse(snapshot.asOf);
   const policy = evaluateScoreConfidencePolicy({ score: dossier.biasScore, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
   const confidence: LedgerRow['confidence'] = policy.confidence;
-  const verified = confidence !== 'INSUFFICIENT_EVIDENCE';
+  const verified = confidence !== 'STALE';
   const evidenceStatus: LedgerRow['evidence_status'] = !verified
     ? 'INSUFFICIENT_EVIDENCE'
     : snapshot.source === 'provider' && confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL';
@@ -333,9 +333,9 @@ function buildGoldRow(
   const sourceAge = Date.parse(generatedAtUtc) - Date.parse(snapshot.asOf);
   const policy = evaluateScoreConfidencePolicy({ score: available ? gold.goldBiasScore : null, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
   const confidence: LedgerRow['confidence'] = policy.confidence;
-  const evidenceStatus: LedgerRow['evidence_status'] = !available
+  const evidenceStatus: LedgerRow['evidence_status'] = !available || confidence === 'STALE'
     ? 'INSUFFICIENT_EVIDENCE'
-    : snapshot.source === 'provider' && confidence === 'MODERATE' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
+    : snapshot.source === 'provider' && confidence === 'HIGH' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
   const factors = {
     evidenceCoveragePct: gold.evidenceCoveragePct,
     drivers: gold.drivers,
