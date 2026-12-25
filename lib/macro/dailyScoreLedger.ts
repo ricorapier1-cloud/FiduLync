@@ -335,7 +335,7 @@ function buildGoldRow(
     : retrievedOnlyCount > 0 ? 'LOW' : gold.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW';
   const evidenceStatus: LedgerRow['evidence_status'] = !available
     ? 'INSUFFICIENT_EVIDENCE'
-    : snapshot.source === 'provider' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
+    : snapshot.source === 'provider' && confidence === 'MODERATE' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
   const factors = {
     evidenceCoveragePct: gold.evidenceCoveragePct,
     drivers: gold.drivers,
