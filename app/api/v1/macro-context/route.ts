@@ -270,6 +270,7 @@ export async function GET(request: Request) {
       ?? (pairEventRisk.nextCatalyst
         ? (Date.parse(pairEventRisk.nextCatalyst.scheduledAt) - contextNow) / 60_000
         : null);
+    // DEPRECATED COMPATIBILITY FIELD: advisory macro context only; the connected EA owns enforcement.
     const riskMultiplier: MacroContextPayload['risk_multiplier'] = globalKillSwitch.active
       || newsLockoutActive
       || directionalRegime === 'INSUFFICIENT_EVIDENCE'
@@ -278,6 +279,7 @@ export async function GET(request: Request) {
       ? 0
       : macroConviction.vixRiskMultiplier === 0.5 || macroConviction.factors.cotCrowdingGuard === 'APPLIED'
         ? 0.5 : 1;
+    // DEPRECATED COMPATIBILITY STATUS: advisory/monitoring only, never a MacroLync execution permission.
     const deskStatus: MacroContextPayload['deskStatus'] = !effectiveAllowed ? 'LOCKOUT'
       : sovereignShield.maxAllowedRiskPct <= 0.5 ? 'HALF_RISK' : 'CLEARED';
     const deskLockoutReason = effectiveAllowed ? null
