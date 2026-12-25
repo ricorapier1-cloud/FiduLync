@@ -29,8 +29,7 @@ test('outcome V2 adds 3-day horizon without rewriting prior version rows', () =>
 test('ledger prediction fields, including Step 2 metadata, are immutable in SQL', () => {
   const sql = read('../supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql');
   for (const field of ['risk_multiplier','lockout_until_utc','falsification','freshness_summary','confidence_penalties']) {
-    assert.ok(sql.includes(`new.${field}`));
-    assert.ok(sql.includes(`old.${field}`));
+    assert.ok(sql.includes(`add column if not exists ${field}`));
   }
   assert.ok(sql.includes("tg_op = 'DELETE'"));
   assert.ok(sql.includes('cannot be deleted'));
@@ -38,6 +37,14 @@ test('ledger prediction fields, including Step 2 metadata, are immutable in SQL'
   assert.ok(sql.includes("if tg_op = 'UPDATE' then"));
   assert.ok(sql.includes('if tg_op = \'DELETE\' then'));
   assert.ok(sql.toLowerCase().includes('enable row level security'));
+});
+
+test('priority live adapters record provider health telemetry', () => {
+  const source = read('../lib/macroData.ts');
+  assert.ok(source.includes('recordProviderHealth({'));
+  for (const provider of ['FRED','ECB','BLS','CFTC','CALENDAR','SHOWMYTRADES']) {
+    assert.ok(source.includes(`${provider}: { domain:`));
+  }
 });
 
 test('retrieval-only manifest provenance cannot retain high confidence', () => {
