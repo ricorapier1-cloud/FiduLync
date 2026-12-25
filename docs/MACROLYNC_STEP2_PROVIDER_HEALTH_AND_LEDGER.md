@@ -6,10 +6,10 @@ Status: review branch only. This migration has **not** been applied to Supabase 
 Reuse `public.macro_observations`, `public.macrolinc_daily_score_ledger`, and `public.macrolinc_score_outcomes`. Add one provider-health registry and five optional score-publication fields. No parallel scoring engine or dashboard changes.
 
 ## Provider health
-`public.macrolinc_provider_health` is keyed by provider and stores `provider`, `domain`, `tier`, `last_attempt_at`, `last_success_at`, `last_observation_date`, `expected_frequency`, `freshness_status`, `error`, `fallback`, and `updated_at`. The table is service-role only with RLS enabled.
+`public.macrolinc_provider_health` is keyed by provider and stores `provider`, `domain`, `tier`, `last_attempt_at`, `last_success_at`, `last_observation_date`, `expected_frequency`, `freshness_status`, `error`, `fallback`, and `updated_at`. The table is service-role only with RLS enabled. The recorder is called from the live provider request wrapper for FRED, ECB, BLS, CFTC, FairEconomy, ShowMyTrades, Finnhub and FMP when those adapters are actually enabled; absent optional credentials mean no attempt is recorded.
 
 ### Freshness policy
-Age is measured from the last successful fetch timestamp in UTC. Invalid/future timestamps are DOWN.
+Provider availability is measured from the last successful fetch timestamp in UTC. Invalid/future timestamps are DOWN. `last_observation_date` is recorded independently and is never overwritten by a failed request or by a fetch that returns no newer publication. `freshness_status` describes fetch availability, not whether a policy-rate or monthly observation changed; component-level source age remains in the score's `freshness_summary`.
 
 | Frequency | Fresh | Stale | Down |
 |---|---:|---:|---:|
@@ -38,7 +38,7 @@ For the score-ledger contract, `bias_score` is the canonical signed directional 
 Separate calculations exist in `lib/macro/dossierEngine.ts` and `lib/macro/macroConviction.ts`. Dossier `biasScore` is canonical for the score ledger. `macroBiasScore` and `macroConvictionScore` are secondary/experimental diagnostics, not separate canonical scores or win probabilities. XAUUSD's gold model remains a distinct methodology.
 
 ## RETRIEVED_ONLY confidence treatment
-A component with `provenance_status=RETRIEVED_ONLY`, or missing official release/vintage timestamps, cannot support a full point-in-time claim. The source manifest must flag it and confidence must be reduced. Strong magnitude never overrides weak, stale, or retrieval-only evidence. If provenance cannot be quantified, status is PARTIAL/INSUFFICIENT, never VERIFIED.
+A component with `provenance_status=RETRIEVED_ONLY`, or missing official release/vintage timestamps, cannot support a full point-in-time claim. The source manifest must flag it and confidence must be reduced. Strong magnitude never overrides weak, stale, or retrieval-only evidence. The current normalizer still labels observations RETRIEVED_ONLY where official release/vintage timestamps are unavailable; it does not manufacture timestamps. If provenance cannot be quantified, status is PARTIAL/INSUFFICIENT, never VERIFIED.
 
 ## Outcome horizons
 Existing 1/5/20 outcomes remain unchanged under their original model version. New calculations use `ECB_REFERENCE_OUTCOME_V2` and horizons 1/3/5/20. The new version adds 3 days and does not update, delete or relabel V1 rows. MFE/MAE remain null when only daily reference closes exist.
@@ -47,4 +47,4 @@ Existing 1/5/20 outcomes remain unchanged under their original model version. Ne
 Global kill switch, Sovereign Shield, strategy validation gates, `allowedToTrade`, and risk/lockout fields are advisory research/monitoring semantics in MacroLync. Existing integrations remain for compatibility and are marked deprecated/advisory, not execution authority. Each EA decides locally whether/how to enforce its policy. MacroLync never places, modifies or closes trades.
 
 ## Reversibility
-The migration is additive and has a paired rollback script. Rollback drops only the new provider-health table and five new columns; it retains all existing score/outcome rows. Restore the previous immutability function from the preceding snapshot-manifest migration when rolling back the new guard.
+The migration is additive and has a paired rollback script. Rollback drops only the new provider-health table and five new columns; it retains all existing score/outcome rows. The migration preserves the existing unconditional append-only guard: every UPDATE and DELETE is rejected, including changes to the five new metadata fields. The paired rollback restores the prior function definition.
