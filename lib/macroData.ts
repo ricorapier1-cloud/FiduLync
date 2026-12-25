@@ -1036,6 +1036,12 @@ type ProviderMeasurement<T> = {
 };
 
 function unwrapProviderResult<T>(
+  result: PromiseSettledResult<ProviderMeasurement<T>>,
+): PromiseSettledResult<T>;
+function unwrapProviderResult<T>(
+  result: PromiseSettledResult<ProviderMeasurement<T> | null>,
+): PromiseSettledResult<T | null>;
+function unwrapProviderResult<T>(
   result: PromiseSettledResult<ProviderMeasurement<T> | null>,
 ): PromiseSettledResult<T | null> {
   if (result.status === 'rejected') return result;
@@ -1195,13 +1201,13 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   ] as const);
   const fredResult = unwrapProviderResult(fredMeasured);
   const fredG8YieldResult = unwrapProviderResult(fredG8YieldMeasured);
-  const finnhubResult = unwrapProviderResult(finnhubMeasured);
+  const finnhubResult = unwrapProviderResult<CalendarFeedData>(finnhubMeasured);
   const alphaResult = unwrapProviderResult(alphaMeasured);
-  const fmpResult = unwrapProviderResult(fmpMeasured);
+  const fmpResult = unwrapProviderResult<CalendarFeedData>(fmpMeasured);
   const cotResult = unwrapProviderResult(cotMeasured);
   const frankfurterResult = unwrapProviderResult(frankfurterMeasured);
-  const calendarResult = unwrapProviderResult(calendarMeasured);
-  const showMyTradesResult = unwrapProviderResult(showMyTradesMeasured);
+  const calendarResult = unwrapProviderResult<CalendarFeedData>(calendarMeasured);
+  const showMyTradesResult = unwrapProviderResult<CalendarFeedData>(showMyTradesMeasured);
   const ecbResult = unwrapProviderResult(ecbMeasured);
   const bocResult = unwrapProviderResult(bocMeasured);
   const bocYieldResult = unwrapProviderResult(bocYieldMeasured);
@@ -1212,7 +1218,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   const bisResult = unwrapProviderResult(bisMeasured);
   const riksbankResult = unwrapProviderResult(riksbankMeasured);
   const norgesBankResult = unwrapProviderResult(norgesBankMeasured);
-  const eiaResult = unwrapProviderResult(eiaMeasured);
+  const eiaResult = unwrapProviderResult<NonNullable<MacroSnapshot['energyMarkets']>>(eiaMeasured);
   const treasuryResult = unwrapProviderResult(treasuryMeasured);
   const vixResult = unwrapProviderResult(vixMeasured);
   snapshot.providerLatencyMs = providerLatencyMs;
