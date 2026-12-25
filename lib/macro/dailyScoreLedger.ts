@@ -44,6 +44,11 @@ type LedgerRow = {
   price_source: string | null;
   price_reference_date: string | null;
   price_retrieved_at_utc: string | null;
+  risk_multiplier: number | null;
+  lockout_until_utc: string | null;
+  falsification: string[];
+  freshness_summary: Record<string, unknown>;
+  confidence_penalties: string[];
 };
 
 export type DailyScoreLedgerResult = {
@@ -284,6 +289,11 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     price_source: identity.pairPrice !== null && typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
     price_reference_date: identity.pairPrice !== null && typeof identity.priceEvidence?.referenceDate === 'string' ? identity.priceEvidence.referenceDate : null,
     price_retrieved_at_utc: identity.pairPrice !== null && typeof identity.priceEvidence?.retrievedAtUtc === 'string' ? identity.priceEvidence.retrievedAtUtc : null,
+    risk_multiplier: null,
+    lockout_until_utc: null,
+    falsification: dossier.invalidationTriggers,
+    freshness_summary: { status: retrievedOnlyCount > 0 ? 'PARTIAL' : 'UNVERIFIED', observations: manifestObservations.length, retrievedOnlyCount },
+    confidence_penalties: retrievedOnlyCount > 0 ? ['RETRIEVED_ONLY_OR_OFFICIAL_TIMESTAMP_MISSING'] : [],
     coverage_pct: coveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
@@ -365,6 +375,11 @@ function buildGoldRow(
     price_source: identity.pairPrice !== null && typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
     price_reference_date: typeof identity.priceEvidence?.referenceDate === 'string' ? identity.priceEvidence.referenceDate : null,
     price_retrieved_at_utc: typeof identity.priceEvidence?.retrievedAtUtc === 'string' ? identity.priceEvidence.retrievedAtUtc : null,
+    risk_multiplier: null,
+    lockout_until_utc: null,
+    falsification: gold.invalidationTriggers,
+    freshness_summary: { status: retrievedOnlyCount > 0 ? 'PARTIAL' : 'UNVERIFIED', observations: manifestObservations.length, retrievedOnlyCount },
+    confidence_penalties: retrievedOnlyCount > 0 ? ['RETRIEVED_ONLY_OR_OFFICIAL_TIMESTAMP_MISSING'] : [],
     coverage_pct: gold.evidenceCoveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
