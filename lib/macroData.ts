@@ -1100,7 +1100,7 @@ async function recordProviderMeasurement<T>(
   }
 }
 
-function measureProvider<T>(
+async function measureProvider<T>(
   latencies: Record<string, number>,
   name: string,
   request: Promise<T>,
