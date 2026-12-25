@@ -1,5 +1,5 @@
-\\set ON_ERROR_STOP on
-\\echo '=== MacroLync Step 2 isolated PostgreSQL migration + rollback verification ==='
+\set ON_ERROR_STOP on
+\echo '=== MacroLync Step 2 isolated PostgreSQL migration + rollback verification ==='
 select version();
 
 create extension if not exists pgcrypto;
@@ -17,7 +17,7 @@ create table public.macro_observations (
   provider text not null check (length(provider) between 1 and 80),
   series_id text not null check (length(series_id) between 1 and 160),
   region_code text not null check (length(region_code) between 2 and 12),
-  observation_period date not null, value numeric, unit text,
+  observation_period date not null, value numeric not null, unit text,
   observation_at timestamptz not null, released_at timestamptz not null,
   retrieved_at timestamptz not null default now(), vintage_at timestamptz,
   revision_at timestamptz, source_url text,
@@ -39,8 +39,11 @@ create table public.feed_health_events (
   created_at timestamptz not null default now()
 );
 
--- Ledger fixture retains the production-required columns used by Step 2 and
--- current writer contracts; omitted columns are listed in the report.
+-- Ledger fixture retains every production ledger column in the migration chain
+-- needed for inserts, row snapshots, and the guard. Non-Step-2 indexes, RLS
+-- policies/grants, ancillary checks and related outcome tables are intentionally
+-- omitted: Step 2/rollback do not read or mutate them. The production CHECK
+-- constraints on symbol/enums/score ranges and ancillary indexes are not cloned.
 create table public.macrolinc_daily_score_ledger (
   id uuid primary key default gen_random_uuid(),
   score_date date not null, symbol text not null, model_version text not null,
@@ -108,8 +111,8 @@ do $$ begin
   raise notice 'PASS fixture: 2 historical ledger rows inserted; macro/feed fixture tables present';
 end $$;
 
-\\echo '=== APPLY STEP 2 MIGRATION ==='
-\\ir ../../supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql
+\echo '=== APPLY STEP 2 MIGRATION ==='
+\ir ../../supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql
 
 do $$
 declare n int;
@@ -174,8 +177,8 @@ do $$ begin
   raise notice 'PASS Step 2 publication: UPDATE of new row rejected';
 end $$;
 
-\\echo '=== APPLY STEP 2 ROLLBACK ==='
-\\ir ../../supabase/rollbacks/20261225090000_macrolinc_step2_provider_health_ledger_down.sql
+\echo '=== APPLY STEP 2 ROLLBACK ==='
+\ir ../../supabase/rollbacks/20261225090000_macrolinc_step2_provider_health_ledger_down.sql
 
 do $$
 declare n int;
