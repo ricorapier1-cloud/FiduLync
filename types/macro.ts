@@ -28,6 +28,16 @@ export type ConfidenceLevel =
   | 'LOW'
   | 'INSUFFICIENT_EVIDENCE';
 
+/** Canonical provider availability states; all internal values are uppercase. */
+export type ProviderOperationalStatus =
+  | 'HEALTHY'
+  | 'SUPPLEMENTED'
+  | 'DEGRADED'
+  | 'OFFLINE'
+  | 'UNCONFIGURED'
+  | 'PERMISSION_REQUIRED'
+  | 'STANDBY';
+
 export type MacroCurrency = {
   code: string;
   centralBank: string;
@@ -173,7 +183,7 @@ export type PairDossier = {
 export type ProviderStatus = {
   name: string;
   endpoint: string;
-  status: 'HEALTHY' | 'SUPPLEMENTED' | 'DEGRADED' | 'OFFLINE' | 'UNCONFIGURED' | 'PERMISSION_REQUIRED' | 'STANDBY';
+  status: ProviderOperationalStatus;
   summary?: string;
   detail?: string;
   nextAction?: string;
