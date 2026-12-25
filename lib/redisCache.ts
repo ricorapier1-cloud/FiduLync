@@ -6,7 +6,9 @@ import { Redis } from '@upstash/redis';
 type CacheEntry<T> = {
   value: T;
   expiresAt: number;
+  upstreamFetchedAt: string | null;
 };
+type CacheResult<T> = { value: T; dataOrigin: 'UPSTREAM' | 'CACHE'; upstreamFetchedAt: string | null; cacheHitAt: string | null };
 
 const memoryCache = new Map<string, CacheEntry<unknown>>();
 const staleMemoryCache = new Map<string, unknown>();
@@ -45,20 +47,22 @@ async function loadCachedData<T>(
   fetchFn: () => Promise<T>,
   ttl: number,
   forceRefresh = false,
-): Promise<T> {
+): Promise<CacheResult<T>> {
   const now = Date.now();
   const cached = memoryCache.get(key) as CacheEntry<T> | undefined;
   const redis = getRedisClient();
 
-  if (!forceRefresh && cached?.expiresAt && cached.expiresAt > now) return cached.value;
+  if (!forceRefresh && cached?.expiresAt && cached.expiresAt > now) return { value: cached.value as T, dataOrigin: 'CACHE', upstreamFetchedAt: cached.upstreamFetchedAt, cacheHitAt: new Date(now).toISOString() };
 
   if (!forceRefresh && redis) {
     try {
       const value = await redis.get<T>(key);
       if (value !== null) {
-        memoryCache.set(key, { value, expiresAt: now + ttl * 1000 });
+        const metadata = await redis.get<{ upstreamFetchedAt?: string }>(`${key}:metadata`).catch(() => null);
+        const upstreamFetchedAt = metadata?.upstreamFetchedAt ?? null;
+        memoryCache.set(key, { value, expiresAt: now + ttl * 1000, upstreamFetchedAt });
         staleMemoryCache.set(key, value);
-        return value;
+        return { value, dataOrigin: 'CACHE', upstreamFetchedAt, cacheHitAt: new Date(now).toISOString() };
       }
     } catch (error) {
       warnOnce('read-failure', 'Upstash cache read failed; fetching the upstream value.', error);
@@ -76,8 +80,10 @@ async function loadCachedData<T>(
         const staleValue = await redis.get<T>(`${key}:stale`);
         if (staleValue !== null) {
           staleMemoryCache.set(key, staleValue);
-          memoryCache.set(key, { value: staleValue, expiresAt: now + Math.min(ttl, 5) * 1000 });
-          return staleValue;
+          const metadata = await redis.get<{ upstreamFetchedAt?: string }>(`${key}:metadata`).catch(() => null);
+          const upstreamFetchedAt = metadata?.upstreamFetchedAt ?? null;
+          memoryCache.set(key, { value: staleValue, expiresAt: now + Math.min(ttl, 5) * 1000, upstreamFetchedAt });
+          return { value: staleValue, dataOrigin: 'CACHE', upstreamFetchedAt, cacheHitAt: new Date(now).toISOString() };
         }
       }
     } catch (error) {
@@ -87,23 +93,26 @@ async function loadCachedData<T>(
 
   try {
     const value = await fetchFn();
-    memoryCache.set(key, { value, expiresAt: Date.now() + ttl * 1000 });
+    const upstreamFetchedAt = new Date().toISOString();
+    memoryCache.set(key, { value, expiresAt: Date.now() + ttl * 1000, upstreamFetchedAt });
     staleMemoryCache.set(key, value);
 
     if (redis) {
       try {
         await redis.set(key, value, { ex: ttl });
         await redis.set(`${key}:stale`, value, { ex: Math.max(ttl * 24, 86_400) });
+        await redis.set(`${key}:metadata`, { upstreamFetchedAt }, { ex: Math.max(ttl * 24, 86_400) });
       } catch (error) {
         warnOnce('write-failure', 'Upstash cache write failed; retaining the in-process value.', error);
       }
     }
-    return value;
+    return { value, dataOrigin: 'UPSTREAM', upstreamFetchedAt, cacheHitAt: null };
   } catch (error) {
     const staleMemoryValue = staleMemoryCache.get(key) as T | undefined;
     if (staleMemoryValue !== undefined) {
       warnOnce(`fetch-failure:${key}`, `Upstream request failed for ${key}; serving the in-process snapshot.`, error);
-      return staleMemoryValue;
+      const cachedEntry = memoryCache.get(key) as CacheEntry<T> | undefined;
+      return { value: staleMemoryValue, dataOrigin: 'CACHE', upstreamFetchedAt: cachedEntry?.upstreamFetchedAt ?? null, cacheHitAt: new Date().toISOString() };
     }
 
     if (redis) {
@@ -112,7 +121,8 @@ async function loadCachedData<T>(
         if (staleRedisValue !== null) {
           staleMemoryCache.set(key, staleRedisValue);
           warnOnce(`fetch-failure:${key}`, `Upstream request failed for ${key}; serving the Redis snapshot.`, error);
-          return staleRedisValue;
+          const metadata = await redis.get<{ upstreamFetchedAt?: string }>(`${key}:metadata`).catch(() => null);
+          return { value: staleRedisValue, dataOrigin: 'CACHE', upstreamFetchedAt: metadata?.upstreamFetchedAt ?? null, cacheHitAt: new Date().toISOString() };
         }
       } catch (cacheError) {
         warnOnce('stale-read-failure', 'Upstash stale snapshot read failed.', cacheError);
@@ -134,12 +144,12 @@ async function loadCachedData<T>(
   }
 }
 
-export function getCachedData<T>(
+export function getCachedDataWithMetadata<T>(
   key: string,
   fetchFn: () => Promise<T>,
   ttl: number,
   forceRefresh = false,
-): Promise<T> {
+): Promise<CacheResult<T>> {
   const pending = inFlight.get(key);
   if (pending) return pending as Promise<T>;
 
@@ -150,13 +160,17 @@ export function getCachedData<T>(
   });
 }
 
+export function getCachedData<T>(key: string, fetchFn: () => Promise<T>, ttl: number, forceRefresh = false): Promise<T> {
+  return getCachedDataWithMetadata(key, fetchFn, ttl, forceRefresh).then((result) => result.value);
+}
+
 export async function deleteCachedData(key: string): Promise<void> {
   memoryCache.delete(key);
   staleMemoryCache.delete(key);
   const redis = getRedisClient();
   if (!redis) return;
   try {
-    await redis.del(key, `${key}:stale`, `${key}:refresh-lock`);
+    await redis.del(key, `${key}:stale`, `${key}:refresh-lock`, `${key}:metadata`);
   } catch (error) {
     warnOnce(`delete-failure:${key}`, `Upstash cache cleanup failed for ${key}.`, error);
   }
