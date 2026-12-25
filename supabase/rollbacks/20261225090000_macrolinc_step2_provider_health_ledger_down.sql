@@ -29,11 +29,11 @@ alter table public.macrolinc_daily_score_ledger
 
 -- Exact pre-Step-2 production definition captured from the live database.
 -- This unconditional guard rejects EVERY UPDATE and EVERY DELETE.
-create or replace function public.macrolinc_guard_daily_score_prediction_immutability()
- returns trigger
- language plpgsql
- set search_path to ''
-as $function$
+CREATE OR REPLACE FUNCTION public.macrolinc_guard_daily_score_prediction_immutability()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
 begin
   if tg_op = 'DELETE' then
     raise exception 'Daily score ledger rows cannot be deleted';
