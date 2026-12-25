@@ -10,7 +10,7 @@ import {
   getRiksbankPolicyRate,
   getNorgesBankPolicyRate,
 } from '@/lib/internationalMacro';
-import { getCachedData, getCachedDataWithMetadata, isCacheResult, type CacheResult } from '@/lib/redisCache';
+import { getCachedData, getCachedDataWithMetadata, type CacheResult } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
 import { recordProviderHealth } from '@/lib/macro/providerHealthMonitor';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
@@ -1042,31 +1042,22 @@ function unwrapProviderResult<T>(
   return { status: 'fulfilled', value: result.value === null ? null : result.value.value };
 }
 
-function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<CacheResult<T>>): Promise<ProviderMeasurement<T>>;
-function measureProvider<T>(latencies: Record<string, number>, name: string, request: Promise<T>): Promise<ProviderMeasurement<T>>;
-async function measureProvider<T>(
+async function recordProviderMeasurement<T>(
   latencies: Record<string, number>,
   name: string,
-  request: Promise<T | CacheResult<T>>,
+  request: Promise<ProviderMeasurement<T>>,
 ): Promise<ProviderMeasurement<T>> {
   const startedAt = performance.now();
   const attemptedAt = new Date().toISOString();
   const health = PROVIDER_HEALTH_META[name];
   try {
-    const rawResult = await request;
-    const cacheResult = isCacheResult<T>(rawResult) ? rawResult : null;
-    const value = cacheResult ? cacheResult.value : rawResult;
-    const measurement: ProviderMeasurement<T> = {
-      value,
-      date: latestProviderObservationDate(value),
-      dataOrigin: cacheResult?.dataOrigin ?? 'UPSTREAM',
-      upstreamFetchedAt: cacheResult?.upstreamFetchedAt ?? (cacheResult ? null : attemptedAt),
-      cacheHitAt: cacheResult?.cacheHitAt ?? null,
-    };
+    const measurement = await request;
     if (health) {
       try {
         await recordProviderHealth({
-          provider: name, domain: health.domain, tier: health.tier,
+          provider: name,
+          domain: health.domain,
+          tier: health.tier,
           attemptedAt,
           succeededAt: measurement.dataOrigin === 'UPSTREAM' ? measurement.upstreamFetchedAt : null,
           dataOrigin: measurement.dataOrigin,
@@ -1084,8 +1075,11 @@ async function measureProvider<T>(
     if (health) {
       try {
         await recordProviderHealth({
-          provider: name, domain: health.domain, tier: health.tier,
-          attemptedAt, succeededAt: null,
+          provider: name,
+          domain: health.domain,
+          tier: health.tier,
+          attemptedAt,
+          succeededAt: null,
           dataOrigin: 'UNKNOWN',
           expectedFrequency: health.frequency,
           error: error instanceof Error ? error.message.slice(0, 500) : 'PROVIDER_REQUEST_FAILED',
@@ -1098,6 +1092,34 @@ async function measureProvider<T>(
   } finally {
     latencies[name] = Math.max(0, Math.round(performance.now() - startedAt));
   }
+}
+
+function measureProvider<T>(
+  latencies: Record<string, number>,
+  name: string,
+  request: Promise<T>,
+): Promise<ProviderMeasurement<T>> {
+  return recordProviderMeasurement(latencies, name, request.then((value) => ({
+    value,
+    date: latestProviderObservationDate(value),
+    dataOrigin: 'UPSTREAM',
+    upstreamFetchedAt: new Date().toISOString(),
+    cacheHitAt: null,
+  })));
+}
+
+function measureCachedProvider<T>(
+  latencies: Record<string, number>,
+  name: string,
+  request: Promise<CacheResult<T>>,
+): Promise<ProviderMeasurement<T>> {
+  return recordProviderMeasurement(latencies, name, request.then((cached) => ({
+    value: cached.value,
+    date: latestProviderObservationDate(cached.value),
+    dataOrigin: cached.dataOrigin,
+    upstreamFetchedAt: cached.upstreamFetchedAt,
+    cacheHitAt: cached.cacheHitAt,
+  })));
 }
 
 const G8_CENTRAL_BANKS: Record<string, string> = {
@@ -1162,14 +1184,14 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaYieldCurve()),
     measureProvider(providerLatencyMs, 'BOE', getBankOfEnglandPolicyRate()),
     measureProvider(providerLatencyMs, 'WORLD_BANK', getWorldBankG10Inflation()),
-    measureProvider(providerLatencyMs, 'BLS', getCachedDataWithMetadata('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
+    measureCachedProvider(providerLatencyMs, 'BLS', getCachedDataWithMetadata('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
     process.env.BEA_API_KEY?.trim() ? measureProvider(providerLatencyMs, 'BEA', getBeaRealGdpYoY(process.env.BEA_API_KEY.trim())) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'BIS', getBisG8MacroInputs()),
     measureProvider(providerLatencyMs, 'RIKSBANK', getRiksbankPolicyRate()),
     measureProvider(providerLatencyMs, 'NORGES_BANK', getNorgesBankPolicyRate()),
     eiaApiKey ? measureProvider(providerLatencyMs, 'EIA', getEiaEnergyMarkets(eiaApiKey)) : Promise.resolve(null),
-    measureProvider(providerLatencyMs, 'TREASURY', getCachedDataWithMetadata('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
-    measureProvider(providerLatencyMs, 'CBOE', getCachedDataWithMetadata('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
+    measureCachedProvider(providerLatencyMs, 'TREASURY', getCachedDataWithMetadata('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
+    measureCachedProvider(providerLatencyMs, 'CBOE', getCachedDataWithMetadata('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
   ] as const);
   const fredResult = unwrapProviderResult(fredMeasured);
   const fredG8YieldResult = unwrapProviderResult(fredG8YieldMeasured);
