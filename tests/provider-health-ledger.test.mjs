@@ -59,3 +59,30 @@ test('retrieval-only manifest provenance cannot retain high confidence', () => {
 test('execution governance is documented as advisory and EA-enforced', () => {
   assert.ok(read('../docs/MACROLYNC_STEP2_PROVIDER_HEALTH_AND_LEDGER.md').includes('Each EA decides locally'));
 });
+
+test('cache boundary records CACHE_HIT without advancing upstream success timestamp', () => {
+  const cache = read('../lib/redisCache.ts');
+  const monitor = read('../lib/macro/providerHealthMonitor.ts');
+  const adapters = read('../lib/macroData.ts');
+  assert.ok(cache.includes("dataOrigin: 'CACHE'"));
+  assert.ok(cache.includes("dataOrigin: 'UPSTREAM'"));
+  assert.ok(cache.includes('upstreamFetchedAt'));
+  assert.ok(cache.includes('cacheHitAt'));
+  assert.ok(monitor.includes("dataOrigin === 'UPSTREAM'"));
+  assert.ok(monitor.includes("dataOrigin === 'CACHE'"));
+  assert.ok(monitor.includes('last_upstream_success_at: upstreamSuccessAt'));
+  assert.ok(monitor.includes('last_cache_hit_at: cacheHitAt'));
+  assert.ok(adapters.includes('getCachedDataWithMetadata'));
+});
+test('all six confidence and risk-multiplier policy cases are exact; unknown fails conservative', async () => {
+  const { evaluateScoreConfidencePolicy: evaluate } = await import('../lib/macro/scoreConfidencePolicy.ts');
+  const run = (score, componentFreshness, extra = {}) => evaluate({ score, componentFreshness, baseStrong: true, providerDown: false, scoreExpired: false, ...extra });
+  assert.deepEqual(run(70, ['FRESH_OFFICIAL']), { confidence: 'HIGH', riskMultiplier: 1, penalties: [] });
+  assert.deepEqual(run(70, ['RETRIEVED_ONLY']), { confidence: 'LOW', riskMultiplier: 0.5, penalties: ['RETRIEVED_ONLY'] });
+  assert.deepEqual(run(70, ['STALE']), { confidence: 'LOW', riskMultiplier: 0.5, penalties: ['STALE_DAILY_SOURCE'] });
+  assert.deepEqual(run(70, ['STALE','RETRIEVED_ONLY']), { confidence: 'VERY_LOW', riskMultiplier: 0.25, penalties: ['STALE_AND_RETRIEVED_ONLY'] });
+  assert.deepEqual(run(70, ['FRESH_OFFICIAL'], { providerDown: true }), { confidence: 'STALE', riskMultiplier: 0, penalties: ['PROVIDER_DOWN_OR_SCORE_EXPIRED'] });
+  assert.deepEqual(run(20, ['FRESH_OFFICIAL']), { confidence: 'NEUTRAL', riskMultiplier: 0.25, penalties: ['ABSOLUTE_SCORE_BELOW_25'] });
+  assert.equal(run(70, ['UNKNOWN']).confidence, 'LOW');
+  assert.equal(run(70, ['UNKNOWN']).riskMultiplier, 0.5);
+});
