@@ -22,7 +22,7 @@ test('provider freshness thresholds are cadence-specific and future data fails c
 test('outcome V2 adds 3-day horizon without rewriting prior version rows', () => {
   const source = read('../lib/macro/scoreOutcomes.ts');
   assert.match(source, /OUTCOME_MODEL_VERSION = 'ECB_REFERENCE_OUTCOME_V2'/);
-  assert.match(source, /SCORE_OUTCOME_HORIZONS = \\[1, 3, 5, 20\\]/);
+  assert.ok(source.includes('SCORE_OUTCOME_HORIZONS = [1, 3, 5, 20]'));
   assert.match(source, /ignoreDuplicates: true/);
 });
 
@@ -32,8 +32,9 @@ test('ledger prediction fields, including Step 2 metadata, are immutable in SQL'
     assert.match(sql, new RegExp(`new\\.${field}`));
     assert.match(sql, new RegExp(`old\\.${field}`));
   }
-  assert.match(sql, /tg_op = 'DELETE'[\\s\\S]*cannot be deleted/);
-  assert.match(sql, /append a linked correction/);
+  assert.ok(sql.includes("tg_op = 'DELETE'"));
+  assert.ok(sql.includes('cannot be deleted'));
+  assert.ok(sql.includes('append a linked correction'));
   assert.match(sql, /enable row level security/i);
 });
 
