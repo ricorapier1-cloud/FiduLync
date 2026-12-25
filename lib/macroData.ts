@@ -10,7 +10,7 @@ import {
   getRiksbankPolicyRate,
   getNorgesBankPolicyRate,
 } from '@/lib/internationalMacro';
-import { getCachedData } from '@/lib/redisCache';
+import { getCachedData, getCachedDataWithMetadata } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
 import { recordProviderHealth } from '@/lib/macro/providerHealthMonitor';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
@@ -1032,12 +1032,15 @@ async function measureProvider<T>(latencies: Record<string, number>, name: strin
   const attemptedAt = new Date().toISOString();
   const health = PROVIDER_HEALTH_META[name];
   try {
-    const result = await request;
+    const rawResult = await request;
+    const cacheResult = isRecord(rawResult) && 'dataOrigin' in rawResult && 'value' in rawResult ? rawResult as { value: T; dataOrigin: 'UPSTREAM' | 'CACHE' | 'UNKNOWN'; upstreamFetchedAt: string | null; cacheHitAt: string | null } : null;
+    const result = cacheResult ? cacheResult.value : rawResult as T;
     if (health) {
       try {
         await recordProviderHealth({
           provider: name, domain: health.domain, tier: health.tier,
-          attemptedAt, succeededAt: new Date().toISOString(),
+          attemptedAt, succeededAt: cacheResult?.dataOrigin === 'UPSTREAM' ? cacheResult.upstreamFetchedAt : null,
+          dataOrigin: cacheResult?.dataOrigin ?? 'UPSTREAM', upstreamFetchedAt: cacheResult?.upstreamFetchedAt ?? new Date().toISOString(), cacheHitAt: cacheResult?.cacheHitAt ?? null,
           lastObservationDate: latestProviderObservationDate(result),
           expectedFrequency: health.frequency,
         });
@@ -1127,14 +1130,14 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaYieldCurve()),
     measureProvider(providerLatencyMs, 'BOE', getBankOfEnglandPolicyRate()),
     measureProvider(providerLatencyMs, 'WORLD_BANK', getWorldBankG10Inflation()),
-    measureProvider(providerLatencyMs, 'BLS', getCachedData('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
+    measureProvider(providerLatencyMs, 'BLS', getCachedDataWithMetadata('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),
     process.env.BEA_API_KEY?.trim() ? measureProvider(providerLatencyMs, 'BEA', getBeaRealGdpYoY(process.env.BEA_API_KEY.trim())) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'BIS', getBisG8MacroInputs()),
     measureProvider(providerLatencyMs, 'RIKSBANK', getRiksbankPolicyRate()),
     measureProvider(providerLatencyMs, 'NORGES_BANK', getNorgesBankPolicyRate()),
     eiaApiKey ? measureProvider(providerLatencyMs, 'EIA', getEiaEnergyMarkets(eiaApiKey)) : Promise.resolve(null),
-    measureProvider(providerLatencyMs, 'TREASURY', getCachedData('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
-    measureProvider(providerLatencyMs, 'CBOE', getCachedData('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
+    measureProvider(providerLatencyMs, 'TREASURY', getCachedDataWithMetadata('macro:us-treasury-yields-history-v2', getTreasuryYieldData, 60 * 60)),
+    measureProvider(providerLatencyMs, 'CBOE', getCachedDataWithMetadata('macro:cboe-vix-history-v1', getCboeVixHistory, 60 * 60)),
   ]);
   snapshot.providerLatencyMs = providerLatencyMs;
   snapshot.calendarLatencyMs = calendarResult.status === 'fulfilled' ? calendarResult.value.latencyMs
