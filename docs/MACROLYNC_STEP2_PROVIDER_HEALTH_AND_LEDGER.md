@@ -62,3 +62,31 @@ Captured from the connected production database on 2026-12-26 before Step 2 migr
 The rollback uses `CREATE OR REPLACE FUNCTION` on the same function identity. This preserves the existing trigger binding; the rollback does not drop or recreate the trigger. The function raises on all DELETE operations and all UPDATE operations without inspecting changed columns, then returns NEW only for other trigger operations.
 
 **Test limitation:** only the connected production Supabase project was available; no isolated staging/local database was available through the connected project list. No migration/rollback transaction was run against production. Therefore the rollback correction has static review evidence, not an executed migration-plus-rollback proof. Before production migration approval, run the migration and rollback integration test against an isolated PostgreSQL/Supabase database and verify table/column removal, unchanged row counts, and rejected UPDATE/DELETE.
+
+### Captured production function definition
+
+The following is the exact `pg_get_functiondef(...)` output captured before Step 2. Its MD5 is recorded above.
+
+```sql
+CREATE OR REPLACE FUNCTION public.macrolinc_guard_daily_score_prediction_immutability()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  if tg_op = 'DELETE' then
+    raise exception 'Daily score ledger rows cannot be deleted';
+  end if;
+  if tg_op = 'UPDATE' then
+    raise exception 'Daily score ledger is append-only; insert a linked correction and store outcomes separately';
+  end if;
+  return new;
+end;
+$function$
+```
+
+The bound trigger definition captured from PostgreSQL was:
+
+```sql
+CREATE TRIGGER macrolinc_daily_score_prediction_immutable BEFORE DELETE OR UPDATE ON macrolinc_daily_score_ledger FOR EACH ROW EXECUTE FUNCTION macrolinc_guard_daily_score_prediction_immutability()
+```
