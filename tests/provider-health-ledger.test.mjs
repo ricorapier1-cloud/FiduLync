@@ -51,9 +51,10 @@ test('retrieval-only manifest provenance cannot retain high confidence', () => {
   const ledger = read('../lib/macro/dailyScoreLedger.ts');
   assert.ok(ledger.includes("provenanceStatus: 'RETRIEVED_ONLY'"));
   assert.ok(ledger.includes('officialReleaseTimestamp == null || item.vintageTimestamp == null'));
-  assert.ok(ledger.includes("retrievedOnlyCount > 0 && dossier.confidence !== 'INSUFFICIENT_EVIDENCE'"));
+  assert.ok(ledger.includes('evaluateScoreConfidencePolicy'));
+  assert.ok(ledger.includes('classifyScoreComponentFreshness'));
   assert.ok(ledger.includes("confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL'"));
-  assert.ok(ledger.includes("confidence_penalties: retrievedOnlyCount > 0"));
+  assert.ok(ledger.includes('confidence_penalties: policy.penalties'));
 });
 
 test('execution governance is documented as advisory and EA-enforced', () => {
