@@ -1,0 +1,56 @@
+name: MacroLync Step 2 Isolated Migration Verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql'
+      - 'supabase/rollbacks/20261225090000_macrolinc_step2_provider_health_ledger_down.sql'
+      - 'tests/sql/macrolinc_step2_runtime_verification.sql'
+      - '.github/workflows/macrolinc-step2-postgres-verification.yml'
+  push:
+    branches: [step2-provider-health-ledger-review]
+    paths:
+      - 'supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql'
+      - 'supabase/rollbacks/20261225090000_macrolinc_step2_provider_health_ledger_down.sql'
+      - 'tests/sql/macrolinc_step2_runtime_verification.sql'
+      - '.github/workflows/macrolinc-step2-postgres-verification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-migration-rollback:
+    name: PostgreSQL isolated migration and rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: macrolinc_step2_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d macrolinc_step2_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: macrolinc_step2_test
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - name: Checkout exact PR commit
+        uses: actions/checkout@v4
+      - name: Report PostgreSQL version
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -c 'select version();'
+      - name: Execute fixture, migration, assertions, and rollback
+        run: psql --no-psqlrc -X -v ON_ERROR_STOP=1 -f tests/sql/macrolinc_step2_runtime_verification.sql
+      - name: Confirm successful completion
+        run: echo "Isolated Step 2 migration + rollback verification completed successfully."
