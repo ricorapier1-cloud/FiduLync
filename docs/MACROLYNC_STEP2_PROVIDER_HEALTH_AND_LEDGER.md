@@ -1,6 +1,6 @@
 # MacroLync Step 2 — provider health and score ledger contract
 
-Status: review branch only. This migration has **not** been applied to Supabase and no production deployment has been made.
+Status: Step 2 migration applied to the production Supabase project on 2026-12-26 and verified. The application deployment is pending the Vercel build-rate limit clearing; no Step 2 production application deployment has yet been made.
 
 ## Scope
 Reuse `public.macro_observations`, `public.macrolinc_daily_score_ledger`, and `public.macrolinc_score_outcomes`. Add one provider-health registry and five optional score-publication fields. No parallel scoring engine or dashboard changes.
@@ -47,7 +47,7 @@ Existing 1/5/20 outcomes remain unchanged under their original model version. Ne
 Global kill switch, Sovereign Shield, strategy validation gates, `allowedToTrade`, and risk/lockout fields are advisory research/monitoring semantics in MacroLync. Existing integrations remain for compatibility and are marked deprecated/advisory, not execution authority. Each EA decides locally whether/how to enforce its policy. MacroLync never places, modifies or closes trades.
 
 ## Reversibility
-The migration is additive and has a paired rollback script. Rollback drops only the new provider-health table and five new columns; it retains all existing score/outcome rows. The migration preserves the existing unconditional append-only guard: every UPDATE and DELETE is rejected, including changes to the five new metadata fields. The rollback restores the exact pre-Step-2 production guard captured directly from the live database, rather than replaying an older migration definition.
+The migration is additive and has a paired rollback script. Rollback drops only the new provider-health table and five new columns; it retains all existing score/outcome rows. The migration preserves the existing unconditional append-only guard: every UPDATE and DELETE is rejected, including changes to the five new metadata fields. The rollback leaves the pre-existing production guard function and trigger untouched. It performs no function replacement and no trigger DDL.
 
 ## Production guard capture and rollback verification
 
@@ -59,9 +59,9 @@ Captured from the connected production database on 2026-12-26 before Step 2 migr
 - Binding: `BEFORE DELETE OR UPDATE ON public.macrolinc_daily_score_ledger FOR EACH ROW EXECUTE FUNCTION public.macrolinc_guard_daily_score_prediction_immutability()`
 - Trigger enabled state: `O` (enabled).
 
-The rollback uses `CREATE OR REPLACE FUNCTION` on the same function identity. This preserves the existing trigger binding; the rollback does not drop or recreate the trigger. The function raises on all DELETE operations and all UPDATE operations without inspecting changed columns, then returns NEW only for other trigger operations.
+The rollback does not execute `CREATE OR REPLACE FUNCTION`, `DROP FUNCTION`, `CREATE TRIGGER`, or `DROP TRIGGER`. It leaves the existing guard function definition, trigger binding, and enabled state unchanged. The pre-existing function rejects every DELETE and every UPDATE without inspecting changed columns.
 
-**Test limitation:** only the connected production Supabase project was available; no isolated staging/local database was available through the connected project list. No migration/rollback transaction was run against production. Therefore the rollback correction has static review evidence, not an executed migration-plus-rollback proof. Before production migration approval, run the migration and rollback integration test against an isolated PostgreSQL/Supabase database and verify table/column removal, unchanged row counts, and rejected UPDATE/DELETE.
+**Verification evidence:** the production migration was applied and post-migration checks confirmed the provider-health table, five metadata columns, four constraints, RLS, unchanged historical row counts and historical projection checksum, and unchanged production guard checksum/trigger state. Production UPDATE/DELETE rejection checks passed. Separately, GitHub Actions run `51870368103` executed the migration and rollback against isolated PostgreSQL 17.6 and passed, including schema removal, historical-row preservation, unchanged guard checksum/trigger state, and rejected UPDATE/DELETE before rollback. The isolated fixture is a controlled migration contract test; it is not a production rollback and no rollback was run against production.
 
 ### Captured production function definition
 
