@@ -10,15 +10,27 @@ import { MACRO_CONTEXT_V1_SCHEMA_VERSION } from '@/types/desk';
 
 export const dynamic = 'force-dynamic';
 
+function getCronInvocationEvidence(req: Request, invokedAtUtc: string) {
+  const userAgent = req.headers.get('user-agent') ?? '';
+  return {
+    invoked_at_utc: invokedAtUtc,
+    vercel_cron_user_agent: userAgent.includes('vercel-cron/1.0'),
+    schedule: req.headers.get('x-vercel-cron-schedule'),
+  };
+}
+
 export async function GET(req: Request) {
+  const timestamp = new Date().toISOString();
+  const cronInvocation = getCronInvocationEvidence(req, timestamp);
   const authHeader = req.headers.get('authorization') ?? '';
   const cronSecret = process.env.CRON_SECRET?.trim() ?? '';
 
   if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+    console.warn('Macro telemetry cron authorization rejected:', JSON.stringify(cronInvocation));
     return NextResponse.json({ error: 'Unauthorized cron execution' }, { status: 401 });
   }
 
-  const timestamp = new Date().toISOString();
+  console.info('Macro telemetry cron invocation:', JSON.stringify(cronInvocation));
   let failed_stage = 'provider_snapshot';
   let snapshot: Awaited<ReturnType<typeof getMacroSnapshot>> | null = null;
   let persistence: Awaited<ReturnType<typeof persistMacroObservations>> | null = null;
@@ -34,6 +46,14 @@ export async function GET(req: Request) {
     const scoreSnapshotAtUtc = snapshot.asOf;
     const referencePrices = deriveEcbReferencePairPrices(snapshot, scoreSnapshotAtUtc);
     dailyScoreLedger = await persistDailyMacroScores(snapshot, new Date(scoreSnapshotAtUtc), referencePrices);
+    console.info('Macro score publication result:', JSON.stringify({
+      ...cronInvocation,
+      publication_status: dailyScoreLedger.status,
+      score_date: dailyScoreLedger.scoreDate,
+      attempted_rows: dailyScoreLedger.attemptedRows,
+      inserted_rows: dailyScoreLedger.insertedRows,
+      reason: dailyScoreLedger.reason ?? null,
+    }));
     failed_stage = 'score_outcomes';
     scoreOutcomes = storageConfigured
       ? await persistMaturedScoreOutcomes()
@@ -94,6 +114,7 @@ export async function GET(req: Request) {
       }));
       return NextResponse.json({
         status,
+        cron_invocation: cronInvocation,
         failed_stage: 'provider_snapshot',
         error_code,
         error_message,
@@ -124,6 +145,7 @@ export async function GET(req: Request) {
       }));
       return NextResponse.json({
         status: 'error',
+        cron_invocation: cronInvocation,
         failed_stage,
         error_code: firstFailure.error_code ?? 'PERSISTENCE_FAILED',
         error_message: firstFailure.error_message ?? 'Provider observation persistence failed.',
@@ -154,6 +176,7 @@ export async function GET(req: Request) {
     ].filter((reason): reason is string => reason !== null);
     return NextResponse.json({
       status,
+      cron_invocation: cronInvocation,
       message: status === 'partial'
         ? `Live macro observations refreshed with caveats: ${partialReasons.join(' ')}`
         : 'Live macro observations refreshed with verified 72-hour forward calendar coverage.',
@@ -172,12 +195,14 @@ export async function GET(req: Request) {
   } catch (error) {
     const metadata = getSafeErrorMetadata(error);
     console.error('Macro telemetry sync failed:', JSON.stringify({
+      cron_invocation: cronInvocation,
       failed_stage,
       ...metadata,
       provider_status: providerStatus,
     }));
     return NextResponse.json({
       status: 'error',
+      cron_invocation: cronInvocation,
       failed_stage,
       ...metadata,
       provider_status: providerStatus,
