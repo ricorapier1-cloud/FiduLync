@@ -2,16 +2,8 @@
 -- Review and back up before running. This removes only Step 2 additions.
 -- Historical score/outcome rows are retained; added metadata columns are dropped.
 --
--- Production pre-Step-2 guard captured 2026-12-26 from:
--- pg_get_functiondef('public.macrolinc_guard_daily_score_prediction_immutability()'::regprocedure)
--- MD5(pg_get_functiondef(...)): 8d3c0fd1ec53541d21ab6bb75c07650d
--- The exact production definition is restored below. Its trigger binding is
--- preserved by CREATE OR REPLACE (same function identity/OID); no trigger DDL
--- is needed. Captured binding:
--- BEFORE DELETE OR UPDATE ON public.macrolinc_daily_score_ledger
--- FOR EACH ROW EXECUTE FUNCTION public.macrolinc_guard_daily_score_prediction_immutability()
--- Trigger name: macrolinc_daily_score_prediction_immutable; enabled (O).
---
+-- The pre-existing production immutability function and trigger are deliberately
+-- untouched by this rollback. No function replacement or trigger DDL is performed.
 -- No historical score/outcome row is updated, deleted, or backfilled.
 
 drop table if exists public.macrolinc_provider_health;
@@ -27,20 +19,3 @@ alter table public.macrolinc_daily_score_ledger
   drop column if exists freshness_summary,
   drop column if exists confidence_penalties;
 
--- Exact pre-Step-2 production definition captured from the live database.
--- This unconditional guard rejects EVERY UPDATE and EVERY DELETE.
-CREATE OR REPLACE FUNCTION public.macrolinc_guard_daily_score_prediction_immutability()
- RETURNS trigger
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-begin
-  if tg_op = 'DELETE' then
-    raise exception 'Daily score ledger rows cannot be deleted';
-  end if;
-  if tg_op = 'UPDATE' then
-    raise exception 'Daily score ledger is append-only; insert a linked correction and store outcomes separately';
-  end if;
-  return new;
-end;
-$function$;
