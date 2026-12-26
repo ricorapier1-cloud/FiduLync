@@ -909,18 +909,45 @@ async function getCftcCot(): Promise<CotPosition[]> {
   }, 6 * 60 * 60);
 }
 
-function latestProviderObservationDate(value: unknown, depth = 0): string | null {
-  if (depth > 4 || value === null || value === undefined) return null;
+function normalizeProviderObservationDate(candidate: unknown): string | null {
+  if (typeof candidate !== 'string') return null;
+  if (/^\\d{4}-\\d{2}-\\d{2}/.test(candidate)) return candidate.slice(0, 10);
+  if (/^\\d{4}-\\d{2}$/.test(candidate)) return candidate + '-01';
+  return null;
+}
+
+function latestProviderObservationDate(value: unknown, provider: string, depth = 0): string | null {
+  if (depth > 5 || value === null || value === undefined) return null;
   if (Array.isArray(value)) {
-    const dates = value.map((item) => latestProviderObservationDate(item, depth + 1)).filter((item): item is string => Boolean(item));
+    const dates = value.map((item) => latestProviderObservationDate(item, provider, depth + 1))
+      .filter((item): item is string => Boolean(item));
     return dates.sort().at(-1) ?? null;
   }
   if (!isRecord(value)) return null;
-  for (const key of ['observationDate', 'reportDate', 'observation_date', 'report_date']) {
-    const candidate = value[key];
-    if (typeof candidate === 'string' && /^\\d{4}-\\d{2}-\\d{2}/.test(candidate)) return candidate.slice(0, 10);
+
+  // Only explicit observation/publication fields are shared across providers.
+  // Provider-specific aliases are added only where the field semantics are known.
+  const commonKeys = ['observationDate', 'observation_date', 'reportDate', 'report_date'];
+  const providerKeys: Record<string, string[]> = {
+    FRED: ['date'],
+    ECB: ['TIME_PERIOD', 'timePeriod'],
+    CFTC: ['report_date_as_yyyy_mm_dd', 'report_date_as_yyyy_mm_dd_thh_mm_ss'],
+    FRANKFURTER: ['date'],
+    TREASURY: ['record_date'],
+  };
+  for (const key of [...commonKeys, ...(providerKeys[provider] ?? [])]) {
+    const normalized = normalizeProviderObservationDate(value[key]);
+    if (normalized) return normalized;
   }
-  const dates = Object.values(value).map((item) => latestProviderObservationDate(item, depth + 1))
+
+  // BLS identifies monthly observations with a year and an M01..M12 period.
+  // M13 is an annual average and is intentionally not converted to a month.
+  if (provider === 'BLS' && /^\\d{4}$/.test(String(value.year ?? ''))
+    && typeof value.period === 'string' && /^M(0[1-9]|1[0-2])$/.test(value.period)) {
+    return String(value.year) + '-' + value.period.slice(1) + '-01';
+  }
+
+  const dates = Object.values(value).map((item) => latestProviderObservationDate(item, provider, depth + 1))
     .filter((item): item is string => Boolean(item));
   return dates.sort().at(-1) ?? null;
 }
@@ -1018,7 +1045,7 @@ async function measureProvider<T>(
 ): Promise<ProviderMeasurement<T>> {
   return recordProviderMeasurement(latencies, name, request.then((value) => ({
     value,
-    date: latestProviderObservationDate(value),
+    date: latestProviderObservationDate(value, name),
     dataOrigin: 'UPSTREAM',
     upstreamFetchedAt: new Date().toISOString(),
     cacheHitAt: null,
@@ -1032,7 +1059,7 @@ function measureCachedProvider<T>(
 ): Promise<ProviderMeasurement<T>> {
   return recordProviderMeasurement(latencies, name, request.then((cached) => ({
     value: cached.value,
-    date: latestProviderObservationDate(cached.value),
+    date: latestProviderObservationDate(cached.value, name),
     dataOrigin: cached.dataOrigin,
     upstreamFetchedAt: cached.upstreamFetchedAt,
     cacheHitAt: cached.cacheHitAt,

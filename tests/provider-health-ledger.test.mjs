@@ -108,3 +108,41 @@ test('all six confidence and risk-multiplier policy cases are exact; unknown fai
   assert.equal(run(70, ['UNKNOWN']).confidence, 'LOW');
   assert.equal(run(70, ['UNKNOWN']).riskMultiplier, 0.5);
 });
+
+test('a recent successful cache retrieval is not classified down and does not imply an upstream refresh', async () => {
+  const { resolveProviderLastSuccessAt } = await import('../lib/macro/providerHealthPolicy.ts');
+  const now = new Date('2026-12-26T18:00:00.000Z');
+  const retrievedAt = now.toISOString();
+  const lastSuccessAt = resolveProviderLastSuccessAt({
+    dataOrigin: 'CACHE',
+    attemptedAt: retrievedAt,
+    cacheHitAt: retrievedAt,
+    upstreamFetchedAt: '2026-12-20T18:00:00.000Z',
+    previousLastSuccessAt: null,
+  });
+
+  assert.equal(lastSuccessAt, retrievedAt);
+  assert.equal(classifyProviderFreshness('EVENT', lastSuccessAt, now), 'fresh');
+  assert.equal(resolveProviderLastSuccessAt({
+    dataOrigin: 'CACHE',
+    attemptedAt: retrievedAt,
+    cacheHitAt: retrievedAt,
+    previousLastSuccessAt: null,
+  }), retrievedAt);
+  assert.equal(resolveProviderLastSuccessAt({
+    dataOrigin: 'UNKNOWN',
+    attemptedAt: retrievedAt,
+    previousLastSuccessAt: null,
+  }), null);
+});
+
+test('provider observation extraction uses explicit native fields and does not treat calendar event dates as observations', () => {
+  const source = read('../lib/macroData.ts');
+  assert.ok(source.includes("FRED: ['date']"));
+  assert.ok(source.includes("ECB: ['TIME_PERIOD', 'timePeriod']"));
+  assert.ok(source.includes("CFTC: ['report_date_as_yyyy_mm_dd'"));
+  assert.ok(source.includes("provider === 'BLS'"));
+  assert.ok(source.includes('lastObservationDate: measurement.date'));
+  assert.ok(source.includes('latestProviderObservationDate(value, name)'));
+  assert.doesNotMatch(source, /SHOWMYTRADES: \['date'\]|FINNHUB: \['date'\]|FMP: \['date'\]/);
+});
