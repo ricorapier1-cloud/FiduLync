@@ -63,9 +63,11 @@ test('Step 2 metadata remains protected by the pre-existing unconditional append
 test('priority live adapters record provider health telemetry', () => {
   const source = read('../lib/macroData.ts');
   assert.ok(source.includes('recordProviderHealth({'));
-  for (const provider of ['FRED','ECB','BLS','CFTC','CALENDAR','SHOWMYTRADES']) {
+  for (const provider of ['FRED','ECB','BLS','CFTC','SHOWMYTRADES']) {
     assert.ok(source.includes(`${provider}: { domain:`));
   }
+  assert.doesNotMatch(source, /^\s*CALENDAR:\s*\{/m, 'calendar health is registered under SHOWMYTRADES, not CALENDAR');
+  assert.doesNotMatch(source, /getFairEconomyCatalysts|ff_calendar_nextweek\.json/, 'FairEconomy next-week is not a registered adapter');
 });
 
 test('retrieval-only manifest provenance cannot retain high confidence', () => {

@@ -232,19 +232,16 @@ test('gold refresh route reuses the synchronized macro snapshot and CBOE observa
   assert.match(route, /getMacroSnapshot\(\)/);
   assert.match(route, /buildGoldMacroContext\(snapshot\)/);
 });
-test('public FairEconomy calendar is no-key, Tier-1-only, and records verified source provenance', () => {
+test('public ShowMyTrades calendar is no-key, Tier-1-only, and records verified source provenance', () => {
   const macroData = read('../lib/macroData.ts');
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
-  assert.match(macroData, /getFairEconomyCatalysts\(\)/);
   assert.match(macroData, /getShowMyTradesCatalysts\(\)/);
   assert.match(macroData, /https:\/\/showmytrades\.com\/api\/public\/calendar\/v1/);
+  assert.doesNotMatch(macroData, /getFairEconomyCatalysts|ff_calendar_nextweek\.json/);
   assert.match(macroData, /ShowMyTrades calendar clock, freshness, or forward coverage failed verification/);
   assert.match(macroData, /if \(!response\.ok\) \{/);
-  assert.match(macroData, /FairEconomy .* returned HTTP/);
   assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
-  assert.match(macroData, /const \[thisWeek, nextWeek\] = await Promise\.all\(\[/);
-  assert.match(macroData, /coverage is verified only when both/);
   assert.doesNotMatch(macroData, /candidate\.events\.length > 0/);
   assert.match(macroData, /coverageEnd >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
   assert.match(macroData, /coverageCurrencies: \['USD', 'EUR', 'JPY', 'GBP', 'CHF'\]/);
@@ -357,7 +354,7 @@ test('keyed providers remain approval-gated while the public economic calendar w
   const goldEngine = read('../lib/macro/goldAndRegimeEngine.ts');
   assert.match(macroData, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
   assert.match(macroData, /FINNHUB_PERSONAL_PLAN_ACTIVE === 'true'/);
-  assert.match(macroData, /getFairEconomyCatalysts\(\)/);
+  assert.match(macroData, /getShowMyTradesCatalysts\(\)/);
   assert.match(goldEngine, /FRED_DATA_STORAGE_PERMISSION_APPROVED/);
 });
 test('GDP quarter parsing uses a real digit matcher', () => {
@@ -516,10 +513,10 @@ test('private desk layout removes duplicated page footer and floating retail sup
   assert.doesNotMatch(footer, /wa\.me|WhatsApp Desk/);
   assert.ok(dashboard.indexOf('<EABridgeDiagnostics />') < dashboard.indexOf('id="health"'));
 });
-test('public FairEconomy calendar health requires recent retrieval and verified forward coverage', () => {
+test('public ShowMyTrades calendar health requires recent retrieval and verified forward coverage', () => {
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   const macroData = read('../lib/macroData.ts');
-  assert.match(macroData, /getFairEconomyCatalysts\(\)/);
+  assert.match(macroData, /getShowMyTradesCatalysts\(\)/);
   assert.match(macroData, /calendarRetrievedAtUtc/);
   assert.match(macroData, /calendarCoverageEndUtc/);
   assert.match(telemetry, /isForwardCalendarVerified\(snapshot\)/);
