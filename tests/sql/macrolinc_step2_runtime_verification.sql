@@ -151,7 +151,14 @@ end $$;
 -- Every UPDATE and DELETE must fail, regardless of changed columns.
 do $$ begin
   begin
-    update public.macrolinc_daily_score_ledger set confidence='HIGH' where symbol='EURUSD';
+    update public.macrolinc_daily_score_ledger
+       set confidence='HIGH',
+           risk_multiplier=0.25,
+           lockout_until_utc=now(),
+           falsification='{"test":"metadata mutation must be rejected"}'::jsonb,
+           freshness_summary='{"test":"metadata mutation must be rejected"}'::jsonb,
+           confidence_penalties='["TEST_MUTATION"]'::jsonb
+     where symbol='EURUSD';
     raise exception 'ASSERTION_FAILED_UPDATE_WAS_ALLOWED';
   exception when raise_exception then
     if sqlerrm <> 'Daily score ledger is append-only; insert a linked correction and store outcomes separately' then raise; end if;
