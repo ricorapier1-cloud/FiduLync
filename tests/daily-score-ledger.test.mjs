@@ -95,7 +95,8 @@ test('ECB reference prices are point-in-time prior-date reference values, never 
   assert.ok(ledger.includes('isAdmissibleEcbReferencePrice(referenceDate, retrievedAtUtc, snapshotAtUtc)'));
   assert.ok(priceGuard.includes('referenceDate < snapshotDate'));
   assert.ok(priceGuard.includes('retrievedTime <= snapshotTime'));
-  assert.ok(ledger.includes('DAILY_REFERENCE_NOT_EXECUTABLE'));
+  assert.match(ledger, /pairPriceEvidence\[symbol\]\s*=\s*\{[\s\S]*?priceKind:\s*'REFERENCE_DAILY'[\s\S]*?executionEligibility:\s*'NOT_EXECUTABLE'/);
+  assert.match(ledger, /priceEvidence:\s*priceEvidence\s*\?\?/);
   assert.ok(ledger.includes('FRANKFURTER_ECB_REFERENCE'));
 });
 
@@ -214,7 +215,7 @@ test('economic calendar uses the free ShowMyTrades feed and excludes the broken 
   const macro = read('../lib/macroData.ts');
   assert.ok(macro.includes("new URL('https://showmytrades.com/api/public/calendar/v1')"));
   assert.ok(macro.includes("measureProvider(providerLatencyMs, 'SHOWMYTRADES', getShowMyTradesCatalysts())"));
-  assert.ok(macro.includes("typeof payload.server_time_iso === 'string'"));
+  assert.ok(macro.includes("typeof payload.server_time_iso !== 'string'"));
   assert.ok(macro.includes("generatedAt > serverTime + 30_000"));
   assert.ok(macro.includes("coverageEnd < now + 72 * 60 * 60_000"));
   assert.ok(!macro.includes('ff_calendar_nextweek.json'));
