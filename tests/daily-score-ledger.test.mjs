@@ -209,3 +209,14 @@ test('normalized observations retain the snapshot capture timestamp and never re
   assert.ok(persistence.includes("onConflict: 'source_hash', ignoreDuplicates: true"));
   assert.ok(!persistence.includes('const retrievedAt = new Date().toISOString()'));
 });
+
+test('economic calendar uses the free ShowMyTrades feed and excludes the broken FairEconomy next-week request', () => {
+  const macro = read('../lib/macroData.ts');
+  assert.ok(macro.includes("new URL('https://showmytrades.com/api/public/calendar/v1')"));
+  assert.ok(macro.includes("measureProvider(providerLatencyMs, 'SHOWMYTRADES', getShowMyTradesCatalysts())"));
+  assert.ok(macro.includes("typeof payload.server_time_iso === 'string'"));
+  assert.ok(macro.includes("generatedAt > serverTime + 30_000"));
+  assert.ok(macro.includes("coverageEnd < now + 72 * 60 * 60_000"));
+  assert.ok(!macro.includes('ff_calendar_nextweek.json'));
+  assert.ok(!macro.includes('getFairEconomyCatalysts'));
+});
