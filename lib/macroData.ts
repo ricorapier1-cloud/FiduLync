@@ -911,8 +911,8 @@ async function getCftcCot(): Promise<CotPosition[]> {
 
 function normalizeProviderObservationDate(candidate: unknown): string | null {
   if (typeof candidate !== 'string') return null;
-  if (/^\\d{4}-\\d{2}-\\d{2}/.test(candidate)) return candidate.slice(0, 10);
-  if (/^\\d{4}-\\d{2}$/.test(candidate)) return candidate + '-01';
+  if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}/.test(candidate)) return candidate.slice(0, 10);
+  if (/^[0-9]{4}-[0-9]{2}$/.test(candidate)) return candidate + '-01';
   return null;
 }
 
@@ -942,7 +942,7 @@ function latestProviderObservationDate(value: unknown, provider: string, depth =
 
   // BLS identifies monthly observations with a year and an M01..M12 period.
   // M13 is an annual average and is intentionally not converted to a month.
-  if (provider === 'BLS' && /^\\d{4}$/.test(String(value.year ?? ''))
+  if (provider === 'BLS' && /^[0-9]{4}$/.test(String(value.year ?? ''))
     && typeof value.period === 'string' && /^M(0[1-9]|1[0-2])$/.test(value.period)) {
     return String(value.year) + '-' + value.period.slice(1) + '-01';
   }
