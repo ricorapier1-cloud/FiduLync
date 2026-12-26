@@ -12,6 +12,8 @@ export type MacroSymbolBias = {
 export type MacroContextPayload = {
   schema_version: typeof MACRO_CONTEXT_V1_SCHEMA_VERSION;
   generated_at_utc: string;
+  expires_at: string;
+  lockout_until: string | null;
   timezone: 'Africa/Lagos';
   macro_bias_score: number | null;
   score_velocity: { change_1d: number | null; change_5d: number | null; change_20d: number | null; classification: 'STABLE' | 'BUILDING' | 'ACCELERATING' | 'FADING' | 'UNAVAILABLE'; sample_count: number; history_status: 'RECORDED' | 'NO_HISTORY' | 'STORAGE_UNAVAILABLE' };
