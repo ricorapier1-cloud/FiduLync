@@ -26,17 +26,38 @@ test('outcome V2 adds 3-day horizon without rewriting prior version rows', () =>
   assert.ok(source.includes('ignoreDuplicates: true'));
 });
 
-test('ledger prediction fields, including Step 2 metadata, are immutable in SQL', () => {
-  const sql = read('../supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql');
+test('Step 2 metadata remains protected by the pre-existing unconditional append-only guard', () => {
+  const migration = read('../supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql');
+  const runtime = read('../tests/sql/macrolinc_step2_runtime_verification.sql');
   for (const field of ['risk_multiplier','lockout_until_utc','falsification','freshness_summary','confidence_penalties']) {
-    assert.ok(sql.includes(`add column if not exists ${field}`));
+    assert.ok(migration.includes(\`add column if not exists \${field}\`), \`migration is missing \${field}\`);
   }
-  assert.ok(sql.includes("tg_op = 'DELETE'"));
-  assert.ok(sql.includes('cannot be deleted'));
-  assert.ok(sql.includes('insert a linked correction'));
-  assert.ok(sql.includes("if tg_op = 'UPDATE' then"));
-  assert.ok(sql.includes('if tg_op = \'DELETE\' then'));
-  assert.ok(sql.toLowerCase().includes('enable row level security'));
+
+  // Step 2 must not replace the live guard definition: the production function
+  // is already installed and its checksum/trigger binding are verified at runtime.
+  assert.doesNotMatch(
+    migration,
+    /create\s+or\s+replace\s+function\s+public\.macrolinc_guard_daily_score_prediction_immutability\s*\(/i,
+    'Step 2 migration must preserve, not redefine, the existing production guard',
+  );
+
+  // The isolated PostgreSQL fixture models the exact unconditional guard contract.
+  const guard = runtime.match(/create\s+or\s+replace\s+function\s+public\.macrolinc_guard_daily_score_prediction_immutability\s*\([\s\S]*?\$function\$([\s\S]*?)\$function\$/i);
+  assert.ok(guard, 'runtime fixture must define the pre-existing guard before applying Step 2');
+  assert.match(guard[1], /if\s+tg_op\s*=\s*'DELETE'\s+then[\s\S]*?raise\s+exception\s+'Daily score ledger rows cannot be deleted'/i);
+  assert.match(guard[1], /if\s+tg_op\s*=\s*'UPDATE'\s+then[\s\S]*?raise\s+exception\s+'Daily score ledger is append-only/i);
+  assert.match(
+    runtime,
+    /create\s+trigger\s+macrolinc_daily_score_prediction_immutable\s+before\s+delete\s+or\s+update\s+on\s+public\.macrolinc_daily_score_ledger\s+for\s+each\s+row\s+execute\s+function\s+public\.macrolinc_guard_daily_score_prediction_immutability/i,
+  );
+
+  // Runtime verification checks the guard checksum and trigger state after
+  // migration, then attempts UPDATE/DELETE of existing rows and UPDATE of a
+  // newly published row containing Step 2 metadata.
+  assert.match(runtime, /md5\(pg_get_functiondef\('public\.macrolinc_guard_daily_score_prediction_immutability\(\)'::regprocedure\)\)[\s\S]*?guard_md5/i);
+  assert.match(runtime, /set\s+risk_multiplier\s*=\s*0\.5[\s\S]*?where\s+symbol\s*=\s*'GBPUSD'/i);
+  assert.match(runtime, /delete\s+from\s+public\.macrolinc_daily_score_ledger\s+where\s+symbol\s*=\s*'EURUSD'/i);
+  assert.ok(migration.toLowerCase().includes('enable row level security'));
 });
 
 test('priority live adapters record provider health telemetry', () => {
