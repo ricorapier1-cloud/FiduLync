@@ -4,9 +4,10 @@ import { createHash } from 'node:crypto';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { MACROLYNC_DAILY_SCORE_MODEL_VERSION } from '@/lib/macro/dailyScoreLedger';
 
-const OUTCOME_MODEL_VERSION = 'ECB_REFERENCE_OUTCOME_V1';
+// V2 adds the 3-trading-day horizon; V1 outcome rows remain untouched.
+export const OUTCOME_MODEL_VERSION = 'ECB_REFERENCE_OUTCOME_V2';
 const PRICE_SOURCE = 'FRANKFURTER_ECB_REFERENCE';
-const HORIZONS = [1, 5, 20] as const;
+export const SCORE_OUTCOME_HORIZONS = [1, 3, 5, 20] as const;
 
 type LedgerPriceRow = {
   id: string;
@@ -140,7 +141,7 @@ export async function persistMaturedScoreOutcomes(): Promise<ScoreOutcomeCollect
   for (const snapshot of eligible) {
     if (!snapshot.price_reference_date || !isPositiveFinite(snapshot.pair_price)) continue;
     const paired = buildPairedPrices(snapshot.symbol, snapshot.price_reference_date, snapshot.snapshot_at_utc, observationsByDate);
-    for (const horizon of HORIZONS) {
+    for (const horizon of SCORE_OUTCOME_HORIZONS) {
       if (paired.length < horizon) continue;
       const target = paired[horizon - 1];
       const forwardReturnPct = ((target.price / snapshot.pair_price) - 1) * 100;

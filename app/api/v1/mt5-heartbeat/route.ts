@@ -201,6 +201,7 @@ export async function POST(request: Request) {
   const dailyLossLimitReached = stored.dailyLosses >= 2;
   const drawdownLimitReached = stored.rollingSevenDayDrawdownPct !== null
     && stored.rollingSevenDayDrawdownPct <= -4.0;
+  // DEPRECATED COMPATIBILITY TELEMETRY: advisory only; each EA enforces its own local policy.
   const killSwitchActive = globalKillSwitch.active
     || !stored.governanceVerified
     || !validationGate.verified

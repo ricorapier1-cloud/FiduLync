@@ -8,6 +8,7 @@ import { buildGoldMacroContext } from '@/lib/macro/goldAndRegimeEngine';
 import type { MacroSnapshot } from '@/types/macro';
 import { identifyTierOneReleasedEvent } from '@/lib/macro/tierOneEventClassifier';
 import { isAdmissibleEcbReferencePrice } from '@/lib/macro/ecbReferencePrice';
+import { evaluateScoreConfidencePolicy, classifyScoreComponentFreshness, type ScoreConfidence, type ScoreEvidenceStatus } from '@/lib/macro/scoreConfidencePolicy';
 
 export const MACROLYNC_DAILY_SCORE_MODEL_VERSION = 'MACROLYNC_DAILY_SCORE_V1';
 
@@ -23,7 +24,7 @@ type LedgerRow = {
   total_score: number | null;
   source_manifest: Record<string, unknown>;
   coverage_pct: number | null;
-  evidence_grade: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
+  evidence_grade: ScoreEvidenceStatus;
   model_version: string;
   generated_at_utc: string;
   source_as_of_utc: string;
@@ -33,8 +34,8 @@ type LedgerRow = {
   macro_bias_score: number | null;
   conviction_score: number | null;
   macro_regime: string;
-  confidence: 'HIGH' | 'MODERATE' | 'LOW' | 'INSUFFICIENT_EVIDENCE';
-  evidence_status: 'VERIFIED' | 'PARTIAL' | 'INSUFFICIENT_EVIDENCE';
+  confidence: ScoreConfidence;
+  evidence_status: ScoreEvidenceStatus;
   factors: Record<string, unknown>;
   provenance: Record<string, unknown>;
   evidence_hash: string;
@@ -44,6 +45,11 @@ type LedgerRow = {
   price_source: string | null;
   price_reference_date: string | null;
   price_retrieved_at_utc: string | null;
+  risk_multiplier: number;
+  lockout_until_utc: string | null;
+  falsification: string[];
+  freshness_summary: Record<string, unknown>;
+  confidence_penalties: string[];
 };
 
 export type DailyScoreLedgerResult = {
@@ -213,10 +219,19 @@ export function deriveEcbReferencePairPrices(
 function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, generatedAtUtc: string, identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown>; eventEvidence?: Record<string, unknown> }): LedgerRow {
   const dossier = generatePairDossier(snapshot, symbol);
   const conviction = calculateMacroConviction(snapshot, symbol, new Date(generatedAtUtc));
-  const verified = dossier.confidence !== 'INSUFFICIENT_EVIDENCE';
+  const sourceManifest = buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence);
+  const manifestObservations = Array.isArray(sourceManifest.observations)
+    ? sourceManifest.observations as Array<Record<string, unknown>> : [];
+  const componentFreshness = manifestObservations.map((item) => classifyScoreComponentFreshness(item, new Date(generatedAtUtc)));
+  const retrievedOnlyCount = manifestObservations.filter((item) => item.provenanceStatus === 'RETRIEVED_ONLY' || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
+  const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'OFFLINE');
+  const sourceAge = Date.parse(generatedAtUtc) - Date.parse(snapshot.asOf);
+  const policy = evaluateScoreConfidencePolicy({ score: dossier.biasScore, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
+  const confidence: LedgerRow['confidence'] = policy.confidence;
+  const verified = confidence !== 'STALE';
   const evidenceStatus: LedgerRow['evidence_status'] = !verified
     ? 'INSUFFICIENT_EVIDENCE'
-    : snapshot.source === 'provider' && dossier.confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL';
+    : snapshot.source === 'provider' && confidence === 'HIGH' ? 'VERIFIED' : 'PARTIAL';
   const coverageInputs = [
     conviction.factors.twoYearYieldSpreadBps,
     conviction.factors.tenYearYieldSpreadBps,
@@ -241,7 +256,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
-    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence),
+    sourceManifest,
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     providerStatus: (snapshot.providerStatus ?? []).map((item) => ({
@@ -257,7 +272,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     macroBiasScore: finiteScore(conviction.macroBiasScore, -100, 100),
     convictionScore: finiteScore(conviction.macroConvictionScore, 0, 100),
     macroRegime: dossier.macroRegime,
-    confidence: dossier.confidence,
+    confidence,
     evidenceStatus, factors, provenance,
   };
   return {
@@ -275,6 +290,11 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     price_source: identity.pairPrice !== null && typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
     price_reference_date: identity.pairPrice !== null && typeof identity.priceEvidence?.referenceDate === 'string' ? identity.priceEvidence.referenceDate : null,
     price_retrieved_at_utc: identity.pairPrice !== null && typeof identity.priceEvidence?.retrievedAtUtc === 'string' ? identity.priceEvidence.retrievedAtUtc : null,
+    risk_multiplier: policy.riskMultiplier,
+    lockout_until_utc: null,
+    falsification: dossier.invalidationTriggers,
+    freshness_summary: { status: componentFreshness.includes('UNKNOWN') ? 'UNKNOWN' : componentFreshness.includes('STALE') ? 'STALE' : 'CLASSIFIED', components: componentFreshness, observations: manifestObservations.length, retrievedOnlyCount },
+    confidence_penalties: policy.penalties,
     coverage_pct: coveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
@@ -286,7 +306,7 @@ function buildFxRow(snapshot: MacroSnapshot, symbol: string, scoreDate: string, 
     macro_bias_score: prediction.macroBiasScore,
     conviction_score: prediction.convictionScore,
     macro_regime: dossier.macroRegime,
-    confidence: dossier.confidence,
+    confidence,
     evidence_status: evidenceStatus,
     factors,
     provenance,
@@ -304,12 +324,18 @@ function buildGoldRow(
   identity: { kind: 'DAILY' | 'EVENT'; key: string; eventId?: string; eventReleasedAtUtc?: string; pairPrice: number | null; recordType: 'REAL' | 'TEST'; priceEvidence?: Record<string, unknown>; eventEvidence?: Record<string, unknown> },
 ): LedgerRow {
   const available = gold.overallState === 'AVAILABLE' && gold.goldBiasScore !== null;
-  const confidence: LedgerRow['confidence'] = !available
+  const sourceManifest = buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence);
+  const manifestObservations = Array.isArray(sourceManifest.observations)
+    ? sourceManifest.observations as Array<Record<string, unknown>> : [];
+  const componentFreshness = manifestObservations.map((item) => classifyScoreComponentFreshness(item, new Date(generatedAtUtc)));
+  const retrievedOnlyCount = manifestObservations.filter((item) => item.provenanceStatus === 'RETRIEVED_ONLY' || item.officialReleaseTimestamp == null || item.vintageTimestamp == null).length;
+  const providerDown = (snapshot.providerStatus ?? []).some((item) => item.status === 'OFFLINE');
+  const sourceAge = Date.parse(generatedAtUtc) - Date.parse(snapshot.asOf);
+  const policy = evaluateScoreConfidencePolicy({ score: available ? gold.goldBiasScore : null, providerDown, scoreExpired: !Number.isFinite(Date.parse(snapshot.asOf)) || sourceAge > 86400000, componentFreshness });
+  const confidence: LedgerRow['confidence'] = policy.confidence;
+  const evidenceStatus: LedgerRow['evidence_status'] = !available || confidence === 'STALE'
     ? 'INSUFFICIENT_EVIDENCE'
-    : gold.evidenceCoveragePct >= 100 ? 'MODERATE' : 'LOW';
-  const evidenceStatus: LedgerRow['evidence_status'] = !available
-    ? 'INSUFFICIENT_EVIDENCE'
-    : snapshot.source === 'provider' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
+    : snapshot.source === 'provider' && confidence === 'HIGH' && gold.evidenceCoveragePct >= 100 ? 'VERIFIED' : 'PARTIAL';
   const factors = {
     evidenceCoveragePct: gold.evidenceCoveragePct,
     drivers: gold.drivers,
@@ -321,7 +347,7 @@ function buildGoldRow(
   };
   const provenance = {
     snapshotAsOfUtc: snapshot.asOf,
-    sourceManifest: buildSourceManifest(snapshot, identity.priceEvidence, identity.eventEvidence),
+    sourceManifest,
     priceEvidence: identity.priceEvidence ?? { status: 'UNAVAILABLE', source: null, referenceDate: null },
     sourceMode: snapshot.source,
     goldGeneratedAtUtc: gold.generatedAtUtc,
@@ -349,6 +375,11 @@ function buildGoldRow(
     price_source: identity.pairPrice !== null && typeof identity.priceEvidence?.source === 'string' ? identity.priceEvidence.source : null,
     price_reference_date: typeof identity.priceEvidence?.referenceDate === 'string' ? identity.priceEvidence.referenceDate : null,
     price_retrieved_at_utc: typeof identity.priceEvidence?.retrievedAtUtc === 'string' ? identity.priceEvidence.retrievedAtUtc : null,
+    risk_multiplier: policy.riskMultiplier,
+    lockout_until_utc: null,
+    falsification: gold.invalidationTriggers,
+    freshness_summary: { status: componentFreshness.includes('UNKNOWN') ? 'UNKNOWN' : componentFreshness.includes('STALE') ? 'STALE' : 'CLASSIFIED', components: componentFreshness, observations: manifestObservations.length, retrievedOnlyCount },
+    confidence_penalties: policy.penalties,
     coverage_pct: gold.evidenceCoveragePct,
     evidence_grade: evidenceStatus,
     model_version: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
@@ -430,13 +461,33 @@ export async function persistDailyMacroScores(
     ? buildGoldRow(snapshot, gold, scoreDate, generatedAtUtc, rowIdentity(symbol))
     : buildFxRow(snapshot, symbol, scoreDate, generatedAtUtc, rowIdentity(symbol)));
 
-  const { data, error } = await getSupabaseAdmin()
+  const db = getSupabaseAdmin();
+  const writeRows = async (payload: LedgerRow[]) => db
     .from('macrolinc_daily_score_ledger')
-    .upsert(rows, {
+    .upsert(payload, {
       onConflict: 'score_date,symbol,model_version,snapshot_kind,snapshot_key,record_type',
       ignoreDuplicates: true,
     })
     .select('id');
+  let { data, error } = await writeRows(rows);
+  let metadataOmitted = false;
+  // Safe rollout order: old code/schema can still publish the legacy fields.
+  // New metadata is omitted only for a recognized missing-column response;
+  // this is reported DEGRADED so the deployment order problem is visible.
+  if (error && (error.code === 'PGRST204' || error.code === '42703'
+    || /column .* does not exist|could not find the .* column/i.test(error.message ?? ''))) {
+    metadataOmitted = true;
+    const legacyRows = rows.map((row) => {
+      const legacy = { ...row };
+      delete legacy.risk_multiplier;
+      delete legacy.lockout_until_utc;
+      delete legacy.falsification;
+      delete legacy.freshness_summary;
+      delete legacy.confidence_penalties;
+      return legacy;
+    });
+    ({ data, error } = await writeRows(legacyRows));
+  }
   if (error) {
     console.error('MacroLync daily score ledger persistence failed:', {
       code: error.code ?? 'DAILY_SCORE_LEDGER_WRITE_FAILED',
@@ -449,11 +500,12 @@ export async function persistDailyMacroScores(
     };
   }
   return {
-    status: 'persisted',
+    status: metadataOmitted ? 'degraded' : 'persisted',
     scoreDate,
     attemptedRows: rows.length,
     insertedRows: Array.isArray(data) ? data.length : 0,
     modelVersion: MACROLYNC_DAILY_SCORE_MODEL_VERSION,
+    ...(metadataOmitted ? { reason: 'STEP2_LEDGER_COLUMNS_NOT_MIGRATED_LEGACY_FIELDS_ONLY' } : {}),
   };
 }
 
