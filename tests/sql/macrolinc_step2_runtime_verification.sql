@@ -104,7 +104,9 @@ create temporary table ledger_baseline as
 select id, to_jsonb(l) as row_data from public.macrolinc_daily_score_ledger l;
 create temporary table table_baseline as
 select (select count(*) from public.macro_observations) macro_rows,
-       (select count(*) from public.feed_health_events) feed_rows;
+       (select count(*) from public.feed_health_events) feed_rows,
+       md5(pg_get_functiondef('public.macrolinc_guard_daily_score_prediction_immutability()'::regprocedure)) guard_md5,
+       (select tgenabled from pg_trigger where tgname='macrolinc_daily_score_prediction_immutable' and not tgisinternal) trigger_enabled;
 
 do $$ begin
   if (select count(*) from public.macrolinc_daily_score_ledger) <> 2 then raise exception 'FAIL fixture historical row count'; end if;
@@ -128,6 +130,15 @@ begin
        'macrolinc_score_freshness_summary_object_check','macrolinc_score_confidence_penalties_array_check');
   if n <> 4 then raise exception 'FAIL expected four Step 2 constraints, found %',n; end if;
   if (select count(*) from public.macrolinc_daily_score_ledger) <> 2 then raise exception 'FAIL historical rows changed after migration'; end if;
+  if md5(pg_get_functiondef('public.macrolinc_guard_daily_score_prediction_immutability()'::regprocedure))
+     <> (select guard_md5 from table_baseline) then
+    raise exception 'FAIL guard checksum changed during migration';
+  end if;
+  if (select tgenabled from pg_trigger where tgname='macrolinc_daily_score_prediction_immutable' and not tgisinternal)
+     is distinct from (select trigger_enabled from table_baseline) then
+    raise exception 'FAIL trigger status changed during migration';
+  end if;
+  raise notice 'PASS migration guard: checksum and trigger status unchanged';
   if exists (
     select 1 from ledger_baseline b join public.macrolinc_daily_score_ledger l using(id)
     where (to_jsonb(l) - array['risk_multiplier','lockout_until_utc','falsification','freshness_summary','confidence_penalties'])
@@ -203,8 +214,8 @@ begin
     raise exception 'FAIL unrelated macro/feed rows changed';
   end if;
   if md5(pg_get_functiondef('public.macrolinc_guard_daily_score_prediction_immutability()'::regprocedure))
-     <> '8d3c0fd1ec53541d21ab6bb75c07650d' then
-    raise exception 'FAIL restored guard checksum mismatch: %',
+     <> (select guard_md5 from table_baseline) then
+    raise exception 'FAIL guard checksum changed after rollback: %',
       md5(pg_get_functiondef('public.macrolinc_guard_daily_score_prediction_immutability()'::regprocedure));
   end if;
   if not exists (select 1 from pg_trigger where tgname='macrolinc_daily_score_prediction_immutable'
@@ -213,7 +224,7 @@ begin
   end if;
   raise notice 'PASS rollback schema: provider table, five columns, four constraints removed';
   raise notice 'PASS rollback preservation: historical rows unchanged; Step 2 publication retained; macro/feed rows unchanged';
-  raise notice 'PASS rollback guard: production MD5 checksum restored exactly and original trigger remains enabled';
+  raise notice 'PASS rollback guard: original MD5 checksum unchanged and original trigger remains enabled';
 end $$;
 
 do $$ begin
