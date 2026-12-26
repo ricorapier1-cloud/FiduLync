@@ -603,94 +603,6 @@ type CalendarFeedData = {
   latencyMs: number;
 };
 
-function currentWeekCoverageStartUtc(): string {
-  const now = new Date();
-  const daysSinceMonday = (now.getUTCDay() + 6) % 7;
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday)).toISOString();
-}
-
-function nextWeekCoverageEndUtc(): string {
-  const now = new Date();
-  const daysUntilSunday = (7 - now.getUTCDay()) % 7;
-  const currentSunday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysUntilSunday, 23, 59, 59);
-  return new Date(currentSunday + 7 * 24 * 60 * 60 * 1000).toISOString();
-}
-
-async function fetchFairEconomyWeek(fileName: 'ff_calendar_thisweek.json' | 'ff_calendar_nextweek.json'): Promise<unknown[]> {
-  const response = await fetch(`https://nfs.faireconomy.media/${fileName}`, {
-    cache: 'no-store',
-    headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; MacroLync/1.0)' },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) {
-    throw new Error(`FairEconomy ${fileName} returned HTTP ${response.status}.`);
-  }
-  const payload: unknown = await response.json();
-  if (!Array.isArray(payload)) {
-    throw new Error(`FairEconomy ${fileName} returned a malformed calendar payload.`);
-  }
-  return payload;
-}
-
-async function getFairEconomyCatalysts(): Promise<CalendarFeedData> {
-  const startedAt = performance.now();
-  // Both calendar weeks must be fetched directly. A stale this-week cache is not
-  // sufficient to clear next week's event-risk lockout.
-  const [thisWeek, nextWeek] = await Promise.all([
-    fetchFairEconomyWeek('ff_calendar_thisweek.json'),
-    fetchFairEconomyWeek('ff_calendar_nextweek.json'),
-  ]);
-  const payload = [...thisWeek, ...nextWeek];
-  // An empty event array is valid, but coverage is verified only when both
-  // current- and next-week endpoints returned schema-valid schedules.
-  const regionMap: Record<string, string> = {
-    USD: 'US', US: 'US', USA: 'US', 'UNITED STATES': 'US',
-    EUR: 'EU', EU: 'EU', 'EURO AREA': 'EU', EUROZONE: 'EU',
-    GBP: 'UK', UK: 'UK', GB: 'UK', 'UNITED KINGDOM': 'UK',
-    JPY: 'JP', JP: 'JP', JAPAN: 'JP', CHF: 'CH', CH: 'CH', SWITZERLAND: 'CH',
-    CAD: 'CA', CA: 'CA', CANADA: 'CA', AUD: 'AU', AU: 'AU', AUSTRALIA: 'AU',
-    NZD: 'NZ', NZ: 'NZ', 'NEW ZEALAND': 'NZ', SEK: 'SE', SE: 'SE', SWEDEN: 'SE',
-    NOK: 'NO', NO: 'NO', NORWAY: 'NO',
-  };
-  if (!payload.every(isRecord)) throw new Error('FairEconomy returned a malformed event record.');
-  const highImpactEvents = payload.filter((item) => item.impact === 'High');
-  const hasInvalidHighImpact = highImpactEvents.some((item) => {
-    const region = typeof item.country === 'string' ? item.country.toUpperCase()
-      : typeof item.currency === 'string' ? item.currency.toUpperCase() : '';
-    return typeof item.title !== 'string' || !item.title.trim()
-      || typeof item.date !== 'string'
-      || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(item.date)
-      || !Number.isFinite(Date.parse(item.date))
-      || !regionMap[region];
-  });
-  if (hasInvalidHighImpact) throw new Error('FairEconomy high-impact event lacks a valid time zone, title, or supported region.');
-  const events = payload.flatMap((item, index): EconomicCatalyst[] => {
-    const code = typeof item.country === 'string' ? item.country : typeof item.currency === 'string' ? item.currency : '';
-    if (!code || typeof item.title !== 'string' || typeof item.date !== 'string') return [];
-    const impact = item.impact === 'High' ? 'High' : null;
-    const scheduledAt = new Date(item.date);
-    if (!impact || !regionMap[code.toUpperCase()] || !Number.isFinite(scheduledAt.getTime())) return [];
-    return [{
-      id: `fair-economy-${scheduledAt.toISOString()}-${index}`,
-      region: regionMap[code.toUpperCase()],
-      title: item.title,
-      scheduledAt: scheduledAt.toISOString(),
-      impact,
-      consensus: typeof item.forecast === 'string' && item.forecast ? item.forecast : 'TBD',
-      actual: typeof item.actual === 'string' && item.actual ? item.actual : null,
-      previous: typeof item.previous === 'string' && item.previous ? item.previous : undefined,
-    }];
-  });
-  return {
-    events,
-    retrievedAtUtc: new Date().toISOString(),
-    coverageStartUtc: currentWeekCoverageStartUtc(),
-    coverageEndUtc: nextWeekCoverageEndUtc(),
-    coverageCurrencies: ['USD', 'EUR', 'JPY', 'GBP', 'CHF'],
-    latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
-  };
-}
-
 async function getShowMyTradesCatalysts(): Promise<CalendarFeedData> {
   const startedAt = performance.now();
   const providerUrl = new URL('https://showmytrades.com/api/public/calendar/v1');
@@ -997,18 +909,45 @@ async function getCftcCot(): Promise<CotPosition[]> {
   }, 6 * 60 * 60);
 }
 
-function latestProviderObservationDate(value: unknown, depth = 0): string | null {
-  if (depth > 4 || value === null || value === undefined) return null;
+function normalizeProviderObservationDate(candidate: unknown): string | null {
+  if (typeof candidate !== 'string') return null;
+  if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}/.test(candidate)) return candidate.slice(0, 10);
+  if (/^[0-9]{4}-[0-9]{2}$/.test(candidate)) return candidate + '-01';
+  return null;
+}
+
+function latestProviderObservationDate(value: unknown, provider: string, depth = 0): string | null {
+  if (depth > 5 || value === null || value === undefined) return null;
   if (Array.isArray(value)) {
-    const dates = value.map((item) => latestProviderObservationDate(item, depth + 1)).filter((item): item is string => Boolean(item));
+    const dates = value.map((item) => latestProviderObservationDate(item, provider, depth + 1))
+      .filter((item): item is string => Boolean(item));
     return dates.sort().at(-1) ?? null;
   }
   if (!isRecord(value)) return null;
-  for (const key of ['observationDate', 'reportDate', 'observation_date', 'report_date']) {
-    const candidate = value[key];
-    if (typeof candidate === 'string' && /^\\d{4}-\\d{2}-\\d{2}/.test(candidate)) return candidate.slice(0, 10);
+
+  // Only explicit observation/publication fields are shared across providers.
+  // Provider-specific aliases are added only where the field semantics are known.
+  const commonKeys = ['observationDate', 'observation_date', 'reportDate', 'report_date'];
+  const providerKeys: Record<string, string[]> = {
+    FRED: ['date'],
+    ECB: ['TIME_PERIOD', 'timePeriod'],
+    CFTC: ['report_date_as_yyyy_mm_dd', 'report_date_as_yyyy_mm_dd_thh_mm_ss'],
+    FRANKFURTER: ['date'],
+    TREASURY: ['record_date'],
+  };
+  for (const key of [...commonKeys, ...(providerKeys[provider] ?? [])]) {
+    const normalized = normalizeProviderObservationDate(value[key]);
+    if (normalized) return normalized;
   }
-  const dates = Object.values(value).map((item) => latestProviderObservationDate(item, depth + 1))
+
+  // BLS identifies monthly observations with a year and an M01..M12 period.
+  // M13 is an annual average and is intentionally not converted to a month.
+  if (provider === 'BLS' && /^[0-9]{4}$/.test(String(value.year ?? ''))
+    && typeof value.period === 'string' && /^M(0[1-9]|1[0-2])$/.test(value.period)) {
+    return String(value.year) + '-' + value.period.slice(1) + '-01';
+  }
+
+  const dates = Object.values(value).map((item) => latestProviderObservationDate(item, provider, depth + 1))
     .filter((item): item is string => Boolean(item));
   return dates.sort().at(-1) ?? null;
 }
@@ -1018,7 +957,6 @@ const PROVIDER_HEALTH_META: Record<string, { domain: string; tier: 'A' | 'B' | '
   ECB: { domain: 'data.ecb.europa.eu', tier: 'A', frequency: 'MONTHLY' },
   BLS: { domain: 'bls.gov', tier: 'A', frequency: 'MONTHLY' },
   CFTC: { domain: 'cftc.gov', tier: 'A', frequency: 'WEEKLY' },
-  CALENDAR: { domain: 'forexfactory.com', tier: 'B', frequency: 'EVENT' },
   SHOWMYTRADES: { domain: 'showmytrades.com', tier: 'B', frequency: 'EVENT' },
   FINNHUB: { domain: 'finnhub.io', tier: 'B', frequency: 'EVENT' },
   FMP: { domain: 'financialmodelingprep.com', tier: 'B', frequency: 'EVENT' },
@@ -1107,7 +1045,7 @@ async function measureProvider<T>(
 ): Promise<ProviderMeasurement<T>> {
   return recordProviderMeasurement(latencies, name, request.then((value) => ({
     value,
-    date: latestProviderObservationDate(value),
+    date: latestProviderObservationDate(value, name),
     dataOrigin: 'UPSTREAM',
     upstreamFetchedAt: new Date().toISOString(),
     cacheHitAt: null,
@@ -1121,7 +1059,7 @@ function measureCachedProvider<T>(
 ): Promise<ProviderMeasurement<T>> {
   return recordProviderMeasurement(latencies, name, request.then((cached) => ({
     value: cached.value,
-    date: latestProviderObservationDate(cached.value),
+    date: latestProviderObservationDate(cached.value, name),
     dataOrigin: cached.dataOrigin,
     upstreamFetchedAt: cached.upstreamFetchedAt,
     cacheHitAt: cached.cacheHitAt,
@@ -1175,7 +1113,7 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     source: cachedSnapshot.source === 'fallback' ? 'fallback' : 'partial',
   };
   const providerLatencyMs: Record<string, number> = {};
-  const [fredMeasured, fredG8YieldMeasured, finnhubMeasured, alphaMeasured, fmpMeasured, cotMeasured, frankfurterMeasured, calendarMeasured, showMyTradesMeasured, ecbMeasured, bocMeasured, bocYieldMeasured, boeMeasured, worldBankMeasured, blsMeasured, beaMeasured, bisMeasured, riksbankMeasured, norgesBankMeasured, eiaMeasured, treasuryMeasured, vixMeasured] = await Promise.allSettled([
+  const [fredMeasured, fredG8YieldMeasured, finnhubMeasured, alphaMeasured, fmpMeasured, cotMeasured, frankfurterMeasured, showMyTradesMeasured, ecbMeasured, bocMeasured, bocYieldMeasured, boeMeasured, worldBankMeasured, blsMeasured, beaMeasured, bisMeasured, riksbankMeasured, norgesBankMeasured, eiaMeasured, treasuryMeasured, vixMeasured] = await Promise.allSettled([
     fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredUsdUpdates(fredApiKey)) : Promise.resolve(null),
     fredApiKey ? measureProvider(providerLatencyMs, 'FRED', getFredG8TenYearYields(fredApiKey)) : Promise.resolve(null),
     finnhubApiKey ? measureProvider(providerLatencyMs, 'FINNHUB', getFinnhubCatalysts(finnhubApiKey)) : Promise.resolve(null),
@@ -1183,7 +1121,6 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     fmpKey ? measureProvider(providerLatencyMs, 'FMP', getFmpCatalysts(fmpKey)) : Promise.resolve(null),
     measureProvider(providerLatencyMs, 'CFTC', cotProviderUrl ? getCotProvider(cotProviderUrl, cotProviderToken) : getCftcCot()),
     measureProvider(providerLatencyMs, 'FRANKFURTER', getFrankfurterRates()),
-    measureProvider(providerLatencyMs, 'CALENDAR', getFairEconomyCatalysts()),
     measureProvider(providerLatencyMs, 'SHOWMYTRADES', getShowMyTradesCatalysts()),
     measureProvider(providerLatencyMs, 'ECB', getEcbMacroInputs()),
     measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaMacroInputs()),
@@ -1206,7 +1143,6 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   const fmpResult = unwrapProviderResult<CalendarFeedData>(fmpMeasured);
   const cotResult = unwrapProviderResult(cotMeasured);
   const frankfurterResult = unwrapProviderResult(frankfurterMeasured);
-  const calendarResult = unwrapProviderResult<CalendarFeedData>(calendarMeasured);
   const showMyTradesResult = unwrapProviderResult<CalendarFeedData>(showMyTradesMeasured);
   const ecbResult = unwrapProviderResult(ecbMeasured);
   const bocResult = unwrapProviderResult(bocMeasured);
@@ -1222,10 +1158,11 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
   const treasuryResult = unwrapProviderResult(treasuryMeasured);
   const vixResult = unwrapProviderResult(vixMeasured);
   snapshot.providerLatencyMs = providerLatencyMs;
-  snapshot.calendarLatencyMs = calendarResult.status === 'fulfilled' ? calendarResult.value.latencyMs
+  snapshot.calendarLatencyMs = showMyTradesResult.status === 'fulfilled' && showMyTradesResult.value
+    ? showMyTradesResult.value.latencyMs
     : finnhubResult.status === 'fulfilled' && finnhubResult.value ? finnhubResult.value.latencyMs
       : fmpResult.status === 'fulfilled' && fmpResult.value ? fmpResult.value.latencyMs
-        : providerLatencyMs.CALENDAR ?? null;
+        : providerLatencyMs.SHOWMYTRADES ?? providerLatencyMs.FINNHUB ?? providerLatencyMs.FMP ?? null;
   let hasMacroData = false;
   let hasAnyProviderData = false;
   if (eiaResult.status === 'fulfilled' && eiaResult.value) { snapshot.energyMarkets = eiaResult.value; hasAnyProviderData = true; }
@@ -1344,9 +1281,6 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
       : null,
     finnhubResult.status === 'fulfilled' && finnhubResult.value
       ? { provider: 'FINNHUB' as const, ...finnhubResult.value }
-      : null,
-    calendarResult.status === 'fulfilled'
-      ? { provider: 'FAIRECONOMY_PUBLIC' as const, ...calendarResult.value }
       : null,
   ].filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null);
 

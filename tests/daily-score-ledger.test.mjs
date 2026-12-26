@@ -209,3 +209,36 @@ test('normalized observations retain the snapshot capture timestamp and never re
   assert.ok(persistence.includes("onConflict: 'source_hash', ignoreDuplicates: true"));
   assert.ok(!persistence.includes('const retrievedAt = new Date().toISOString()'));
 });
+
+test('economic calendar uses the free ShowMyTrades feed and excludes the broken FairEconomy next-week request', () => {
+  const macro = read('../lib/macroData.ts');
+  assert.ok(macro.includes("new URL('https://showmytrades.com/api/public/calendar/v1')"));
+  assert.ok(macro.includes("measureProvider(providerLatencyMs, 'SHOWMYTRADES', getShowMyTradesCatalysts())"));
+  assert.ok(macro.includes("typeof payload.server_time_iso === 'string'"));
+  assert.ok(macro.includes("generatedAt > serverTime + 30_000"));
+  assert.ok(macro.includes("coverageEnd < now + 72 * 60 * 60_000"));
+  assert.ok(!macro.includes('ff_calendar_nextweek.json'));
+  assert.ok(!macro.includes('getFairEconomyCatalysts'));
+});
+
+
+test('new score publications retain required advisory metadata and never write a legacy row without it', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  for (const field of ['risk_multiplier', 'lockout_until_utc', 'falsification', 'freshness_summary', 'confidence_penalties']) {
+    assert.ok(ledger.includes(field), `score publisher is missing ${field}`);
+  }
+  assert.ok(ledger.includes('pairEventRisk.lockoutUntilUtc'));
+  assert.ok(ledger.includes('pairEventRisk.lockoutActive ? 0 : policy.riskMultiplier'));
+  assert.ok(!ledger.includes('metadataOmitted'));
+  assert.ok(!ledger.includes('legacyRows'));
+  assert.ok(!ledger.includes('STEP2_LEDGER_COLUMNS_NOT_MIGRATED_LEGACY_FIELDS_ONLY'));
+});
+
+test('score prices require explicit non-executable REFERENCE_DAILY ECB provenance; XAUUSD may remain null', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  assert.ok(ledger.includes("priceKind: 'REFERENCE_DAILY'"));
+  assert.ok(ledger.includes("executionEligibility: 'NOT_EXECUTABLE'"));
+  assert.ok(ledger.includes("priceEvidence.source === 'FRANKFURTER_ECB_REFERENCE'"));
+  assert.ok(ledger.includes("symbol === 'XAUUSD'"));
+  assert.ok(ledger.includes("identity.pairPrice !== null && typeof identity.priceEvidence?.referenceDate"));
+});

@@ -93,6 +93,8 @@ function activeMarketSession(date = new Date()): 'LONDON' | 'NY' | 'CLOSED' {
   return session === 'NEW_YORK' ? 'NY' : session;
 }
 
+const MACRO_CONTEXT_RESPONSE_TTL_MS = 60_000;
+
 const headers = {
   'Cache-Control': 'no-store, max-age=0',
   'X-Content-Type-Options': 'nosniff',
@@ -301,9 +303,13 @@ export async function GET(request: Request) {
 
     const scoreVelocity = await getScoreVelocity(symbol, selectedBias?.biasScore ?? null);
 
+    const generatedAtUtc = new Date().toISOString();
+    const expiresAtUtc = new Date(Date.parse(generatedAtUtc) + MACRO_CONTEXT_RESPONSE_TTL_MS).toISOString();
     const payload: MacroContextPayload = {
       schema_version: MACRO_CONTEXT_V1_SCHEMA_VERSION,
-      generated_at_utc: new Date().toISOString(),
+      generated_at_utc: generatedAtUtc,
+      expires_at: expiresAtUtc,
+      lockout_until: pairEventRisk.lockoutUntilUtc,
       timezone: 'Africa/Lagos',
       macro_bias_score: macroBiasScore,
       score_velocity: scoreVelocity,

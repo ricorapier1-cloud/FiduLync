@@ -77,3 +77,37 @@ test('calendar exactly at the 900-second boundary remains within the freshness S
   assert.equal(result.calendarVerified, true);
   assert.equal(result.lockoutActive, false);
 });
+
+
+test('verified active event exposes its UTC blackout expiry, including overlapping events', () => {
+  const previousPre = process.env.MACRO_EVENT_PRE_RELEASE_MINUTES;
+  const previousPost = process.env.MACRO_EVENT_POST_RELEASE_MINUTES;
+  process.env.MACRO_EVENT_PRE_RELEASE_MINUTES = '45';
+  process.env.MACRO_EVENT_POST_RELEASE_MINUTES = '30';
+  const now = Date.parse('2026-12-26T12:00:00.000Z');
+  const calendar = verifiedCalendar(now, 10);
+  calendar.catalysts.push({
+    id: 'later-release', region: 'EU', title: 'ECB rate decision',
+    scheduledAt: new Date(now + 20 * 60_000).toISOString(),
+    impact: 'High', consensus: '', actual: null,
+  });
+  try {
+    const result = evaluatePairEventRisk(calendar, 'EURUSD', now);
+    assert.equal(result.lockoutActive, true);
+    assert.equal(result.lockoutUntilUtc, new Date(now + 50 * 60_000).toISOString());
+  } finally {
+    if (previousPre === undefined) delete process.env.MACRO_EVENT_PRE_RELEASE_MINUTES;
+    else process.env.MACRO_EVENT_PRE_RELEASE_MINUTES = previousPre;
+    if (previousPost === undefined) delete process.env.MACRO_EVENT_POST_RELEASE_MINUTES;
+    else process.env.MACRO_EVENT_POST_RELEASE_MINUTES = previousPost;
+  }
+});
+
+test('unverified calendar keeps fail-closed lockout but does not fabricate a lockout expiry', () => {
+  const now = Date.parse('2026-12-26T12:00:00.000Z');
+  const stale = verifiedCalendar(now - 901_000, 10);
+  const result = evaluatePairEventRisk(stale, 'EURUSD', now);
+  assert.equal(result.calendarVerified, false);
+  assert.equal(result.lockoutActive, true);
+  assert.equal(result.lockoutUntilUtc, null);
+});

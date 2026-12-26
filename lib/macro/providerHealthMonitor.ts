@@ -2,7 +2,7 @@ import 'server-only';
 
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 
-import { classifyProviderFreshness, type ProviderFrequency } from '@/lib/macro/providerHealthPolicy';
+import { classifyProviderFreshness, resolveProviderLastSuccessAt, type ProviderFrequency } from '@/lib/macro/providerHealthPolicy';
 
 type ProviderHealthInput = {
   provider: string;
@@ -26,9 +26,16 @@ export async function recordProviderHealth(input: ProviderHealthInput): Promise<
     .select('last_success_at,last_upstream_success_at,last_cache_hit_at,last_observation_date').eq('provider', input.provider).maybeSingle();
   if (readError) throw new Error(`PROVIDER_HEALTH_READ_FAILED:${readError.code ?? 'UNKNOWN'}`);
   const dataOrigin = input.dataOrigin ?? 'UNKNOWN';
-  const upstreamSuccessAt = dataOrigin === 'UPSTREAM' ? (input.upstreamFetchedAt ?? input.succeededAt ?? null) : (previous?.last_upstream_success_at ?? previous?.last_success_at ?? null);
+  const upstreamSuccessAt = dataOrigin === 'UPSTREAM' ? (input.upstreamFetchedAt ?? input.succeededAt ?? null) : (previous?.last_upstream_success_at ?? null);
   const cacheHitAt = dataOrigin === 'CACHE' ? (input.cacheHitAt ?? input.attemptedAt) : (previous?.last_cache_hit_at ?? null);
-  const lastSuccessAt = upstreamSuccessAt ?? previous?.last_success_at ?? null;
+  const lastSuccessAt = resolveProviderLastSuccessAt({
+    dataOrigin,
+    attemptedAt: input.attemptedAt,
+    upstreamFetchedAt: input.upstreamFetchedAt,
+    cacheHitAt: input.cacheHitAt,
+    succeededAt: input.succeededAt,
+    previousLastSuccessAt: previous?.last_success_at ?? null,
+  });
   const lastObservationDate = input.lastObservationDate ?? previous?.last_observation_date ?? null;
   const { error } = await db.from('macrolinc_provider_health').upsert({
     provider: input.provider,
