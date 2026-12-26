@@ -60,25 +60,6 @@ alter table public.macrolinc_daily_score_ledger
   add constraint macrolinc_score_confidence_penalties_array_check
     check (confidence_penalties is null or jsonb_typeof(confidence_penalties) = 'array');
 
--- Extend the existing prediction immutability guard to the new score metadata.
--- Outcome rows remain in macrolinc_score_outcomes and are not modified here.
-create or replace function public.macrolinc_guard_daily_score_prediction_immutability()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  -- Preserve the existing database-wide append-only contract. No UPDATE is
-  -- allowed, including same-value updates or changes to non-score metadata.
-  if tg_op = 'DELETE' then
-    raise exception 'Daily score ledger rows cannot be deleted';
-  end if;
-  if tg_op = 'UPDATE' then
-    raise exception 'Daily score ledger is append-only; insert a linked correction and store outcomes separately';
-  end if;
-  return new;
-end;
-$$;
 
 comment on table public.macrolinc_provider_health is
   'Minimal server-side provider health registry; advisory observability only, no execution authority.';
