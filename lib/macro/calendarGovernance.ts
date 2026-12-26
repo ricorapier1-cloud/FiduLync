@@ -18,6 +18,7 @@ export type PairEventRisk = {
   activeEvent: EconomicCatalyst | null;
   activeEventMinutesAway: number | null;
   activeEventWindowMinutes: number | null;
+  lockoutUntilUtc: string | null;
 };
 
 export function isForwardCalendarVerified(snapshot: MacroSnapshot, nowMs = Date.now()): boolean {
@@ -54,6 +55,7 @@ export function evaluatePairEventRisk(
       activeEvent: null,
       activeEventMinutesAway: null,
       activeEventWindowMinutes: null,
+      lockoutUntilUtc: null,
     };
   }
 
@@ -66,11 +68,16 @@ export function evaluatePairEventRisk(
   const preReleaseMinutes = configuredWindowMinutes('MACRO_EVENT_PRE_RELEASE_MINUTES', 45);
   const postReleaseMinutes = configuredWindowMinutes('MACRO_EVENT_POST_RELEASE_MINUTES', 30);
 
-  const active = relevantEvents
-    .map((event) => ({ event, minutes: (Date.parse(event.scheduledAt) - nowMs) / 60_000 }))
-    .filter((item) => Number.isFinite(item.minutes)
-      && item.minutes <= preReleaseMinutes && item.minutes >= -postReleaseMinutes)
-    .sort((left, right) => Math.abs(left.minutes) - Math.abs(right.minutes))[0];
+  const activeEvents = relevantEvents
+    .map((event) => ({ event, scheduledTime: Date.parse(event.scheduledAt) }))
+    .map((item) => ({ ...item, minutes: (item.scheduledTime - nowMs) / 60_000 }))
+    .filter((item) => Number.isFinite(item.scheduledTime)
+      && item.minutes <= preReleaseMinutes && item.minutes >= -postReleaseMinutes);
+  const active = [...activeEvents].sort((left, right) => Math.abs(left.minutes) - Math.abs(right.minutes))[0];
+  const lockoutEndMs = activeEvents.reduce(
+    (latest, item) => Math.max(latest, item.scheduledTime + postReleaseMinutes * 60_000),
+    Number.NEGATIVE_INFINITY,
+  );
   const next = relevantEvents
     .filter((event) => Date.parse(event.scheduledAt) >= nowMs)
     .sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt))[0] ?? null;
@@ -84,5 +91,6 @@ export function evaluatePairEventRisk(
     activeEvent: active?.event ?? null,
     activeEventMinutesAway: active?.minutes ?? null,
     activeEventWindowMinutes: active ? (active.minutes >= 0 ? preReleaseMinutes : postReleaseMinutes) : null,
+    lockoutUntilUtc: Number.isFinite(lockoutEndMs) ? new Date(lockoutEndMs).toISOString() : null,
   };
 }

@@ -220,3 +220,25 @@ test('economic calendar uses the free ShowMyTrades feed and excludes the broken 
   assert.ok(!macro.includes('ff_calendar_nextweek.json'));
   assert.ok(!macro.includes('getFairEconomyCatalysts'));
 });
+
+
+test('new score publications retain required advisory metadata and never write a legacy row without it', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  for (const field of ['risk_multiplier', 'lockout_until_utc', 'falsification', 'freshness_summary', 'confidence_penalties']) {
+    assert.ok(ledger.includes(field), `score publisher is missing ${field}`);
+  }
+  assert.ok(ledger.includes('pairEventRisk.lockoutUntilUtc'));
+  assert.ok(ledger.includes('pairEventRisk.lockoutActive ? 0 : policy.riskMultiplier'));
+  assert.ok(!ledger.includes('metadataOmitted'));
+  assert.ok(!ledger.includes('legacyRows'));
+  assert.ok(!ledger.includes('STEP2_LEDGER_COLUMNS_NOT_MIGRATED_LEGACY_FIELDS_ONLY'));
+});
+
+test('score prices require explicit non-executable REFERENCE_DAILY ECB provenance; XAUUSD may remain null', () => {
+  const ledger = read('../lib/macro/dailyScoreLedger.ts');
+  assert.ok(ledger.includes("priceKind: 'REFERENCE_DAILY'"));
+  assert.ok(ledger.includes("executionEligibility: 'NOT_EXECUTABLE'"));
+  assert.ok(ledger.includes("priceEvidence.source === 'FRANKFURTER_ECB_REFERENCE'"));
+  assert.ok(ledger.includes("symbol === 'XAUUSD'"));
+  assert.ok(ledger.includes("identity.pairPrice !== null && typeof identity.priceEvidence?.referenceDate"));
+});
