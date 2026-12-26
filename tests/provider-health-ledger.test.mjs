@@ -30,7 +30,7 @@ test('Step 2 metadata remains protected by the pre-existing unconditional append
   const migration = read('../supabase/migrations/20261225090000_macrolinc_step2_provider_health_ledger.sql');
   const runtime = read('../tests/sql/macrolinc_step2_runtime_verification.sql');
   for (const field of ['risk_multiplier','lockout_until_utc','falsification','freshness_summary','confidence_penalties']) {
-    assert.ok(migration.includes(\`add column if not exists \${field}\`), \`migration is missing \${field}\`);
+    assert.ok(migration.includes('add column if not exists ' + field), 'migration is missing ' + field);
   }
 
   // Step 2 must not replace the live guard definition: the production function
