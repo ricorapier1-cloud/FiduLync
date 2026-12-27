@@ -91,7 +91,7 @@ test('architecture: macro context API is read-only and contains no order executi
 });
 test('macro-context v1 preserves its UTC contract and denies permission when required evidence is absent', () => {
   assert.match(macroContextRoute, /schema_version: MACRO_CONTEXT_V1_SCHEMA_VERSION/);
-  assert.match(macroContextRoute, /generated_at_utc: new Date\(\)\.toISOString\(\)/);
+  assert.match(macroContextRoute, /generated_at_utc: generatedAtUtc/);
   for (const field of ['macro_bias_score', 'directional_regime', 'event_lockout', 'lockout_reason',
     'next_catalyst_utc', 'minutes_to_release', 'global_kill_switch', 'risk_multiplier']) {
     assert.match(macroContextRoute, new RegExp(`${field}:`));
