@@ -241,7 +241,7 @@ test('public ShowMyTrades calendar is no-key, Tier-1-only, and records verified 
   assert.doesNotMatch(macroData, /getFairEconomyCatalysts|ff_calendar_nextweek\.json/);
   assert.match(macroData, /ShowMyTrades calendar clock, freshness, or forward coverage failed verification/);
   assert.match(macroData, /if \(!response\.ok\)\s*throw new Error/);
-  assert.match(macroData, /if \(!Array\.isArray\(payload\)\)/);
+  assert.match(macroData, /if \(!isRecord\(payload\) \|\| !Array\.isArray\(payload\.events\)/);
   assert.doesNotMatch(macroData, /candidate\.events\.length > 0/);
   assert.match(macroData, /coverageEnd >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
   assert.match(macroData, /coverageCurrencies: \['USD', 'EUR', 'JPY', 'GBP', 'CHF'\]/);
