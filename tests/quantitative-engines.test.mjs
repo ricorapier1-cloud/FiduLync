@@ -246,7 +246,7 @@ test('public ShowMyTrades calendar is no-key, Tier-1-only, and records verified 
   assert.match(macroData, /coverageEnd >= Date\.now\(\) \+ 72 \* 60 \* 60_000/);
   assert.match(macroData, /coverageCurrencies: \['USD', 'EUR', 'JPY', 'GBP', 'CHF'\]/);
   assert.doesNotMatch(macroData, /if \(!response\.ok\) return \[\]/);
-  assert.match(macroData, /item\.impact === 'High'/);
+  assert.match(macroData, /const impactText = typeof item\.impact === 'string' \? item\.impact\.toLowerCase\(\) : '';[\s\S]*?if \(impactText !== 'high' && impactText !== 'medium'\) return \[\];[\s\S]*?impact: impactText === 'high' \? 'High' : 'Medium',/);
   assert.match(macroData, /\['US', 'EU', 'UK', 'JP', 'AU', 'CH', 'CA', 'NZ', 'SE', 'NO', 'CN'\]\.includes\(event\.region\)/);
   assert.match(macroData, /snapshot\.calendarProvider = selectedCalendar\.provider/);
   assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
