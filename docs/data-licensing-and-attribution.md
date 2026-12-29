@@ -22,9 +22,9 @@ The operator must confirm the relevant provider plan and exact scope before chan
 
 ## Provider-specific controls
 
-### FairEconomy weekly public calendar
+### Legacy FairEconomy calendar provenance (not an active adapter)
 
-The application can read the public weekly JSON feed at https://nfs.faireconomy.media/ff_calendar_thisweek.json without an API key. The personal research fallback is limited to High-impact USD, EUR, GBP, JPY, AUD, CHF and CAD events, preserves provider timestamps in UTC, displays Africa/Lagos WAT, and records `FAIRECONOMY_PUBLIC` provenance. This no-key path is not a grant of redistribution or commercial-use rights; review the provider's current terms before expanding use or redistributing event data.
+The current calendar ingestion path does not request the FairEconomy weekly JSON feed. The `FAIRECONOMY_PUBLIC` identifier remains in the persisted-snapshot type and restoration compatibility path so older snapshots can retain their historical provider provenance; it is not a current fallback or primary adapter. No current provider-use or redistribution claim is made here. Review FairEconomy's current terms before any future reactivation or redistribution of its event data.
 
 
 ### FRED / Federal Reserve Bank of St. Louis
