@@ -73,9 +73,10 @@ export async function getProviderTelemetry(snapshot: MacroSnapshot, nowTimestamp
     isFresh(gbp?.policyRateObservationDate, 'POLICY'), true);
   const bocHealth = getBankOfCanadaHealth(cad, nowTimestamp);
   const persistedBocFeeds = await getBankOfCanadaFeedHealthRecords();
-  const bocFeed = (feedId: string, fallback: ReturnType<typeof feedStatus>, latestObservationDate: string | null): ProviderStatus => {
+  const bocFeed = (feedId: string, fallback: ReturnType<typeof feedStatus>, latestObservationDate: string | null, cadence: 'POLICY' | 'MONTHLY' | 'DAILY'): ProviderStatus => {
     const persisted = persistedBocFeeds.find((item) => item.feed === feedId);
-    const stale = persisted?.staleThresholdExceeded ?? (fallback.freshness !== 'LATEST PUBLISHED');
+    const observationDate = persisted?.latestObservationDate ?? latestObservationDate;
+    const stale = observationDate ? !isFresh(observationDate, cadence, nowTimestamp) : (persisted?.staleThresholdExceeded ?? true);
     const failures = persisted?.consecutiveFailures ?? 0;
     const status = stale || failures > 0 ? 'DEGRADED' as const : fallback.status;
     return {
@@ -89,15 +90,15 @@ export async function getProviderTelemetry(snapshot: MacroSnapshot, nowTimestamp
       lastSuccessfulSyncUtc: persisted?.lastSucceededAtUtc ?? null,
       consecutiveFailures: failures,
       staleThresholdExceeded: stale,
-      latestObservationDate: persisted?.latestObservationDate ?? latestObservationDate,
+      latestObservationDate: observationDate,
       detail: persisted?.lastError ? 'Most recent upstream attempt failed; prior success timestamp retained.' : 'Independent upstream feed health; cache or snapshot serving does not advance upstream success.',
       rateLimitRemaining: null,
       circuitBreakerTripped: false,
     };
   };
-  const bocPolicy = bocFeed('BOC_POLICY_RATE', bocHealth.core, cad?.policyRateObservationDate ?? null);
-  const bocCpi = bocFeed('BOC_CPI', bocHealth.core, cad?.inflationObservationDate ?? null);
-  const bocYields = bocFeed('BOC_BENCHMARK_YIELDS', bocHealth.yields, cad?.twoYearYieldObservationDate ?? null);
+  const bocPolicy = bocFeed('BOC_POLICY_RATE', feedStatus(cad?.policyRateProvider === 'Bank of Canada' && Boolean(cad.policyRateObservationDate), isFresh(cad?.policyRateObservationDate, 'POLICY', nowTimestamp), true), cad?.policyRateObservationDate ?? null, 'POLICY');
+  const bocCpi = bocFeed('BOC_CPI', feedStatus(cad?.inflationProvider === 'Bank of Canada' && Boolean(cad.inflationObservationDate), isFreshInflationObservation(cad?.inflationObservationDate, cad?.inflationProvider, nowTimestamp), true), cad?.inflationObservationDate ?? null, 'MONTHLY');
+  const bocYields = bocFeed('BOC_BENCHMARK_YIELDS', bocHealth.yields, cad?.twoYearYieldObservationDate ?? null, 'DAILY');
   const requiredCotMarkets = ['JPY', 'GBP', 'CHF', 'CAD', 'GOLD', 'AUD', 'EUR'];
   const freshCotMarkets = new Set(requiredCotMarkets
     .filter((market) => getFreshCotPosition(snapshot, market, nowTimestamp) !== undefined));
@@ -205,7 +206,7 @@ export async function getProviderTelemetry(snapshot: MacroSnapshot, nowTimestamp
     { name: 'Bank of England', endpoint: 'https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp', ...boe, latencyMs: snapshot.providerLatencyMs?.BOE ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: gbp?.policyRateObservationDate ?? null, rateLimitRemaining: null, circuitBreakerTripped: false },
     bocPolicy,
     bocCpi,
-    bocFeed('BOC_BENCHMARK_YIELDS', bocHealth.yields, cad?.twoYearYieldObservationDate ?? null),
+    bocYields,
     { name: 'CFTC Commitments of Traders', endpoint: 'https://publicreporting.cftc.gov/resource/6dca-aqww.json', ...cftc, latencyMs: snapshot.providerLatencyMs?.CFTC ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.cot.map((item) => item.reportDate)), detail: `${freshCotMarkets.size}/${requiredCotMarkets.length} required markets have a fresh weekly report date and 52-week percentile.`, rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'BIS Statistics / G8 policy rates & CPI', endpoint: 'https://stats.bis.org/api/v2/data/dataflow/BIS', ...bis, detail: bisDetail, latencyMs: snapshot.providerLatencyMs?.BIS ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...snapshot.currencies.filter((item) => item.policyRateProvider === 'BIS' || item.inflationProvider === 'BIS').flatMap((item) => [item.policyRateObservationDate, item.inflationObservationDate])), rateLimitRemaining: null, circuitBreakerTripped: false },
     { name: 'World Bank CPI', endpoint: 'https://api.worldbank.org/v2/country', ...worldBank, latencyMs: snapshot.providerLatencyMs?.WORLD_BANK ?? null, lastSuccessfulSyncUtc: null, latestObservationDate: latestDate(...worldBankCurrencies.map((item) => item.inflationObservationDate)), detail: worldBankOnStandby ? 'STANDBY • BIS ACTIVE. World Bank CPI is a redundant fallback while BIS G8 coverage is healthy.' : freshWorldBankCurrencies.length > 0 ? `ACTIVE FALLBACK • Fresh annual CPI for ${freshWorldBankCurrencies.length} currencies.` : undefined, rateLimitRemaining: null, circuitBreakerTripped: false },
