@@ -8,7 +8,7 @@ const blank = (feed) => ({
   lastAttemptedAtUtc: null,
   lastSucceededAtUtc: null,
   consecutiveFailures: 0,
-  staleThresholdExceeded: false,
+  staleThresholdExceeded: true,
   latestObservationDate: null,
   lastError: null,
 });
