@@ -50,7 +50,7 @@ export async function getMacroSnapshot(forceRefresh = false): Promise<MacroSnaps
   const crossAsset = getCrossAssetTelemetry(snapshot);
   const regime = classifyMacroRegime(snapshot);
   const countryProfiles = getCountryProfiles(snapshot);
-  const providerStatus = getProviderTelemetry(snapshot);
+  const providerStatus = await getProviderTelemetry(snapshot);
 
   return {
     ...snapshot,
