@@ -27,7 +27,7 @@ bool ML_IsStatusFresh(const int max_age_seconds)
    if(max_age_seconds<=0) return false;
    if(!GlobalVariableCheck("ML_STATUS_OK") || GlobalVariableGet("ML_STATUS_OK")!=1.0) return false;
    if(!GlobalVariableCheck("ML_STATUS_TS_GMT")) return false;
-   datetime stamp=(datetime)GlobalVariableGet("ML_STATUS_TS_GMT);
+   datetime stamp=(datetime)GlobalVariableGet("ML_STATUS_TS_GMT");
    datetime now=TimeGMT();
    if(stamp<=0 || now<stamp) return false;
    return ((long)now-(long)stamp)<=max_age_seconds;
