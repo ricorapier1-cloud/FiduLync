@@ -6,8 +6,9 @@ FiduLync is the macro research and governance plane. The MT5 EA is the execution
 
 ## Calendar source roles
 
-- ShowMyTrades and FairEconomy are independent public schedule inputs; preserve provider identity and UTC timestamps.
-- Finnhub/FMP remain optional, credentialed supplemental providers.
+- ShowMyTrades is the first-choice no-key public schedule adapter; preserve its provider identity and UTC timestamps.
+- Permission-approved FMP is the next fallback, followed by permission-approved Finnhub. Both require their configured credentials and explicit approval flags.
+- FairEconomy is not an active ingestion adapter; `FAIRECONOMY_PUBLIC` is retained only as a legacy persisted-snapshot identifier.
 - FRED and official statistical/central-bank endpoints are used for published observations and release provenance, not as a replacement for a live intraday FX calendar.
 - MT5 CalendarValueHistory / CalendarEventById is independently checked inside the terminal using broker trade-server time.
 

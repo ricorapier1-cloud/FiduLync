@@ -20,7 +20,7 @@ const faqs = [
   },
   {
     q: 'What data sources power MacroLync?',
-    a: 'MacroLync prioritizes official sources: ECB, Bank of England, Bank of Canada, BIS, Sveriges Riksbank, Norges Bank, US BLS, US BEA, CFTC, US Treasury and Cboe. FRED is optional and subject to its data-use/storage permission gate; EIA supplies daily WTI/Brent observations; FairEconomy supplies the public high-impact event calendar. Frankfurter daily exchange rates are reference-only. Macro scores do not use broker quotes or intraday price data, and provider health is based on actual observations, not merely configured API keys.',
+    a: 'MacroLync prioritizes official sources: ECB, Bank of England, Bank of Canada, BIS, Sveriges Riksbank, Norges Bank, US BLS, US BEA, CFTC, US Treasury and Cboe. FRED is optional and subject to its data-use/storage permission gate; EIA supplies daily WTI/Brent observations; ShowMyTrades supplies the no-key public calendar; permission-approved FMP and Finnhub are optional fallbacks. Frankfurter daily exchange rates are reference-only. Macro scores do not use broker quotes or intraday price data, and provider health is based on actual observations, not merely configured API keys.',
   },
   {
     q: 'What is point-in-time vintage integrity?',
