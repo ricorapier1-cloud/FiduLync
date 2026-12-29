@@ -1097,12 +1097,14 @@ async function measureBankOfCanadaCoreFeeds(latencies: Record<string, number>) {
   if (policy.status === 'rejected' && cpi.status === 'rejected') {
     throw new Error('Bank of Canada policy-rate and CPI feeds both failed.');
   }
-  return {
+  const value = {
     policyRate: policy.status === 'fulfilled' ? policy.value.value : undefined,
     policyRateObservationDate: policy.status === 'fulfilled' ? policy.value.date ?? undefined : undefined,
     inflation: cpi.status === 'fulfilled' ? cpi.value.value.inflation : undefined,
     inflationObservationDate: cpi.status === 'fulfilled' ? cpi.value.date ?? undefined : undefined,
   };
+  const date = [value.policyRateObservationDate, value.inflationObservationDate].filter((item): item is string => Boolean(item)).sort().at(-1) ?? null;
+  return { value, date, dataOrigin: 'UPSTREAM' as const, upstreamFetchedAt: new Date().toISOString(), cacheHitAt: null };
 }
 
 function measureCachedProvider<T>(
