@@ -232,7 +232,7 @@ test('gold refresh route reuses the synchronized macro snapshot and CBOE observa
   assert.match(route, /getMacroSnapshot\(\)/);
   assert.match(route, /buildGoldMacroContext\(snapshot\)/);
 });
-test('public ShowMyTrades calendar is no-key, Tier-1-only, and records verified source provenance', () => {
+test('public ShowMyTrades calendar is no-key, high/medium-impact, and records verified source provenance', () => {
   const macroData = read('../lib/macroData.ts');
   const types = read('../types/macro.ts');
   const macroContext = read('../app/api/v1/macro-context/route.ts');
@@ -252,6 +252,8 @@ test('public ShowMyTrades calendar is no-key, Tier-1-only, and records verified 
   assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
   assert.match(macroData, /snapshot\.calendarCoverageEndUtc = selectedCalendar\.coverageEndUtc/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC' \| 'SHOWMYTRADES_PUBLIC'/);
+  assert.match(macroData, /SHOWMYTRADES: \{ domain: 'showmytrades\\.com', tier: 'B', frequency: 'EVENT' \}/);
+  assert.match(macroData, /data\.payload\.calendarProvider === 'SHOWMYTRADES_PUBLIC' \? 'SHOWMYTRADES_PUBLIC'/);
   assert.match(macroContext, /calendar_verified: calendarVerified/);
   assert.match(macroContext, /evaluatePairEventRisk\(snapshot, symbol/);
   assert.match(macroContext, /const newsLockoutActive = pairEventRisk\.lockoutActive \|\| dossier\.eventRiskLockout/);
