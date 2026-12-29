@@ -143,24 +143,33 @@ async function getBankOfCanadaObservations(series: string): Promise<Observation[
   }).sort((left, right) => right.date.localeCompare(left.date));
 }
 
+export async function getBankOfCanadaPolicyRateObservation(): Promise<Observation> {
+  const observations = await getBankOfCanadaObservations('V39079');
+  const latest = observations[0];
+  if (!latest) throw new Error('Bank of Canada returned no usable policy-rate observation.');
+  return latest;
+}
+
+export async function getBankOfCanadaCpiObservation(): Promise<Observation & { inflation: number }> {
+  const observations = await getBankOfCanadaObservations('V41690973');
+  const latest = observations[0];
+  const inflation = latestYearOverYear(observations);
+  if (!latest || inflation === undefined) throw new Error('Bank of Canada returned no usable CPI observation.');
+  return { ...latest, inflation };
+}
+
 export async function getBankOfCanadaMacroInputs() {
   const [policyResult, cpiResult] = await Promise.allSettled([
-    getBankOfCanadaObservations('V39079'),
-    getBankOfCanadaObservations('V41690973'),
+    getBankOfCanadaPolicyRateObservation(),
+    getBankOfCanadaCpiObservation(),
   ]);
-  if (policyResult.status === 'rejected') {
-    console.warn('Bank of Canada policy rate is unavailable:', policyResult.reason);
-  }
-  if (cpiResult.status === 'rejected') {
-    console.warn('Bank of Canada CPI is unavailable:', cpiResult.reason);
-  }
-  const policy = policyResult.status === 'fulfilled' ? policyResult.value : [];
-  const cpi = cpiResult.status === 'fulfilled' ? cpiResult.value : [];
+  if (policyResult.status === 'rejected') console.warn('Bank of Canada policy rate is unavailable:', policyResult.reason);
+  if (cpiResult.status === 'rejected') console.warn('Bank of Canada CPI is unavailable:', cpiResult.reason);
   return {
-    policyRate: policy[0]?.value,
-    policyRateObservationDate: policy[0]?.date,
-    inflation: latestYearOverYear(cpi),
-    inflationObservationDate: cpi[0]?.date,
+    policyRate: policyResult.status === 'fulfilled' ? policyResult.value.value : undefined,
+    policyRateObservationDate: policyResult.status === 'fulfilled' ? policyResult.value.date : undefined,
+    inflation: cpiResult.status === 'fulfilled' ? cpiResult.value.inflation : undefined,
+    inflationObservationDate: cpiResult.status === 'fulfilled' ? cpiResult.value.date : undefined,
   };
 }
 

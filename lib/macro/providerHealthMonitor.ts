@@ -3,6 +3,7 @@ import 'server-only';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 
 import { classifyProviderFreshness, resolveProviderLastSuccessAt, type ProviderFrequency } from '@/lib/macro/providerHealthPolicy';
+import { transitionBankOfCanadaFeedHealth, type BankOfCanadaFeed } from '@/lib/macro/bankOfCanadaFeedHealth';
 
 type ProviderHealthInput = {
   provider: string;
@@ -54,4 +55,68 @@ export async function recordProviderHealth(input: ProviderHealthInput): Promise<
     updated_at: input.attemptedAt,
   }, { onConflict: 'provider' });
   if (error) throw new Error(`PROVIDER_HEALTH_PERSISTENCE_FAILED:${error.code ?? 'UNKNOWN'}`);
+}
+
+
+export async function recordBankOfCanadaFeedHealth(input: {
+  feed: BankOfCanadaFeed;
+  attemptedAtUtc: string;
+  succeeded: boolean;
+  observationDate?: string | null;
+  staleThresholdExceeded: boolean;
+  error?: string | null;
+}): Promise<void> {
+  const db = getSupabaseAdmin();
+  const { data: previous, error: readError } = await db.from('macrolinc_provider_feed_health')
+    .select('feed,last_attempt_at,last_success_at,consecutive_failures,stale_threshold_exceeded,latest_observation_date,last_error')
+    .eq('feed', input.feed).maybeSingle();
+  if (readError) throw new Error(`BOC_FEED_HEALTH_READ_FAILED:${readError.code ?? 'UNKNOWN'}`);
+  const state = transitionBankOfCanadaFeedHealth({
+    feed: input.feed,
+    lastAttemptedAtUtc: previous?.last_attempt_at ?? null,
+    lastSucceededAtUtc: previous?.last_success_at ?? null,
+    consecutiveFailures: previous?.consecutive_failures ?? 0,
+    staleThresholdExceeded: previous?.stale_threshold_exceeded ?? true,
+    latestObservationDate: previous?.latest_observation_date ?? null,
+    lastError: previous?.last_error ?? null,
+  }, input);
+  const { error } = await db.from('macrolinc_provider_feed_health').upsert({
+    feed: state.feed,
+    provider: 'BANK_OF_CANADA',
+    last_attempt_at: state.lastAttemptedAtUtc,
+    last_success_at: state.lastSucceededAtUtc,
+    consecutive_failures: state.consecutiveFailures,
+    stale_threshold_exceeded: state.staleThresholdExceeded,
+    latest_observation_date: state.latestObservationDate,
+    last_error: state.lastError,
+    updated_at: input.attemptedAtUtc,
+  }, { onConflict: 'feed' });
+  if (error) throw new Error(`BOC_FEED_HEALTH_PERSIST_FAILED:${error.code ?? 'UNKNOWN'}`);
+}
+
+export async function getBankOfCanadaFeedHealthRecords(): Promise<Array<{
+  feed: BankOfCanadaFeed;
+  lastAttemptedAtUtc: string | null;
+  lastSucceededAtUtc: string | null;
+  consecutiveFailures: number;
+  staleThresholdExceeded: boolean;
+  latestObservationDate: string | null;
+  lastError: string | null;
+}>> {
+  const db = getSupabaseAdmin();
+  const { data, error } = await db.from('macrolinc_provider_feed_health')
+    .select('feed,last_attempt_at,last_success_at,consecutive_failures,stale_threshold_exceeded,latest_observation_date,last_error');
+  if (error) {
+    console.warn('Bank of Canada per-feed health unavailable:', error.code ?? 'UNKNOWN');
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    feed: row.feed as BankOfCanadaFeed,
+    lastAttemptedAtUtc: row.last_attempt_at ?? null,
+    lastSucceededAtUtc: row.last_success_at ?? null,
+    consecutiveFailures: row.consecutive_failures ?? 0,
+    staleThresholdExceeded: row.stale_threshold_exceeded ?? true,
+    latestObservationDate: row.latest_observation_date ?? null,
+    lastError: row.last_error ?? null,
+  }));
 }

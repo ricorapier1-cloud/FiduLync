@@ -2,7 +2,8 @@ import 'server-only';
 import type { CotPosition, EconomicCatalyst, MacroCurrency, MacroSnapshot, TreasuryYieldData, CboeVixData } from '@/types/macro';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import {
-  getBankOfCanadaMacroInputs,
+  getBankOfCanadaPolicyRateObservation,
+  getBankOfCanadaCpiObservation,
   getBankOfCanadaYieldCurve,
   getBankOfEnglandPolicyRate,
   getEcbMacroInputs,
@@ -12,7 +13,8 @@ import {
 } from '@/lib/internationalMacro';
 import { getCachedData, getCachedDataWithMetadata, type CacheResult } from '@/lib/redisCache';
 import { persistMacroObservations, purgeFREDObservations } from '@/lib/macro/observationPersistence';
-import { recordProviderHealth } from '@/lib/macro/providerHealthMonitor';
+import { recordProviderHealth, recordBankOfCanadaFeedHealth } from '@/lib/macro/providerHealthMonitor';
+import { BANK_OF_CANADA_FEEDS, type BankOfCanadaFeed } from '@/lib/macro/bankOfCanadaFeedHealth';
 import { getTreasuryYieldData } from '@/lib/treasuryData';
 import { getCboeVixHistory } from '@/lib/cboeVix';
 import { isFreshByCadence, isFreshInflationObservation, normalizeObservationPeriod, shouldReplaceInflationObservation } from '@/lib/macro/freshnessCadence';
@@ -1052,6 +1054,63 @@ async function measureProvider<T>(
   })));
 }
 
+async function measureBankOfCanadaFeed<T>(
+  latencies: Record<string, number>,
+  name: string,
+  feed: BankOfCanadaFeed,
+  request: Promise<T>,
+  cadence: 'POLICY' | 'MONTHLY' | 'DAILY',
+): Promise<ProviderMeasurement<T>> {
+  const started = performance.now();
+  const attemptedAtUtc = new Date().toISOString();
+  try {
+    const value = await request;
+    const date = latestProviderObservationDate(value, 'BOC');
+    const staleThresholdExceeded = !isFreshByCadence(date, cadence);
+    try {
+      await recordBankOfCanadaFeedHealth({
+        feed, attemptedAtUtc, succeeded: true, observationDate: date,
+        staleThresholdExceeded,
+      });
+    } catch (healthError) {
+      console.warn('Bank of Canada feed health success persistence unavailable:', feed, healthError);
+    }
+    return { value, date, dataOrigin: 'UPSTREAM', upstreamFetchedAt: new Date().toISOString(), cacheHitAt: null };
+  } catch (error) {
+    try {
+      await recordBankOfCanadaFeedHealth({
+        feed, attemptedAtUtc, succeeded: false, staleThresholdExceeded: true,
+        error: error instanceof Error ? error.message.slice(0, 500) : 'PROVIDER_REQUEST_FAILED',
+      });
+    } catch (healthError) {
+      console.warn('Bank of Canada feed health persistence unavailable:', feed, healthError);
+    }
+    throw error;
+  } finally {
+    latencies[name] = Math.max(0, Math.round(performance.now() - started));
+  }
+}
+
+async function measureBankOfCanadaCoreFeeds(latencies: Record<string, number>) {
+  const [policy, cpi] = await Promise.allSettled([
+    measureBankOfCanadaFeed(latencies, 'BOC_POLICY_RATE', BANK_OF_CANADA_FEEDS.POLICY_RATE,
+      getBankOfCanadaPolicyRateObservation(), 'POLICY'),
+    measureBankOfCanadaFeed(latencies, 'BOC_CPI', BANK_OF_CANADA_FEEDS.CPI,
+      getBankOfCanadaCpiObservation(), 'MONTHLY'),
+  ]);
+  if (policy.status === 'rejected' && cpi.status === 'rejected') {
+    throw new Error('Bank of Canada policy-rate and CPI feeds both failed.');
+  }
+  const value = {
+    policyRate: policy.status === 'fulfilled' ? policy.value.value : undefined,
+    policyRateObservationDate: policy.status === 'fulfilled' ? policy.value.date ?? undefined : undefined,
+    inflation: cpi.status === 'fulfilled' ? cpi.value.value.inflation : undefined,
+    inflationObservationDate: cpi.status === 'fulfilled' ? cpi.value.date ?? undefined : undefined,
+  };
+  const date = [value.policyRateObservationDate, value.inflationObservationDate].filter((item): item is string => Boolean(item)).sort().at(-1) ?? null;
+  return { value, date, dataOrigin: 'UPSTREAM' as const, upstreamFetchedAt: new Date().toISOString(), cacheHitAt: null };
+}
+
 function measureCachedProvider<T>(
   latencies: Record<string, number>,
   name: string,
@@ -1123,8 +1182,8 @@ async function getLiveProviderSnapshot(cachedSnapshot: MacroSnapshot = getFallba
     measureProvider(providerLatencyMs, 'FRANKFURTER', getFrankfurterRates()),
     measureProvider(providerLatencyMs, 'SHOWMYTRADES', getShowMyTradesCatalysts()),
     measureProvider(providerLatencyMs, 'ECB', getEcbMacroInputs()),
-    measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaMacroInputs()),
-    measureProvider(providerLatencyMs, 'BOC', getBankOfCanadaYieldCurve()),
+    measureBankOfCanadaCoreFeeds(providerLatencyMs),
+    measureBankOfCanadaFeed(providerLatencyMs, 'BOC_BENCHMARK_YIELDS', BANK_OF_CANADA_FEEDS.BENCHMARK_YIELDS, getBankOfCanadaYieldCurve(), 'DAILY'),
     measureProvider(providerLatencyMs, 'BOE', getBankOfEnglandPolicyRate()),
     measureProvider(providerLatencyMs, 'WORLD_BANK', getWorldBankG10Inflation()),
     measureCachedProvider(providerLatencyMs, 'BLS', getCachedDataWithMetadata('macro:bls-usd-updates-v1', () => getBlsUsdUpdates(process.env.BLS_API_KEY?.trim()), 6 * 60 * 60)),

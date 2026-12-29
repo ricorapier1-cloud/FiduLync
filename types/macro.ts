@@ -193,6 +193,10 @@ export type ProviderStatus = {
   rateLimitRemaining: number | null;
   circuitBreakerTripped: boolean;
   freshness: DataFreshness;
+  feedId?: string;
+  lastAttemptedAtUtc?: string | null;
+  consecutiveFailures?: number;
+  staleThresholdExceeded?: boolean;
 };
 
 export type EnergyMarketObservation = { valueUsdPerBarrel: number | null; observationDate: string | null; retrievedAtUtc: string; source: 'EIA'; freshness: 'LATEST PUBLISHED' | 'STALE' | 'UNAVAILABLE' };
