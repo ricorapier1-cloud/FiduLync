@@ -43,7 +43,7 @@ No browser login, owner console, customer account, licensing, or publisher regis
 
 ## External prerequisites
 
-Provider credentials do not automatically grant storage, redistribution or commercial-use rights. FRED and Finnhub adapters remain disabled unless the required permissions and approval flags are confirmed. The FairEconomy calendar is used only when its responses pass schema, freshness and forward-coverage validation. Public official sources are used only within their applicable terms.
+Provider credentials do not automatically grant storage, redistribution or commercial-use rights. FRED and Finnhub adapters remain disabled unless the required permissions and approval flags are confirmed. ShowMyTrades is the preferred no-key public calendar adapter; permission-approved FMP and Finnhub are optional fallbacks. Calendar candidates are accepted only after schema, timestamp, freshness and forward-coverage validation. FairEconomy is not queried by the current ingestion path; its identifier is retained only for compatibility with older persisted snapshots. Public official sources are used only within their applicable terms.
 
 A Windows MT5 terminal or VPS is not required to run the FiduLync web application. EAs obtain broker prices and technical data directly from their own MT5 terminal.
 
