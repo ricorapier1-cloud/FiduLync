@@ -318,26 +318,31 @@ void ML_PollMacroForOpenSymbols()
    string base=InpMacroLyncBaseUrl;
    while(StringLen(base)>0 && StringSubstr(base,StringLen(base)-1)=="/")
       base=StringSubstr(base,0,StringLen(base)-1);
+   string seen_symbols[];
    for(int i=0;i<ArraySize(rows);i++)
    {
       string symbols[];
       int count=StringSplit(rows[i].symbols,',',symbols);
       if(count<=0 || rows[i].symbols=="")
       {
-         ML_WriteObservation(now,rows[i].magic,"","UNAVAILABLE","UNAVAILABLE",
-            "UNAVAILABLE","UNAVAILABLE","UNAVAILABLE",0,"UNSUPPORTED_SYMBOL");
+         if(rows[i].positions>0)
+            ML_WriteObservation(now,rows[i].magic,"","UNAVAILABLE","UNAVAILABLE",
+               "UNAVAILABLE","UNAVAILABLE","UNAVAILABLE",0,"UNSUPPORTED_SYMBOL");
          continue;
       }
       for(int j=0;j<count;j++)
       {
          string symbol=symbols[j];
-         if(symbol=="")
-         {
-            ML_WriteObservation(now,rows[i].magic,symbol,"UNAVAILABLE","UNAVAILABLE",
-               "UNAVAILABLE","UNAVAILABLE","UNAVAILABLE",0,"UNSUPPORTED_SYMBOL");
-            continue;
-         }
+         if(symbol=="") continue;
+         bool seen=false;
+         for(int z=0;z<ArraySize(seen_symbols);z++)
+            if(seen_symbols[z]==symbol) { seen=true; break; }
+         if(seen) continue;
+         int n=ArraySize(seen_symbols);
+         ArrayResize(seen_symbols,n+1);
+         seen_symbols[n]=symbol;
          if(!ML_MacroDue(symbol,now)) continue;
+
          string response="";
          int status=0;
          string url=base+"/api/v1/macro-context?symbol="+ML_UrlEncode(symbol);
@@ -357,8 +362,17 @@ void ML_PollMacroForOpenSymbols()
             if(freshness=="UNAVAILABLE") freshness="UNVERIFIED";
          }
          else freshness="API_UNAVAILABLE";
-         ML_WriteObservation(now,rows[i].magic,symbol,bias,regime,lockout,
-            catalyst,snapshot,status,freshness);
+
+         // One HTTP request per symbol; duplicate magic/symbol observations reuse its response.
+         for(int r=0;r<ArraySize(rows);r++)
+         {
+            string row_symbols[];
+            int row_count=StringSplit(rows[r].symbols,',',row_symbols);
+            for(int q=0;q<row_count;q++)
+               if(row_symbols[q]==symbol)
+                  ML_WriteObservation(now,rows[r].magic,symbol,bias,regime,lockout,
+                     catalyst,snapshot,status,freshness);
+         }
       }
    }
 }
