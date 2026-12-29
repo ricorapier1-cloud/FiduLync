@@ -26,13 +26,13 @@ struct MacroLyncSidecarDecision
 
 bool ML_IsStatusFresh(const int max_age_seconds)
 {
-   if(max_age_seconds<=0) return false;
-   if(!GlobalVariableCheck("ML_STATUS_OK")) return false;
-   if(GlobalVariableGet("ML_STATUS_OK")!=1.0) return false;
-   if(!GlobalVariableCheck("ML_STATUS_TS_GMT")) return false;
+   if(max_age_seconds<=0) GlobalVariableSet("ML_STATUS_OK",0.0); return false;
+   if(!GlobalVariableCheck("ML_STATUS_OK")) GlobalVariableSet("ML_STATUS_OK",0.0); return false;
+   if(GlobalVariableGet("ML_STATUS_OK")!=1.0) GlobalVariableSet("ML_STATUS_OK",0.0); return false;
+   if(!GlobalVariableCheck("ML_STATUS_TS_GMT")) GlobalVariableSet("ML_STATUS_OK",0.0); return false;
    datetime stamp=(datetime)GlobalVariableGet("ML_STATUS_TS_GMT");
    datetime now=TimeGMT();
-   if(stamp<=0 || now<stamp) return false;
+   if(stamp<=0 || now<stamp) GlobalVariableSet("ML_STATUS_OK",0.0); return false;
    return ((long)now-(long)stamp)<=max_age_seconds;
 }
 
@@ -43,29 +43,29 @@ bool ML_ApplyStatus(const string json)
    string s=json;
    StringTrimLeft(s);
    StringTrimRight(s);
-   if(StringLen(s)<2 || StringGetCharacter(s,0)!='{') return false;
+   if(StringLen(s)<2 || StringGetCharacter(s,0)!='{') GlobalVariableSet("ML_STATUS_OK",0.0); return false;
 
    int p=1;
    while(p<StringLen(s) && (StringGetCharacter(s,p)==' ' ||
          StringGetCharacter(s,p)=='\t' || StringGetCharacter(s,p)=='\r' ||
          StringGetCharacter(s,p)=='\n')) p++;
-   if(p>=StringLen(s) || StringGetCharacter(s,p)!='"') return false;
+   if(p>=StringLen(s) || StringGetCharacter(s,p)!='"') GlobalVariableSet("ML_STATUS_OK",0.0); return false;
    p++;
    int key_end=StringFind(s,"\"",p);
-   if(key_end<0 || StringSubstr(s,p,key_end-p)!="schema_version") return false;
+   if(key_end<0 || StringSubstr(s,p,key_end-p)!="schema_version") GlobalVariableSet("ML_STATUS_OK",0.0); return false;
    p=key_end+1;
    while(p<StringLen(s) && (StringGetCharacter(s,p)==' ' ||
          StringGetCharacter(s,p)=='\t' || StringGetCharacter(s,p)=='\r' ||
          StringGetCharacter(s,p)=='\n')) p++;
-   if(p>=StringLen(s) || StringGetCharacter(s,p)!=':') return false;
+   if(p>=StringLen(s) || StringGetCharacter(s,p)!=':') GlobalVariableSet("ML_STATUS_OK",0.0); return false;
    p++;
    while(p<StringLen(s) && (StringGetCharacter(s,p)==' ' ||
          StringGetCharacter(s,p)=='\t' || StringGetCharacter(s,p)=='\r' ||
          StringGetCharacter(s,p)=='\n')) p++;
-   if(p>=StringLen(s) || StringGetCharacter(s,p)!='"') return false;
+   if(p>=StringLen(s) || StringGetCharacter(s,p)!='"') GlobalVariableSet("ML_STATUS_OK",0.0); return false;
    p++;
    int value_end=StringFind(s,"\"",p);
-   if(value_end<0 || StringSubstr(s,p,value_end-p)!="1.0") return false;
+   if(value_end<0 || StringSubstr(s,p,value_end-p)!="1.0") GlobalVariableSet("ML_STATUS_OK",0.0); return false;
 
    datetime now=TimeGMT();
    GlobalVariableSet("ML_STATUS_TS_GMT",(double)now);
@@ -99,7 +99,7 @@ bool ML_EvaluateProposal(const long magic,const string symbol,
    StringToUpper(side);
    if((side!="BUY" && side!="SELL") || !MathIsValidNumber(requested_risk_pct) ||
       requested_risk_pct<=0.0 || StringLen(symbol)==0)
-      return false;
+      GlobalVariableSet("ML_STATUS_OK",0.0); return false;
 
    decision.verdict=ML_SIDECAR_APPROVE;
    decision.risk_ceiling_pct=requested_risk_pct;
