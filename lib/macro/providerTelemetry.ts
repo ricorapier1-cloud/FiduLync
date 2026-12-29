@@ -73,7 +73,7 @@ export async function getProviderTelemetry(snapshot: MacroSnapshot, nowTimestamp
     isFresh(gbp?.policyRateObservationDate, 'POLICY'), true);
   const bocHealth = getBankOfCanadaHealth(cad, nowTimestamp);
   const persistedBocFeeds = await getBankOfCanadaFeedHealthRecords();
-  const bocFeed = (feedId: string, fallback: ReturnType<typeof feedStatus>, latestObservationDate: string | null, cadence: 'POLICY' | 'MONTHLY' | 'DAILY'): ProviderStatus => {
+  const bocFeed = (feedId: string, fallback: Pick<ProviderStatus, 'status' | 'freshness'>, latestObservationDate: string | null, cadence: 'POLICY' | 'MONTHLY' | 'DAILY'): ProviderStatus => {
     const persisted = persistedBocFeeds.find((item) => item.feed === feedId);
     const observationDate = persisted?.latestObservationDate ?? latestObservationDate;
     const stale = observationDate ? !isFresh(observationDate, cadence, nowTimestamp) : (persisted?.staleThresholdExceeded ?? true);
