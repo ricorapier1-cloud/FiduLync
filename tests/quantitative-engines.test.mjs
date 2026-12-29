@@ -252,7 +252,7 @@ test('public ShowMyTrades calendar is no-key, high/medium-impact, and records ve
   assert.match(macroData, /snapshot\.calendarRetrievedAtUtc = selectedCalendar\.retrievedAtUtc/);
   assert.match(macroData, /snapshot\.calendarCoverageEndUtc = selectedCalendar\.coverageEndUtc/);
   assert.match(types, /calendarProvider\?: 'FAIRECONOMY_PUBLIC' \| 'SHOWMYTRADES_PUBLIC'/);
-  assert.match(macroData, /SHOWMYTRADES: \{ domain: 'showmytrades\\.com', tier: 'B', frequency: 'EVENT' \}/);
+  assert.match(macroData, /SHOWMYTRADES: \{ domain: 'showmytrades\.com', tier: 'B', frequency: 'EVENT' \}/);
   assert.match(macroData, /data\.payload\.calendarProvider === 'SHOWMYTRADES_PUBLIC' \? 'SHOWMYTRADES_PUBLIC'/);
   assert.match(macroContext, /calendar_verified: calendarVerified/);
   assert.match(macroContext, /evaluatePairEventRisk\(snapshot, symbol/);
