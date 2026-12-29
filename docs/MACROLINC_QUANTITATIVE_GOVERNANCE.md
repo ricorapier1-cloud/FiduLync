@@ -10,7 +10,7 @@ The v1 response also exposes `macro_bias_score` (-100 to +100), `directional_reg
 
 ## Economic calendar
 
-The preferred no-key public adapter is ShowMyTrades, queried for USD, EUR, GBP, JPY and CHF across a 30-day horizon. It is accepted only when its server clock, generated timestamp, event timestamps, and at least 72 hours of forward coverage validate. It is a third-party public feed with no SLA; use it as a calendar schedule source, not as an authoritative release-vintage archive. FairEconomy current-week/next-week remains an independent no-key fallback. Configured Finnhub and FMP adapters remain optional fallbacks and require their documented plan/usage approvals. Successful snapshots are cached using Upstash Redis; stale values are used only while the cached schedule still extends at least 72 hours into the future.
+The active no-key public adapter is ShowMyTrades, queried for USD, EUR, GBP, JPY and CHF. It is accepted only when its server clock, generated timestamp, event timestamps, and at least 72 hours of forward coverage validate. Use it as a calendar schedule source, not as an authoritative release-vintage archive. When configured with the required credentials and explicit approval flags, FMP is the next fallback and Finnhub follows it. FairEconomy is not an active ingestion adapter; `FAIRECONOMY_PUBLIC` remains accepted only for legacy persisted-snapshot compatibility. Successful snapshots are cached using Upstash Redis; stale values are used only while the cached schedule still extends at least 72 hours into the future.
 
 Calendar verification requires:
 - Successful JSON payload validation from the selected provider.
@@ -29,12 +29,12 @@ Pair currency mapping:
 High-impact events create pair-specific lockouts within 45 minutes before and 30 minutes after scheduled release by default. The MT5 native calendar remains a second independent control and uses broker-server time.
 
 Provider entitlement is explicit:
-- FairEconomy is the public primary adapter.
-- Finnhub requires both FINNHUB_API_KEY and an authorized FINNHUB_PERSONAL_PLAN_ACTIVE=true setting.
-- FMP requires FMP_API_KEY and FMP_COMMERCIAL_USE_APPROVED=true.
+- ShowMyTrades is the public no-key primary adapter.
+- FMP is considered after ShowMyTrades only when FMP_API_KEY is present and FMP_COMMERCIAL_USE_APPROVED=true.
+- Finnhub is considered after FMP only when FINNHUB_API_KEY is present and FINNHUB_PERSONAL_PLAN_ACTIVE=true.
 - FRED release-date schedules do not provide a sufficiently authoritative intraday event time for a ±minute trading lockout; they are not treated as a substitute for a timed calendar event.
 
-Production currently has Upstash Redis and a Finnhub API key. The Finnhub plan-authorization flag is not configured. Do not enable it until the account's plan and permitted usage have been confirmed. FMP credentials/approval are not configured.
+The repository does not establish the current Production environment's credential or approval-flag values. Verify those values in the deployment environment before asserting which fallback adapters are eligible; never infer entitlement from the presence of a key alone.
 
 ## Freshness policy
 
