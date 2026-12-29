@@ -105,7 +105,7 @@ test('calendar provider documentation matches the live adapter registry and prio
   ]) {
     assert.doesNotMatch(content, /FairEconomy is the public primary adapter|FairEconomy weekly calendar feed|FairEconomy supplies the public|weekly FairEconomy public calendar is the no-key fallback|public FairEconomy weekly feeds|FairEconomy current-week.*independent no-key fallback|The FairEconomy calendar is used only/,`stale calendar provider claim remains in ${name}`);
   }
-  assert.match(licensing, /Legacy FairEconomy calendar provenance \\(not an active adapter\\)/);
+  assert.match(licensing, /Legacy FairEconomy calendar provenance \(not an active adapter\)/);
   assert.match(dashboard, /Active scheduled-event window · UTC/);
   assert.doesNotMatch(dashboard, /Active weekly event window · UTC/);
   assert.match(telemetry, /selected adapter's observed retrieval/);
