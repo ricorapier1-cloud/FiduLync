@@ -1668,8 +1668,9 @@ async function getPersistedSnapshot(): Promise<MacroSnapshot | null> {
       cotSource: data.payload.cotSource === 'provider' ? 'provider' : 'unavailable',
       catalysts: persistedCatalysts,
       calendarSource: calendarVerified ? 'provider' : 'unavailable',
-      calendarProvider: calendarVerified ? (data.payload.calendarProvider === 'FAIRECONOMY_PUBLIC' ? 'FAIRECONOMY_PUBLIC'
-        : data.payload.calendarProvider === 'FINNHUB' ? 'FINNHUB'
+      calendarProvider: calendarVerified ? (data.payload.calendarProvider === 'SHOWMYTRADES_PUBLIC' ? 'SHOWMYTRADES_PUBLIC'
+        : data.payload.calendarProvider === 'FAIRECONOMY_PUBLIC' ? 'FAIRECONOMY_PUBLIC'
+          : data.payload.calendarProvider === 'FINNHUB' ? 'FINNHUB'
           : data.payload.calendarProvider === 'FMP' ? 'FMP'
             : data.payload.calendarProvider === 'CUSTOM_MACRO_PROVIDER' ? 'CUSTOM_MACRO_PROVIDER' : undefined) : undefined,
       calendarRetrievedAtUtc: calendarVerified ? parsed.calendarRetrievedAtUtc : undefined,
