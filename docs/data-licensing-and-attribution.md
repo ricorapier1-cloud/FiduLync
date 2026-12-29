@@ -22,9 +22,9 @@ The operator must confirm the relevant provider plan and exact scope before chan
 
 ## Provider-specific controls
 
-### FairEconomy weekly public calendar
+### ShowMyTrades public economic calendar
 
-The application can read the public weekly JSON feed at https://nfs.faireconomy.media/ff_calendar_thisweek.json without an API key. The personal research fallback is limited to High-impact USD, EUR, GBP, JPY, AUD, CHF and CAD events, preserves provider timestamps in UTC, displays Africa/Lagos WAT, and records `FAIRECONOMY_PUBLIC` provenance. This no-key path is not a grant of redistribution or commercial-use rights; review the provider's current terms before expanding use or redistributing event data.
+The active no-key calendar adapter requests the public schedule from `https://showmytrades.com/api/public/calendar/v1` for USD, EUR, GBP, JPY and CHF. The ingestion path validates provider clock and generated timestamps, event timestamps, and at least 72 hours of forward coverage before accepting the schedule. High- and medium-impact events are retained; provider timestamps are normalized to UTC and the UI displays UTC / Africa-Lagos WAT. ShowMyTrades is the first-choice calendar adapter. Permission-approved FMP is the next fallback and permission-approved Finnhub follows it; both require their configured credentials and explicit approval flags. FairEconomy is not an active ingestion adapter. The `FAIRECONOMY_PUBLIC` identifier remains in the schema and snapshot restoration path solely for legacy persisted-snapshot compatibility. Review each provider's current terms before expanding use or redistributing event data.
 
 
 ### FRED / Federal Reserve Bank of St. Louis
