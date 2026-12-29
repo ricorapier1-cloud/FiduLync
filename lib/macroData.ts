@@ -1067,10 +1067,14 @@ async function measureBankOfCanadaFeed<T>(
     const value = await request;
     const date = latestProviderObservationDate(value, 'BOC');
     const staleThresholdExceeded = !isFreshByCadence(date, cadence);
-    await recordBankOfCanadaFeedHealth({
-      feed, attemptedAtUtc, succeeded: true, observationDate: date,
-      staleThresholdExceeded,
-    });
+    try {
+      await recordBankOfCanadaFeedHealth({
+        feed, attemptedAtUtc, succeeded: true, observationDate: date,
+        staleThresholdExceeded,
+      });
+    } catch (healthError) {
+      console.warn('Bank of Canada feed health success persistence unavailable:', feed, healthError);
+    }
     return { value, date, dataOrigin: 'UPSTREAM', upstreamFetchedAt: new Date().toISOString(), cacheHitAt: null };
   } catch (error) {
     try {
