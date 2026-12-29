@@ -65,6 +65,8 @@ string ML_SafeLogBody(string body)
    StringReplace(body,"\r"," ");
    StringReplace(body,"\n"," ");
    StringReplace(body,"Bearer ","Bearer [REDACTED]");
+   if(InpMacroLyncBridgeToken!="") StringReplace(body,InpMacroLyncBridgeToken,"[REDACTED]");
+   if(InpMacroApiKey!="") StringReplace(body,InpMacroApiKey,"[REDACTED]");
    if(StringLen(body)>400) body=StringSubstr(body,0,400)+"...[TRUNCATED]";
    return body;
 }
@@ -145,6 +147,7 @@ void ML_CollectClosedPositions()
          closed_positions[k].magic=HistoryDealGetInteger(ticket,DEAL_MAGIC);
          closed_positions[k].close_time=close_time;
          closed_positions[k].net=0.0;
+         ML_AddSymbol(ML_EnsureMagic(closed_positions[k].magic),HistoryDealGetString(ticket,DEAL_SYMBOL));
       }
       if(close_time>closed_positions[k].close_time) closed_positions[k].close_time=close_time;
    }
@@ -170,22 +173,23 @@ void ML_CollectClosedPositions()
    // Loss streak: unique closed positions in reverse chronological order.
    for(int i=0;i<ArraySize(rows);i++)
    {
-      datetime last_time=0;
+      bool used[];
+      ArrayResize(used,ArraySize(closed_positions));
+      for(int u=0;u<ArraySize(used);u++) used[u]=false;
       for(int pass=0;pass<ArraySize(closed_positions);pass++)
       {
          int newest=-1;
          datetime newest_time=0;
          for(int k=0;k<ArraySize(closed_positions);k++)
          {
-            if(closed_positions[k].magic!=rows[i].magic ||
-               closed_positions[k].close_time>=last_time) continue;
-            if(closed_positions[k].close_time>newest_time)
+            if(used[k] || closed_positions[k].magic!=rows[i].magic) continue;
+            if(newest<0 || closed_positions[k].close_time>newest_time)
             { newest=k; newest_time=closed_positions[k].close_time; }
          }
          if(newest<0) break;
+         used[newest]=true;
          if(closed_positions[newest].net<0.0) rows[i].lossStreak++;
          else break;
-         last_time=newest_time;
       }
    }
 }
@@ -387,6 +391,9 @@ void ML_ReleaseLock()
 void ML_Poll()
 {
    ML_ResetRows();
+   ML_EnsureMagic(900260);
+   ML_EnsureMagic(900240);
+   ML_EnsureMagic(20261222);
    ML_CollectOpenPositions();
    ML_CollectClosedPositions();
    // Explicitly guard empty symbol sets; no empty-symbol macro request is sent.
@@ -399,7 +406,16 @@ void ML_Poll()
    bool sent=ML_Http("POST",base+"/api/macrolync/telemetry",ML_BuildPayload(),
       "Authorization: Bearer "+InpMacroLyncBridgeToken,"",response,status);
    if(!sent) Print("MacroLync telemetry unavailable; OBSERVATIONAL_ONLY; no trading-state changes.");
-   else if(!ML_ApplyStatus(response)) Print("MacroLync status payload schema not applicable; no trading-state changes.");
+   else
+   {
+      string status_response="";
+      int status_code=0;
+      string status_url=base+"/api/macrolync/status?account="+IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))+"&server="+ML_UrlEncode(AccountInfoString(ACCOUNT_SERVER));
+      if(ML_Http("GET",status_url,"","Authorization: Bearer "+InpMacroLyncBridgeToken,"",status_response,status_code))
+      {
+         if(!ML_ApplyStatus(status_response)) Print("MacroLync status schema invalid; retaining observational defaults.");
+      }
+   }
    ML_PollMacroForOpenSymbols();
 }
 int OnInit()
