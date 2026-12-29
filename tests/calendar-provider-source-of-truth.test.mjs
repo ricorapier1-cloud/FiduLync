@@ -18,6 +18,7 @@ test('calendar provider documentation matches the live adapter priority and lega
   const envExample = read('../.env.example');
   const telemetry = read('../lib/macro/providerTelemetry.ts');
   const faq = read('../app/faq/page.tsx');
+  const dashboard = read('../app/components/MacroDashboard.tsx');
 
   const start = macro.indexOf('const calendarCandidates = [');
   const end = macro.indexOf('].filter((candidate)', start);
@@ -51,4 +52,6 @@ test('calendar provider documentation matches the live adapter priority and lega
   }
   assert.match(telemetry, /snapshot\.calendarProvider === 'SHOWMYTRADES_PUBLIC'.*showmytrades\.com/);
   assert.doesNotMatch(telemetry, /nfs\.faireconomy\.media/, 'provider telemetry must not advertise the retired FairEconomy feed endpoint');
+  assert.match(dashboard, /Active scheduled-event window · UTC/);
+  assert.doesNotMatch(dashboard, /Active weekly event window · UTC/, 'calendar coverage is not necessarily a weekly window');
 });
