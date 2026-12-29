@@ -10,7 +10,7 @@ The v1 response also exposes `macro_bias_score` (-100 to +100), `directional_reg
 
 ## Economic calendar
 
-The preferred no-key public adapter is ShowMyTrades, queried for USD, EUR, GBP, JPY and CHF across a 30-day horizon. It is accepted only when its server clock, generated timestamp, event timestamps, and at least 72 hours of forward coverage validate. It is a third-party public feed with no SLA; use it as a calendar schedule source, not as an authoritative release-vintage archive. FairEconomy current-week/next-week remains an independent no-key fallback. Configured Finnhub and FMP adapters remain optional fallbacks and require their documented plan/usage approvals. Successful snapshots are cached using Upstash Redis; stale values are used only while the cached schedule still extends at least 72 hours into the future.
+ShowMyTrades is the preferred no-key public adapter and is queried for USD, EUR, GBP, JPY and CHF across a 30-day horizon. It is accepted only when its server clock, generated timestamp, event timestamps and at least 72 hours of forward coverage validate. It is a third-party public feed with no SLA; use it as a calendar schedule source, not as an authoritative release-vintage archive. Permission-approved FMP is the next candidate and permission-approved Finnhub follows it. FairEconomy is not queried by the current ingestion path; its provider identifier remains supported only when restoring older persisted snapshots. Successful snapshots are cached using Upstash Redis; cached schedules remain eligible only while their verified forward coverage extends at least 72 hours into the future.
 
 Calendar verification requires:
 - Successful JSON payload validation from the selected provider.
@@ -29,7 +29,7 @@ Pair currency mapping:
 High-impact events create pair-specific lockouts within 45 minutes before and 30 minutes after scheduled release by default. The MT5 native calendar remains a second independent control and uses broker-server time.
 
 Provider entitlement is explicit:
-- FairEconomy is the public primary adapter.
+- ShowMyTrades is the preferred public adapter; FMP and Finnhub are approval-gated fallback candidates, in that order. FairEconomy is not an active ingestion adapter.
 - Finnhub requires both FINNHUB_API_KEY and an authorized FINNHUB_PERSONAL_PLAN_ACTIVE=true setting.
 - FMP requires FMP_API_KEY and FMP_COMMERCIAL_USE_APPROVED=true.
 - FRED release-date schedules do not provide a sufficiently authoritative intraday event time for a ±minute trading lockout; they are not treated as a substitute for a timed calendar event.
