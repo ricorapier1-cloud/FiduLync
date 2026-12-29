@@ -36,8 +36,8 @@ export function getProviderTelemetry(snapshot: MacroSnapshot, nowTimestamp = Dat
   const worldBankCurrencies = snapshot.currencies.filter((item) => item.inflationProvider === 'World Bank' && item.inflationObservationDate);
   const fredKeyPresent = Boolean(process.env.FRED_API_KEY?.trim());
   const fredStorageAllowed = process.env.FRED_DATA_STORAGE_PERMISSION_APPROVED?.trim().toLowerCase() !== 'false';
-  // The public FairEconomy adapter requires no API key; health depends on
-  // observed retrieval freshness and verified forward coverage below.
+  // Calendar health depends on the selected adapter's observed retrieval
+  // freshness and verified forward coverage; selection is in macroData.ts.
   const calendarConfigured = true;
   const blsLabor = getBlsLaborCoverage(usd);
   const bls = feedStatus(blsLabor.available, blsLabor.fresh, true);
