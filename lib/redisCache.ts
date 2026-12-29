@@ -2,6 +2,7 @@ import 'server-only';
 
 import { randomUUID } from 'node:crypto';
 import { Redis } from '@upstash/redis';
+import { createRequestCoalescer } from '@/lib/requestCoalescer';
 
 type CacheEntry<T> = {
   value: T;
@@ -26,7 +27,7 @@ export function isCacheResult<T>(value: unknown): value is CacheResult<T> {
 
 const memoryCache = new Map<string, CacheEntry<unknown>>();
 const staleMemoryCache = new Map<string, unknown>();
-const inFlight = new Map<string, Promise<unknown>>();
+const requestCoalescer = createRequestCoalescer<CacheResult<unknown>>();
 const warned = new Set<string>();
 let redisClient: Redis | null | undefined;
 
@@ -164,14 +165,11 @@ export function getCachedDataWithMetadata<T>(
   ttl: number,
   forceRefresh = false,
 ): Promise<CacheResult<T>> {
-  const pending = inFlight.get(key);
-  if (pending) return pending as Promise<CacheResult<T>>;
-
-  const request = loadCachedData(key, fetchFn, ttl, forceRefresh);
-  inFlight.set(key, request);
-  return request.finally(() => {
-    if (inFlight.get(key) === request) inFlight.delete(key);
-  });
+  return requestCoalescer.run(
+    key,
+    forceRefresh,
+    () => loadCachedData(key, fetchFn, ttl, forceRefresh) as Promise<CacheResult<unknown>>,
+  ) as Promise<CacheResult<T>>;
 }
 
 export function getCachedData<T>(key: string, fetchFn: () => Promise<T>, ttl: number, forceRefresh = false): Promise<T> {
