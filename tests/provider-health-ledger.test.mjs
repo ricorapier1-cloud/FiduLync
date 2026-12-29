@@ -70,6 +70,47 @@ test('priority live adapters record provider health telemetry', () => {
   assert.doesNotMatch(source, /getFairEconomyCatalysts|ff_calendar_nextweek\.json/, 'FairEconomy next-week is not a registered adapter');
 });
 
+test('calendar provider documentation matches the live adapter registry and priority order', () => {
+  const macro = read('../lib/macroData.ts');
+  const types = read('../types/macro.ts');
+  const candidatesStart = macro.indexOf('const calendarCandidates = [');
+  const candidatesEnd = macro.indexOf('const requiredCalendarCurrencies', candidatesStart);
+  assert.ok(candidatesStart >= 0 && candidatesEnd > candidatesStart, 'calendar candidate selection must remain discoverable');
+  const candidates = macro.slice(candidatesStart, candidatesEnd);
+  const showMyTrades = candidates.indexOf("provider: 'SHOWMYTRADES_PUBLIC'");
+  const fmp = candidates.indexOf("provider: 'FMP'");
+  const finnhub = candidates.indexOf("provider: 'FINNHUB'");
+  assert.ok(showMyTrades >= 0 && fmp > showMyTrades && finnhub > fmp, 'selection priority must be ShowMyTrades, FMP, then Finnhub');
+  assert.doesNotMatch(candidates, /FAIRECONOMY_PUBLIC|FairEconomy/, 'FairEconomy must not be described as an active ingestion candidate');
+  assert.match(macro, /SHOWMYTRADES: \\{ domain: 'showmytrades\\.com', tier: 'B', frequency: 'EVENT' \\}/);
+  assert.match(types, /FAIRECONOMY_PUBLIC/, 'legacy persisted provider provenance remains backward-compatible');
+
+  const readme = read('../README.md');
+  const licensing = read('../docs/data-licensing-and-attribution.md');
+  const governance = read('../docs/MACROLINC_QUANTITATIVE_GOVERNANCE.md');
+  const launch = read('../docs/PRODUCTION_LAUNCH_CHECKLIST.md');
+  const readiness = read('../docs/quant-engine-readiness.md');
+  const shift = read('../docs/MACROLYNC_MARKET_SHIFT_GOVERNANCE.md');
+  const providerHealth = read('../docs/MACROLYNC_STEP2_PROVIDER_HEALTH_AND_LEDGER.md');
+  const env = read('../.env.example');
+  const faq = read('../app/faq/page.tsx');
+  const dashboard = read('../app/components/MacroDashboard.tsx');
+  const telemetry = read('../lib/macro/providerTelemetry.ts');
+
+  for (const [name, content] of [
+    ['README', readme], ['licensing', licensing], ['governance', governance],
+    ['production checklist', launch], ['readiness', readiness], ['market-shift governance', shift],
+    ['provider-health documentation', providerHealth], ['environment example', env],
+    ['FAQ', faq], ['dashboard', dashboard], ['provider telemetry', telemetry],
+  ]) {
+    assert.doesNotMatch(content, /FairEconomy is the public primary adapter|FairEconomy weekly calendar feed|FairEconomy supplies the public|weekly FairEconomy public calendar is the no-key fallback|public FairEconomy weekly feeds|FairEconomy current-week\\/next-week remains an independent no-key fallback|The FairEconomy calendar is used only/,`stale calendar provider claim remains in ${name}`);
+  }
+  assert.match(licensing, /Legacy FairEconomy calendar provenance \\(not an active adapter\\)/);
+  assert.match(dashboard, /Active scheduled-event window · UTC/);
+  assert.doesNotMatch(dashboard, /Active weekly event window · UTC/);
+  assert.match(telemetry, /selected adapter's observed retrieval/);
+});
+
 test('retrieval-only manifest provenance cannot retain high confidence', () => {
   const ledger = read('../lib/macro/dailyScoreLedger.ts');
   assert.ok(ledger.includes("provenanceStatus: 'RETRIEVED_ONLY'"));
