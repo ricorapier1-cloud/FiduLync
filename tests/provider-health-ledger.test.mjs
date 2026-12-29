@@ -82,7 +82,7 @@ test('calendar provider documentation matches the live adapter registry and prio
   const finnhub = candidates.indexOf("provider: 'FINNHUB'");
   assert.ok(showMyTrades >= 0 && fmp > showMyTrades && finnhub > fmp, 'selection priority must be ShowMyTrades, FMP, then Finnhub');
   assert.doesNotMatch(candidates, /FAIRECONOMY_PUBLIC|FairEconomy/, 'FairEconomy must not be described as an active ingestion candidate');
-  assert.match(macro, /SHOWMYTRADES: \\{ domain: 'showmytrades\\.com', tier: 'B', frequency: 'EVENT' \\}/);
+  assert.match(macro, /SHOWMYTRADES: \{ domain: 'showmytrades\.com', tier: 'B', frequency: 'EVENT' \}/);
   assert.match(types, /FAIRECONOMY_PUBLIC/, 'legacy persisted provider provenance remains backward-compatible');
 
   const readme = read('../README.md');
@@ -103,7 +103,7 @@ test('calendar provider documentation matches the live adapter registry and prio
     ['provider-health documentation', providerHealth], ['environment example', env],
     ['FAQ', faq], ['dashboard', dashboard], ['provider telemetry', telemetry],
   ]) {
-    assert.doesNotMatch(content, /FairEconomy is the public primary adapter|FairEconomy weekly calendar feed|FairEconomy supplies the public|weekly FairEconomy public calendar is the no-key fallback|public FairEconomy weekly feeds|FairEconomy current-week\\/next-week remains an independent no-key fallback|The FairEconomy calendar is used only/,`stale calendar provider claim remains in ${name}`);
+    assert.doesNotMatch(content, /FairEconomy is the public primary adapter|FairEconomy weekly calendar feed|FairEconomy supplies the public|weekly FairEconomy public calendar is the no-key fallback|public FairEconomy weekly feeds|FairEconomy current-week.*independent no-key fallback|The FairEconomy calendar is used only/,`stale calendar provider claim remains in ${name}`);
   }
   assert.match(licensing, /Legacy FairEconomy calendar provenance \\(not an active adapter\\)/);
   assert.match(dashboard, /Active scheduled-event window · UTC/);
