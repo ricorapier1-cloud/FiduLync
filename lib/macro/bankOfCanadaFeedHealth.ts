@@ -25,7 +25,7 @@ export function transitionBankOfCanadaFeedHealth(
     lastAttemptedAtUtc: attempt.attemptedAtUtc,
     lastSucceededAtUtc: attempt.succeeded ? attempt.attemptedAtUtc : previous.lastSucceededAtUtc,
     consecutiveFailures: attempt.succeeded ? 0 : previous.consecutiveFailures + 1,
-    staleThresholdExceeded: attempt.staleThresholdExceeded,
+    staleThresholdExceeded: attempt.succeeded ? attempt.staleThresholdExceeded : previous.staleThresholdExceeded,
     latestObservationDate: attempt.observationDate ?? previous.latestObservationDate,
     lastError: attempt.succeeded ? null : (attempt.error ?? 'UPSTREAM_REQUEST_FAILED'),
   };
