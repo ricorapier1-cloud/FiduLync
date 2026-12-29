@@ -936,6 +936,7 @@ function latestProviderObservationDate(value: unknown, provider: string, depth =
     CFTC: ['report_date_as_yyyy_mm_dd', 'report_date_as_yyyy_mm_dd_thh_mm_ss'],
     FRANKFURTER: ['date'],
     TREASURY: ['record_date'],
+    BOC: ['date'],
   };
   for (const key of [...commonKeys, ...(providerKeys[provider] ?? [])]) {
     const normalized = normalizeProviderObservationDate(value[key]);

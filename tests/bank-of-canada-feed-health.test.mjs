@@ -99,3 +99,9 @@ test('provider health response exposes per-feed attempt, success, failures and s
     assert.ok(types.includes(field), 'ProviderStatus missing ' + field);
   }
 });
+
+test('BoC date-only observations persist their actual upstream observation dates', () => {
+  const macroData = read('../lib/macroData.ts');
+  assert.match(macroData, /BOC:\s*\['date'\]/);
+  assert.match(macroData, /latestProviderObservationDate\(value, 'BOC'\)/);
+});
