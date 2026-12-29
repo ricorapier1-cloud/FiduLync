@@ -31,6 +31,48 @@ test('rejects medium-impact, unreleased, unrelated and stale events', () => {
   assert.equal(identifyTierOneReleasedEvent({ ...baseEvent, scheduledAt: '2026-12-22T10:00:00.000Z' }, '2026-12-22T12:05:00.000Z'), null);
 });
 
+test('Tier-1 release title registry accepts every configured macro-release family', () => {
+  const titles = [
+    'CPI',
+    'Consumer Price Index',
+    'HICP',
+    'PCE',
+    'Personal Consumption Expenditures',
+    'Nonfarm Payrolls',
+    'NFP',
+    'Employment Report',
+    'Unemployment Rate',
+    'GDP',
+    'Gross Domestic Product',
+    'Retail Sales',
+    'PMI',
+    "Purchasing Managers' Index",
+    'Average Earnings',
+    'Wage Growth',
+    'Interest Rate Decision',
+    'Policy Rate Decision',
+    'Monetary Policy Decision',
+    'FOMC Statement',
+    'Federal Reserve Rate Decision',
+    'Bank of England Rate Decision',
+    'ECB Rate Decision',
+    'Bank of Japan Rate Decision',
+    'Bank of Canada Rate Decision',
+    'RBA Rate Decision',
+    'RBNZ Rate Decision',
+    'SNB Rate Decision',
+  ];
+
+  for (const title of titles) {
+    const candidate = identifyTierOneReleasedEvent(
+      { ...baseEvent, title },
+      '2026-12-22T12:05:00.000Z',
+    );
+    assert.ok(candidate, `Tier-1 title registry rejected: ${title}`);
+    assert.equal(candidate.eventEvidence.title, title);
+  }
+});
+
 test('uses stable event identity and a revision-specific snapshot key', () => {
   const first = identifyTierOneReleasedEvent(baseEvent, '2026-12-22T12:05:00.000Z');
   const repeated = identifyTierOneReleasedEvent(baseEvent, '2026-12-22T12:10:00.000Z');
