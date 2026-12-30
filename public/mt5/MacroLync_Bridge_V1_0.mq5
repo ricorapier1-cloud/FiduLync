@@ -78,11 +78,34 @@ void ML_AddSymbol(int i,string symbol){
  if(rows[i].symbols!="")rows[i].symbols+=",";
  rows[i].symbols+=symbol;
 }
-void ML_AddMacroSymbol(string symbol){
- symbol=ML_Trim(symbol);StringToUpper(symbol);if(symbol=="")return;
- for(int i=0;i<ArraySize(macroSymbols);i++)if(macroSymbols[i]==symbol)return;
- int n=ArraySize(macroSymbols);ArrayResize(macroSymbols,n+1);ArrayResize(macroLastPoll,n+1);
- macroSymbols[n]=symbol;macroLastPoll[n]=0;
+// Rebuild from currently open watchlist positions, retaining each surviving symbol's poll timestamp.
+void ML_RebuildMacroSymbols(){
+ string previousSymbols[];datetime previousPolls[];
+ ArrayResize(previousSymbols,ArraySize(macroSymbols));
+ ArrayResize(previousPolls,ArraySize(macroLastPoll));
+ for(int i=0;i<ArraySize(macroSymbols);i++){previousSymbols[i]=macroSymbols[i];previousPolls[i]=macroLastPoll[i];}
+ string activeSymbols[];datetime activePolls[];
+ for(int r=0;r<ArraySize(rows);r++){
+  if(rows[r].positions<=0||rows[r].symbols=="")continue;
+  string parts[];int count=StringSplit(rows[r].symbols,',',parts);
+  for(int p=0;p<count;p++){
+   string symbol=ML_NormalizeSymbol(parts[p]);
+   bool watchlistMatch=false;
+   for(int w=0;w<ArraySize(macroWatchlistSymbols);w++)
+    if(macroWatchlistSymbols[w]==symbol){watchlistMatch=true;break;}
+   if(symbol==""||!watchlistMatch)continue;
+   bool exists=false;
+   for(int a=0;a<ArraySize(activeSymbols);a++)if(activeSymbols[a]==symbol){exists=true;break;}
+   if(exists)continue;
+   int n=ArraySize(activeSymbols);ArrayResize(activeSymbols,n+1);ArrayResize(activePolls,n+1);
+   activeSymbols[n]=symbol;activePolls[n]=0;
+   for(int old=0;old<ArraySize(previousSymbols);old++)
+    if(previousSymbols[old]==symbol){activePolls[n]=previousPolls[old];break;}
+  }
+ }
+ ArrayResize(macroSymbols,ArraySize(activeSymbols));
+ ArrayResize(macroLastPoll,ArraySize(activePolls));
+ for(int i=0;i<ArraySize(activeSymbols);i++){macroSymbols[i]=activeSymbols[i];macroLastPoll[i]=activePolls[i];}
 }
 void ML_AddWatchlists(){
  string parts[];
@@ -109,14 +132,13 @@ void ML_CollectOpenPositions(){
   ulong ticket=PositionGetTicket(p);if(ticket==0)continue;
   long magic=PositionGetInteger(POSITION_MAGIC);
   string symbol=PositionGetString(POSITION_SYMBOL);
-  string macroSymbol=ML_NormalizeSymbol(symbol);
   int i=ML_EnsureMagic(magic);
   rows[i].positions++;
   rows[i].lots+=PositionGetDouble(POSITION_VOLUME);
   rows[i].floating+=PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP);
   ML_AddSymbol(i,symbol);
-  if(ML_IsWatchlistSymbol(macroSymbol))ML_AddMacroSymbol(macroSymbol);
  }
+ ML_RebuildMacroSymbols();
 }
 int ML_FindClosedPosition(long positionId,long magic){
  for(int i=0;i<ArraySize(closedPositions);i++)
