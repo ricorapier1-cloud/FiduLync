@@ -105,3 +105,29 @@ test('BoC date-only observations persist their actual upstream observation dates
   assert.match(macroData, /BOC:\s*\['date'\]/);
   assert.match(macroData, /latestProviderObservationDate\(value, 'BOC'\)/);
 });
+
+
+test('cached snapshot telemetry reads feed health without advancing upstream-success state', () => {
+  const telemetry = read('../lib/macro/providerTelemetry.ts');
+  const monitor = read('../lib/macro/providerHealthMonitor.ts');
+  const international = read('../lib/internationalMacro.ts');
+  const macroData = read('../lib/macroData.ts');
+
+  const telemetryReadPath = telemetry.slice(telemetry.indexOf('export async function getProviderTelemetry'));
+  assert.match(telemetryReadPath, /getBankOfCanadaFeedHealthRecords\(\)/);
+  assert.doesNotMatch(telemetryReadPath, /recordBankOfCanadaFeedHealth/);
+
+  const healthRead = monitor.slice(monitor.indexOf('export async function getBankOfCanadaFeedHealthRecords'));
+  assert.match(healthRead, /\.select\(/);
+  assert.doesNotMatch(healthRead, /\.upsert\(|\.insert\(|\.update\(/);
+
+  const upstreamRead = international.slice(international.indexOf('async function getBankOfCanadaObservations'));
+  assert.match(upstreamRead, /fetch\(url,\s*\{\s*cache:\s*'no-store'/);
+
+  const measurement = macroData.slice(
+    macroData.indexOf('async function measureBankOfCanadaFeed'),
+    macroData.indexOf('async function measureBankOfCanadaCoreFeeds'),
+  );
+  assert.match(measurement, /const value = await request/);
+  assert.match(measurement, /recordBankOfCanadaFeedHealth/);
+});
