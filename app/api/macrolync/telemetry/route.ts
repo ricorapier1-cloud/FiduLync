@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { consumeRequestRateLimit } from '@/lib/serverRequestSecurity';
 import { getMacroSnapshot } from '@/lib/macroEngine';
 import { isAuthorizedMt5AccountRead } from '@/lib/mt5AccountAccess';
+import { isValidCooldownUntil, isValidSovereignLocked } from '@/lib/macrolync/nullableTelemetry.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,8 @@ export async function POST(req: Request) {
   if (!isObj(item) || !Number.isSafeInteger(item.magic) || Number(item.magic)<0 || !num(item.open_positions,0,100000) || !Number.isInteger(item.open_positions)
    || !num(item.open_lots,0,1e8) || !num(item.floating_net,-1e15,1e15) || !num(item.closed_deals_7d,0,100000) || !Number.isInteger(item.closed_deals_7d)
    || !num(item.realized_net_7d,-1e15,1e15) || !num(item.loss_streak,0,100000) || !Number.isInteger(item.loss_streak)
-   || !num(item.cooldown_until,0) || !Number.isSafeInteger(item.cooldown_until) || typeof item.sovereign_locked !== 'boolean'
+   || !('cooldown_until' in item) || !isValidCooldownUntil(item.cooldown_until)
+   || !('sovereign_locked' in item) || !isValidSovereignLocked(item.sovereign_locked)
    || !Array.isArray(item.symbols) || item.symbols.length > 64 || !item.symbols.every(s=>typeof s==='string' && /^[A-Za-z0-9._-]{1,32}$/.test(s))) return invalid('One or more EA telemetry entries are malformed.',422);
   eas.push({...item, symbols: [...new Set((item.symbols as string[]).map(s=>s.toUpperCase()))]});
  }
