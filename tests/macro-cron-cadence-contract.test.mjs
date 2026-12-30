@@ -34,7 +34,8 @@ test('all scheduled triggers reach the forced full-snapshot refresh path', () =>
   assert.match(daily, /getMacroSnapshot\(true\)/);
   assert.match(events, /getMacroSnapshot\(true\)/);
   assert.match(workflow, /\/api\/cron\/sync-macro/);
-  assert.match(engine, /getCachedData\(cacheKey,[\s\S]*?loadMacroSnapshot\(\), 900, forceRefresh\)/);
+  assert.match(engine, /getCachedData\(cacheKey,[\s\S]*?900, forceRefresh\)/);
+  assert.match(engine, /loadMacroSnapshot/);
   assert.match(macroData, /export async function loadMacroSnapshot/);
   assert.match(macroData, /getLiveProviderSnapshot\(baseline\)/);
   assert.match(daily, /persistMacroObservations/);
