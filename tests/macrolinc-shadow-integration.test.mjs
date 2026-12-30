@@ -80,8 +80,11 @@ test('Bridge emits point-in-time macro fields and ISO-8601 UTC CSV observations'
 
 test('Bridge only logs macro observations for currently open watchlist symbols', () => {
   const bridge = read('public/mt5/MacroLync_Bridge_V1_0.mq5');
-  assert.match(bridge, /if\(ML_IsWatchlistSymbol\(macroSymbol\)\)ML_AddMacroSymbol\(macroSymbol\)/);
-  assert.match(bridge, /ML_RowHasMacroSymbol/);
+  assert.match(bridge, /void ML_RebuildMacroSymbols\(\)/);
+  assert.match(bridge, /if\(rows\[r\]\.positions<=0\|\|rows\[r\]\.symbols==""\)continue/);
+  assert.match(bridge, /if\(macroWatchlistSymbols\[w\]==symbol\)\{watchlistMatch=true;break;\}/);
+  assert.match(bridge, /activePolls\[n\]=previousPolls\[old\]/);
+  assert.match(bridge, /ML_RebuildMacroSymbols\(\);/);
   assert.doesNotMatch(bridge, /ML_AddSymbol\(row,cp\.symbol\)/);
   assert.doesNotMatch(bridge, /ML_AddMacroSymbol\(symbol\);\s*for\(int m=0/);
 });
@@ -152,7 +155,7 @@ test('Bridge preserves per-symbol poll clocks and supports suffix-normalized wat
  assert.match(b,/ML_NormalizeSymbol/);
  assert.match(b,/StringSubstr\(symbol,0,StringLen\(base\)\)==base/);
  assert.match(b,/now-macroLastPoll\[index\]>=55/);
- assert.match(b,/ML_RowHasMacroSymbol/);
+ assert.match(b,/ML_RebuildMacroSymbols/);
 });
 test('Bridge permits telemetry without macro key and rejects empty bearer credentials',()=>{
  const b=read('public/mt5/MacroLync_Bridge_V1_0.mq5');
