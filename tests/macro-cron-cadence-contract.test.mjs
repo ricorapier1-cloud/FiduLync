@@ -29,11 +29,14 @@ test('all scheduled triggers reach the forced full-snapshot refresh path', () =>
   const daily = read('../app/api/cron/sync-macro/route.ts');
   const events = read('../app/api/cron/sync-macro-events/route.ts');
   const engine = read('../lib/macroEngine.ts');
+  const macroData = read('../lib/macroData.ts');
   const workflow = read('../.github/workflows/hourly-macro-sync.yml');
   assert.match(daily, /getMacroSnapshot\(true\)/);
   assert.match(events, /getMacroSnapshot\(true\)/);
   assert.match(workflow, /\/api\/cron\/sync-macro/);
-  assert.match(engine, /getLiveProviderSnapshot/);
+  assert.match(engine, /getCachedData\(cacheKey,[\s\S]*?loadMacroSnapshot\(\), 900, forceRefresh\)/);
+  assert.match(macroData, /export async function loadMacroSnapshot/);
+  assert.match(macroData, /getLiveProviderSnapshot\(baseline\)/);
   assert.match(daily, /persistMacroObservations/);
   assert.match(daily, /persistDailyMacroScores/);
   assert.match(daily, /persistMaturedScoreOutcomes/);
