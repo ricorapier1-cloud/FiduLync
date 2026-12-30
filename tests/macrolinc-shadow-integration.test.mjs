@@ -69,9 +69,9 @@ test('Bridge emits point-in-time macro fields and ISO-8601 UTC CSV observations'
   for (const field of ['macro_bias_score', 'directional_regime', 'event_lockout', 'next_catalyst_utc', 'generated_at_utc', 'expires_at', 'as_of_utc']) {
     assert.ok(bridge.includes(field), 'missing ' + field);
   }
-  assert.match(bridge, /macroLastPoll\[index\]==0\|\|now-macroLastPoll\[index\]>=60/);
+  assert.match(bridge, /macroLastPoll\[index\]==0\|\|now-macroLastPoll\[index\]>=55/);
   assert.match(bridge, /api\/v1\/macro-context\?symbol=/);
-  assert.match(bridge, /MacroLyncShadowObservations\.csv/);
+  assert.match(bridge, /MacroLync_Observations\.csv/);
   assert.match(bridge, /provenance_as_of_utc/);
   assert.match(bridge, /StringReplace\(out," ","T"\);return out\+"Z"/);
   assert.match(bridge, /StringCompare\(expires,nowUtc,true\)/);
@@ -80,8 +80,8 @@ test('Bridge emits point-in-time macro fields and ISO-8601 UTC CSV observations'
 
 test('Bridge only logs macro observations for currently open watchlist symbols', () => {
   const bridge = read('public/mt5/MacroLync_Bridge_V1_0.mq5');
-  assert.match(bridge, /if\(ML_IsWatchlistSymbol\(symbol\)\)ML_AddMacroSymbol\(symbol\)/);
-  assert.match(bridge, /if\(rows\[r\]\.positions>0&&StringFind/);
+  assert.match(bridge, /if\(ML_IsWatchlistSymbol\(macroSymbol\)\)ML_AddMacroSymbol\(macroSymbol\)/);
+  assert.match(bridge, /ML_RowHasMacroSymbol/);
   assert.doesNotMatch(bridge, /ML_AddSymbol\(row,cp\.symbol\)/);
   assert.doesNotMatch(bridge, /ML_AddMacroSymbol\(symbol\);\s*for\(int m=0/);
 });
@@ -100,7 +100,7 @@ test('Client is network-free, neutral by default and abstains on malformed propo
   assert.match(client, /ML_SIDECAR_ABSTAIN/);
   assert.match(client, /INVALID_PROPOSAL/);
   assert.match(client, /OBSERVATIONAL_ONLY_NO_APP_RESTRICTION/);
-  assert.match(client, /GlobalVariableSet\("ML_STATUS_TS"/);
+  assert.match(client, /GlobalVariableSet\("ML_STATUS_TS_GMT"/);
   assert.doesNotMatch(client, /GlobalVariableSet\("ML_[BRP]_/);
 });
 
@@ -125,3 +125,52 @@ test('dashboard and API preserve observational-only behavior', () => {
   assert.match(page, /observational macro research/);
   assert.doesNotMatch(page, /Save governance rule|Pause new entries|risk multiplier control/i);
 });
+
+test('Client validates top-level status schema, maintains GMT heartbeat and freshness',()=>{
+ const c=read('public/mt5/MacroLync_Client.mqh');
+ assert.match(c,/ML_ReadTopLevelScalar\(json,"schema_version"\)/);
+ assert.match(c,/GlobalVariableSet\("ML_STATUS_TS_GMT",now\)/);
+ assert.match(c,/GlobalVariableSet\("ML_STATUS_LAST_HTTP_OK_GMT",now\)/);
+ assert.match(c,/GlobalVariableSet\("ML_STATUS_OK",1\.0\)/);
+ assert.match(c,/GlobalVariableSet\("ML_STATUS_OK",0\.0\)/);
+ assert.match(c,/bool ML_IsStatusFresh\(int max_age_seconds\)/);
+ assert.match(c,/stamp>now/);
+});
+test('Client proposal validation trims fields and enforces the finite 0-5 percent ceiling',()=>{
+ const c=read('public/mt5/MacroLync_Client.mqh');
+ assert.match(c,/StringTrimLeft\(normalizedDirection\)/);
+ assert.match(c,/StringTrimRight\(normalizedSymbol\)/);
+ assert.match(c,/normalizedSymbol==""/);
+ assert.match(c,/requested_risk_pct>5\.0/);
+ assert.match(c,/return false/);
+ assert.match(c,/risk_ceiling_pct=requested_risk_pct/);
+});
+test('Bridge preserves per-symbol poll clocks and supports suffix-normalized watchlist matching',()=>{
+ const b=read('public/mt5/MacroLync_Bridge_V1_0.mq5');
+ assert.doesNotMatch(b,/ArrayResize\(macroSymbols,0\)/);
+ assert.doesNotMatch(b,/ArrayResize\(macroLastPoll,0\)/);
+ assert.match(b,/ML_NormalizeSymbol/);
+ assert.match(b,/StringSubstr\(symbol,0,StringLen\(base\)\)==base/);
+ assert.match(b,/now-macroLastPoll\[index\]>=55/);
+ assert.match(b,/ML_RowHasMacroSymbol/);
+});
+test('Bridge permits telemetry without macro key and rejects empty bearer credentials',()=>{
+ const b=read('public/mt5/MacroLync_Bridge_V1_0.mq5');
+ assert.match(b,/BRIDGE_TOKEN_MISSING/);
+ assert.match(b,/MACRO_KEY_MISSING/);
+ assert.match(b,/if\(g_macroKey!=""\)for/);
+ assert.match(b,/Authorization: Bearer \"\+g_bridgeToken/);
+});
+test('Bridge CSV is escaped, query encoded, errors sanitized, and lease renewed between macro polls',()=>{
+ const b=read('public/mt5/MacroLync_Bridge_V1_0.mq5');
+ assert.match(b,/MacroLync_Observations\.csv/);
+ assert.match(b,/ML_CsvEscape/);
+ assert.match(b,/ML_UrlEncode\(macroSymbols\[index\]\)/);
+ assert.match(b,/ML_SanitizeBody/);
+ assert.match(b,/method=POST status=/);
+ assert.match(b,/method=GET symbol=/);
+ assert.match(b,/if\(s>0&&!ML_RenewLease\(\)\)/);
+ assert.match(b,/DEAL_ENTRY_INOUT is excluded/);
+});
+
+// Final MQL5 hardening regression assertions are part of this PR validation run.
