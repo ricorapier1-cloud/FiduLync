@@ -31,6 +31,8 @@ test('founding seats are serialized, reclaimed on expiry, and capped at twenty',
   assert.match(sql, /if v_count >= 20 then/i);
   assert.match(sql, /interval '30 minutes'/i);
   assert.match(sql, /grant execute on function private\.reserve_macrolync_founding_slot\(uuid\) to service_role/i);
+  assert.match(sql, /assign_macrolync_founding_slot\(p_user_id uuid, p_payment_id uuid\)/i);
+  assert.match(sql, /verified_founding_payment_required/i);
 });
 
 test('payments are USD-only, idempotent by unique reference, and refunds preserve event history', () => {
@@ -39,6 +41,7 @@ test('payments are USD-only, idempotent by unique reference, and refunds preserv
   assert.match(sql, /'SUCCESS','FAILED','REFUNDED'/i);
   assert.match(sql, /create table if not exists public\.payment_events/i);
   assert.match(sql, /payment_events_are_append_only/i);
+  assert.match(sql, /old\.status <> 'SUCCESS' and new\.status = 'REFUNDED'/i);
 });
 
 test('publication creates proof row; live-price evidence is mandatory for adjudication', () => {

@@ -52,9 +52,9 @@ The configured \`ADMIN_EMAIL\` will be checked server-side against the authentic
 ## Founding reservation API contract for Milestone 3
 
 - Call \`private.reserve_macrolync_founding_slot(user_id)\` before presenting a $9 founding checkout.
-- The function serializes on the singleton counter row and returns false after 20 active/assigned reservations.
+- The function serializes on the singleton counter row, rechecks the same user after taking the lock, and returns false after 20 active/assigned reservations.
 - Reservations expire after 30 minutes and are reclaimed by the next reservation attempt.
-- On verified successful $9 payment, call \`private.assign_macrolync_founding_slot(user_id)\` in the same transaction that activates the subscription.
+- On verified successful $9 payment, call \`private.assign_macrolync_founding_slot(user_id, verified_payment_id)\` in the same transaction that activates the subscription.
 - On checkout failure/expiry, call \`private.release_macrolync_founding_slot(user_id)\`.
 - All three functions are in the non-exposed \`private\` schema and executable only by service_role.
 - Repeated reserve/assign calls for the same user are idempotent.

@@ -217,6 +217,11 @@ create table if not exists public.payment_events (
   provider_event_reference text
 );
 
+alter table public.macrolync_founding_reservations
+  add column if not exists payment_id uuid references public.payments(id) on delete restrict;
+create unique index if not exists macrolync_founding_reservation_payment_unique
+  on public.macrolync_founding_reservations(payment_id) where payment_id is not null;
+
 -- Supporting indexes for RLS predicates and common user queries.
 create index if not exists daily_bias_publication_idx
   on public.daily_bias (publication_state, bias_date desc, pair);
@@ -400,34 +405,43 @@ begin
 end;
 $$;
 
-create or replace function private.assign_macrolync_founding_slot(p_user_id uuid)
+create or replace function private.assign_macrolync_founding_slot(p_user_id uuid, p_payment_id uuid)
 returns boolean
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare v_status text;
+declare v_status text; v_payment public.payments%rowtype;
 begin
   perform 1 from public.macrolync_founding_counter where singleton = true for update;
   select status into v_status from public.macrolync_founding_reservations
   where user_id = p_user_id for update;
   if v_status = 'ASSIGNED' then return true; end if;
   if v_status <> 'RESERVED' then return false; end if;
+  select * into v_payment from public.payments
+  where id = p_payment_id and user_id = p_user_id for update;
+  if not found or v_payment.status <> 'SUCCESS'
+     or v_payment.amount_cents <> 900
+     or v_payment.currency <> 'USD'
+     or v_payment.plan <> 'FOUNDING' then
+    raise exception 'verified_founding_payment_required';
+  end if;
   update public.macrolync_founding_reservations
-    set status = 'ASSIGNED', assigned_at = now()
+    set status = 'ASSIGNED', assigned_at = now(), payment_id = p_payment_id
     where user_id = p_user_id;
   update public.profiles set is_founding = true, plan = 'FOUNDING',
     subscription_status = 'ACTIVE'
     where id = p_user_id;
-  return found;
+  if not found then raise exception 'macrolync_profile_not_found'; end if;
+  return true;
 end;
 $$;
 revoke all on function private.reserve_macrolync_founding_slot(uuid) from public, anon, authenticated;
 revoke all on function private.release_macrolync_founding_slot(uuid) from public, anon, authenticated;
-revoke all on function private.assign_macrolync_founding_slot(uuid) from public, anon, authenticated;
+revoke all on function private.assign_macrolync_founding_slot(uuid,uuid) from public, anon, authenticated;
 grant execute on function private.reserve_macrolync_founding_slot(uuid) to service_role;
 grant execute on function private.release_macrolync_founding_slot(uuid) to service_role;
-grant execute on function private.assign_macrolync_founding_slot(uuid) to service_role;
+grant execute on function private.assign_macrolync_founding_slot(uuid,uuid) to service_role;
 
 -- Daily bias publication creates the immutable public proof row automatically.
 create or replace function private.prepare_daily_bias_write()
@@ -555,7 +569,9 @@ begin
      row(old.user_id,old.provider,old.amount_cents,old.currency,old.reference,old.plan,old.created_at) then
     raise exception 'payment_original_fields_immutable';
   end if;
-  if old.status = 'REFUNDED' or new.status not in (old.status,'REFUNDED') then
+  if old.status = 'REFUNDED'
+     or new.status not in (old.status,'REFUNDED')
+     or (old.status <> 'SUCCESS' and new.status = 'REFUNDED') then
     raise exception 'invalid_payment_status_transition';
   end if;
   return new;
