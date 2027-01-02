@@ -48,6 +48,7 @@ revoke all on public.profiles from anon, authenticated;
 grant select (id, email, country, plan, subscription_status, is_founding, expires_at, created_at)
   on public.profiles to authenticated;
 grant update (country) on public.profiles to authenticated;
+revoke all on public.macrolync_profiles_safe from public, anon, authenticated;
 grant select on public.macrolync_profiles_safe to authenticated;
 
 drop policy if exists "macrolync_profiles_select_own" on public.profiles;
@@ -98,7 +99,8 @@ create table if not exists public.daily_bias (
   unique (bias_date, pair),
   check (
     (price_evidence_status = 'VERIFIED_LIVE' and price_at_publication is not null
-      and nullif(btrim(price_source), '') is not null)
+      and nullif(btrim(price_source), '') is not null
+      and price_source !~* '(ecb|frankfurter|reference)')
     or
     (price_evidence_status = 'UNAVAILABLE' and price_at_publication is null)
   ),
@@ -125,7 +127,8 @@ create table if not exists public.proof_ledger (
   created_at timestamptz not null default now(),
   check (
     (price_evidence_status = 'VERIFIED_LIVE' and price_at_publication is not null
-      and nullif(btrim(price_source), '') is not null)
+      and nullif(btrim(price_source), '') is not null
+      and price_source !~* '(ecb|frankfurter|reference)')
     or
     (price_evidence_status = 'UNAVAILABLE' and price_at_publication is null
       and result = 'PENDING' and pips is null)

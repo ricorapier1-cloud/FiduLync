@@ -48,6 +48,7 @@ test('publication creates proof row; live-price evidence is mandatory for adjudi
   assert.match(sql, /create trigger macrolync_daily_bias_create_proof/i);
   assert.match(sql, /price_evidence_status in \('VERIFIED_LIVE','UNAVAILABLE'\)/i);
   assert.match(sql, /cannot_adjudicate_without_verified_live_publication_price/i);
+  assert.equal((sql.match(/price_source !~\* '\(ecb\|frankfurter\|reference\)'/g) ?? []).length, 2);
   assert.match(sql, /proof_result_already_locked/i);
   assert.match(sql, /published_daily_bias_is_immutable/i);
 });

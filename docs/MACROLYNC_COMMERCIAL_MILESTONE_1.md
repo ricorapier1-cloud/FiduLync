@@ -15,7 +15,7 @@ This migration is committed as source only. **Do not apply it to production** un
 - Adds \`macrolync_profiles_safe\`, a security-invoker projection. Browser grants are column-scoped to safe commercial fields; KYC, BVN and bank columns are not granted.
 - Adds \`daily_bias\` with draft/published lifecycle, original engine_score, separately stored override score, evidence, counter-evidence, falsification, event restriction and price provenance.
 - Adds \`proof_ledger\`; publishing a daily bias inserts its proof row. Publication rows cannot be edited/deleted. An outcome can transition once from PENDING to a final result. Later correction notes can only be appended.
-- A publication without VERIFIED_LIVE price evidence has NULL price/source and remains PENDING. ECB/reference prices cannot be stored as live publication prices.
+- A publication without VERIFIED_LIVE price evidence has NULL price/source and remains PENDING. Price sources containing ECB, Frankfurter or reference labels are rejected by the database check; admins must verify a live broker/market quote before selecting VERIFIED_LIVE.
 - Adds user-owned journal_profile (mt5_account, optional broker/balance/account_currency) and journal_trades. No password field exists. Users can update/delete their own journal profile.
 - Adds append-only ea_status requests; this table records requests only and does not control MT5.
 - Adds payments with USD-only amounts and SUCCESS/FAILED/REFUNDED. payment_events preserves original success/failure and refund as separate immutable events.
